@@ -738,7 +738,8 @@ class Harness(X.Harness):
         """lower.ems_held: every access through ES at D001h or above (the IR run
         of the block gives ES and the offset) has its rt_ems_es call, in order,
         or is within the last call's bytes at the same ES value (the guard's
-        result, a1, held); nothing else calls the EMS model here."""
+        result, a1, held); a string's call has its range (ems_want); nothing
+        else calls the EMS model here."""
         regs, flags, flagsx, ip, patches = case
         s = State(dict(regs, flagsx=flagsx), dict(flags), self.mem, ip)
         for a, data in patches:
@@ -751,6 +752,12 @@ class Harness(X.Harness):
                 if a is not None and s.regs["es"] >= 0xD001:
                     off = (a[2] + sum(s.regs[r] for r in a[:2] if r)) & 0xFFFF
                     need.append((s.regs["es"], off, a[3], str(i)))
+                elif ems_index(i, "es") and s.regs["es"] >= 0xD001:
+                    # a string through ES: its range (ems_want), never held
+                    n, off = ems_want(i, "es", s.regs, s.flags)
+                    if off is None:
+                        raise ValueError(f"{i}: DF set in a hold case")
+                    need.append((s.regs["es"], off, n, str(i)))
                 step(s)
         finally:
             self.reset(patches, s.writes, set())

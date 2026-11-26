@@ -53,15 +53,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    3. Instruments. The film is re-profiled for the costs only the Amiga has: C2P, the present
       and the FM render. The reference's own frame interval in the film and the intro is
       the ceiling. An intro meter window (which milestone: the owner's choice).
-   10. The EMS guard's cache hit for ES on the main path, deferred behind step 12
-       (owner 2026-11-25): a hit still leaves the main path for the out-of-line check
-       (`_ex`), whose labels take 7.3% of m17's generated model cycles (31.5M, about 59 per
-       entry; MEASURED per label by the meter), and the inline D001h check with its CCR
-       saves another 6.2% (DERIVED: `tools/overhead_census.py` on step 10's meter). The
-       hit on the main path would save about 21 model cycles per hit, 11.2M (2.4%) in m17,
-       and the cache in the state block about 8 bytes per hit, 4.5M (1.0%) (DERIVED from
-       the cost model's weights and the meter's counts per site; every one of m17's 154
-       sites always sees an EMS segment), before the larger loops' cost.
    12. Smaller translator items, priced on step 11's m17 meter with
        `tools/overhead_census.py --match` and the meter's forms (DERIVED; the owner's call
        which, if any, to take): the DF test before each string instruction with its
@@ -89,8 +80,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    15. The 68040 check and gate 7.
 
    The census puts about 28% of the film's generated model cycles in translation
-   overhead (DERIVED), but steps 10 and 12 together are priced at about 6% of m17; the
-   film's target needs the natives.
+   overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
+   m17, and the ES guard's cache hit on the main path cost m17 3.2%
+   ([perf-method](perf-method.md#steps)); the film's target needs the natives.
 2. Postponed (owner decision 2026-11-04) until P8 takes a donor; the survey found none for
    the film's hot code ([Macintosh donors](mac-donors.md)): make the Macintosh reference
    reach named milestones and map its 68k CODE.

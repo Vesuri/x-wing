@@ -405,7 +405,7 @@ def ems_flag_cases(h: Harness) -> None:
     empty, so the out-of-line path runs to the runtime, which keeps no CCR. And
     an ADD's CF in X across the video check behind the guard of an ADC's store
     through ES in the VGA frame (lower.ems_guard's marks, D9), whose mark keeps
-    no CCR either."""
+    no CCR either; and across a REP STOSB's guard, still out of line."""
     cmp_jne = bytes.fromhex("39d8") + bytes.fromhex("268b0f") + bytes.fromhex("7502")
     add_adc = bytes.fromhex("01d8") + bytes.fromhex("26130f")
     add_adc_store = bytes.fromhex("01d8") + bytes.fromhex("26110f")
@@ -421,6 +421,15 @@ def ems_flag_cases(h: Harness) -> None:
                    overrides={"regs": regs, "ip": 0x100})
             h.case(add_adc + b"\x9c", f"b:ems-hold:carry in X:{es:x}", n=3, block=True,
                    overrides={"regs": regs, "ip": 0x100})
+    # An ADD's CF in X across the out-of-line guard of a REP STOSB through ES
+    # (a string's range: rt_ems_es, which keeps no CCR) to an ADC of registers.
+    add_stos_adc = bytes.fromhex("01d8") + bytes.fromhex("f3aa") + bytes.fromhex("13d3")
+    for es in (0xE030, 0xEFFF):
+        for ax, bx in ((1, 1), (0xFFFF, 1), (0x8000, 0x8000)):
+            regs = dict(cs=0x2000, ds=0x5000, ss=0x7000, sp=0xfffe, es=es, ax=ax, bx=bx,
+                        cx=2, di=0x100, dx=0x1234)
+            h.case(add_stos_adc + b"\x9c", f"b:ems-hold:carry in X across a string:{es:x}", n=4,
+                   block=True, overrides={"regs": regs, "ip": 0x100, "flags": {"DF": 0}})
 
 
 def boundary(h: Harness) -> None:
