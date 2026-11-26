@@ -672,6 +672,14 @@ handler reads: sync for the declared span).
   the divide-fault edge as a decline edge, every root return a resume
   (d7 dispatch), `end` for code past the return. Contract, oracle and the
   enabled rows: native-compute.md (SWOTL `docs/native-compute.md`).
+  The oracle and contract checks are copied from it (`tools/compute_oracle.py`,
+  `tools/native_entries.py`, `make t-compute-contract t-compute-code-writes` and their
+  sabotage), with X-Wing's machine added, each failing closed: the EMS frame as the
+  snapshot's INT 67h mapping put it (a page unmapped, released or mapped twice is
+  uncaptured); mode 13h's frame rebuilt from `vram.bin`, B0000h-BFFFFh uncaptured; the
+  native side run under both outcomes of the EMS guards (the frame live, and the pages
+  on a displaced store with the frame's bytes inverted); and the native's video marks
+  required to cover every frame byte it writes.
 - Self-modified code (D16, `translator/smc.py`): the root block
   `+6A4D..+8E2C` is one generated cell walk (the whole template block: the
   [2581]=0 variant fills it at 190 cells per run). The setup (+E50E) writes opcodes

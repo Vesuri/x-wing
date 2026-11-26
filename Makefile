@@ -140,7 +140,8 @@ dos-oracle:
 # Gate 4 (copied from Secret Weapons of the Luftwaffe's Makefile). The checks run in
 # parallel after the one writer of build/gen (gen-check, which regenerates and
 # compares). The boundary shard records its x86 side for the sabotage plants.
-M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k
+M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
+	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -163,6 +164,17 @@ t-guards:
 	$(call RUN,guards,python3 tests/test_guards.py)
 t-sab-m68k: t-m68k-boundary.0-of-1
 	$(call RUN,sabotage-m68k,python3 tests/m68k_sabotage.py)
+# P8 step 13, hand natives: the compute-row contract and its oracle (copied from Secret
+# Weapons of the Luftwaffe; tools/compute_oracle.py). The contract's emission case needs
+# build/gen (make gen).
+t-compute-contract:
+	$(call RUN,compute-contract,python3 tests/test_compute_contract.py)
+t-sab-compute-contract:
+	$(call RUN,sabotage-compute-contract,python3 tests/test_compute_contract.py --sabotage)
+t-compute-code-writes:
+	$(call RUN,compute-code-writes,python3 tests/test_compute_code_writes.py)
+t-sab-compute-code-writes:
+	$(call RUN,sabotage-compute-code-writes,python3 tests/test_compute_code_writes.py --sabotage)
 
 # P5: the generated program with the runtime for Unicorn 68020 (tests/host_run.py),
 # copied from Secret Weapons of the Luftwaffe's host build. XWING_SYNC: poll checks
