@@ -141,7 +141,8 @@ dos-oracle:
 # parallel after the one writer of build/gen (gen-check, which regenerates and
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
-	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes
+	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
+	t-screen-compare t-sab-screen-compare
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -175,6 +176,13 @@ t-compute-code-writes:
 	$(call RUN,compute-code-writes,python3 tests/test_compute_code_writes.py)
 t-sab-compute-code-writes:
 	$(call RUN,sabotage-compute-code-writes,python3 tests/test_compute_code_writes.py --sabotage)
+# The first native (annotations/hle.csv screen_compare, src/runtime/compute_screen.s)
+# against the original on the recorded entries (tools/native_entries.py ccopy, the
+# row's oracle) and synthetic cases; its plants.
+t-screen-compare:
+	$(call RUN,screen-compare,python3 tests/test_screen_compare.py)
+t-sab-screen-compare:
+	$(call RUN,sabotage-screen-compare,python3 tests/test_screen_compare.py --sabotage)
 
 # P5: the generated program with the runtime for Unicorn 68020 (tests/host_run.py),
 # copied from Secret Weapons of the Luftwaffe's host build. XWING_SYNC: poll checks
@@ -187,7 +195,7 @@ RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
 	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DXWING_SYNC \
 	-DXWING_RESUME -ffunction-sections -fdata-sections
 RUNTIME_C = $(wildcard src/runtime/*.c)
-HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o \
+HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o \
 	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
 
 build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)
@@ -196,6 +204,10 @@ build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)
 build/host/rt_entry.o: src/runtime/rt_entry.s
 	@mkdir -p $(dir $@)
 	@$(ENV) $(VASMELF) -Isrc/runtime -o $@ $<
+# the native compute rows (annotations/hle.csv kind compute) on the generated equates
+build/host/compute_screen.o: src/runtime/compute_screen.s build/gen/equates.i
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) -Ibuild/gen -o $@ $<
 build/host/host_s.o: src/platform/host/host.s
 	@mkdir -p $(dir $@)
 	@$(ENV) $(VASMELF) -o $@ $<

@@ -305,7 +305,10 @@ def emission(plant=False, missing_resume=False, kept_loop=False):
     loop_row = dict(row, first=hex(loop_root[1]), last=hex(loop_last), service='contract_test_loops')
 
     def rows(name):
-        return original(name) + ([row, other_row, loop_row] if name == 'hle.csv' else [])
+        # production's screen_compare row (the same routine) is replaced by the test's own
+        kept = [r for r in original(name)
+                if not (name == 'hle.csv' and r['module'] == mod and int(r['first'], 16) == loop_root[1])]
+        return kept + ([row, other_row, loop_row] if name == 'hle.csv' else [])
 
     real = compute.validate
     def validate(prog, n, *args, **kwargs):
@@ -325,9 +328,10 @@ def emission(plant=False, missing_resume=False, kept_loop=False):
         assert candidate.compute_resumes.get(existing) == p.compute_resumes.get(existing)
     rows_loops = candidate.compute_bodies[loop_root]
     assert rows_loops.loops == loop_heads and rows_loops.returns == loop_rets
-    # control: X-Wing has no production compute row, so these loop heads are loops
-    # in production's sync set; the row takes them out
-    assert set(loop_heads) <= p.loops and set(loop_heads) <= p.loop_heads, 'control: loop heads'
+    # control: production holds the routine's screen_compare row, so these loop heads
+    # are loops already out of the sync set
+    assert loop_root in p.compute_rows, 'control: the production row'
+    assert set(loop_heads) <= p.loops and not set(loop_heads) & p.loop_heads, 'control: loop heads'
     assert not set(loop_heads) & candidate.loop_heads, 'body loop head kept in the sync set'
     bodies = set().union(*(candidate.compute_bodies[n].body for n in (first, other, loop_root)))
     assert candidate.loop_heads == p.loop_heads - bodies, 'sync set changed elsewhere'

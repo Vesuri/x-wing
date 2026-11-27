@@ -644,7 +644,9 @@ handler reads: sync for the declared span).
 - HLE (`annotations/hle.csv`, G3): at a range's first instruction
   `jsr rt_hle_<service>`; NE skips to the instruction after `last`, EQ runs
   the guest code. X-Wing's entries are `copy_protection` ([port plan](port-plan.md),
-  P6) and the effects' `sfx_prerender` and `sfx_start` (Sound); the SWOTL entries below
+  P6) and the effects' `sfx_prerender` and `sfx_start` (Sound), and the compute row
+  `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's full-width compare-and-copy,
+  `src/runtime/compute_screen.s`, `make t-screen-compare`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The

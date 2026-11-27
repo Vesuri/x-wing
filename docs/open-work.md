@@ -37,15 +37,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    intro's full-screen Star Destroyer scene runs at about one frame a second on the 68030
    model, the rest of the intro at about seven
    (MEASURED: 2 presents in a 100-field profile from field 10,000 of the Sound Blaster
-   image's intro; poll points 0.7%). Two front-end routines and the runtime calls they make
-   take most of it:
-   - the compare-and-copy FRONTEND 1A5E:0119, about 53%: a REPE CMPSW of the new frame
-     against a copy of the screen in the EMS frame stops at each changed word, writes it to
-     the copy and to VGA, and restarts (35,700 restarts in 100 fields). Each restart pays
-     the REPE CMPSW lowering's setup, two `rt_ems_es` guards and an `rt_vram_mark`;
-   - the sprite decoder FRONTEND 1B58:007A, about 34%: its runs of a few bytes each pay a
-     REP STOSW or REP MOVSW setup, and its reads of sprite data in the EMS frame are
-     guarded (`annotations/ems-ds.csv`, the sprite blitters; 114,731 `rt_ems_ds` calls).
+   image's intro; poll points 0.7%). The compare-and-copy FRONTEND 1A5E:0119 is native
+   since step 13 (the scene's frame 440 → 200 ms, [perf method](perf-method.md#steps)); the
+   sprite decoder FRONTEND 1B58:007A (+174DA) now takes 56% of the scene's profile: its
+   runs of a few bytes each pay a REP STOSW or REP MOVSW setup, and its reads of sprite
+   data in the EMS frame are guarded (`annotations/ems-ds.csv`, the sprite blitters).
    The steps, the biggest priced win first (the order agreed with the owner 2026-11-23,
    re-ranked at step 9's profile 2026-11-25).
    Each is one commit with its meter and frames figures; below about 5% the frames fixture
@@ -65,9 +61,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle, the intro's first:
-       - the intro's compare-and-copy, FRONTEND 1A5E:0119 (about 39% of the scene with
-         its runtime calls): longs compared, changed rows marked once;
-       - the intro's sprite decoder, FRONTEND 1B58:007A (about 35% with its line skip);
+       - the intro's sprite decoder, FRONTEND 1B58:007A (56% of the scene's profile with
+         the compare-and-copy native);
        - FLIGHT's span sorts, FLIGHT.OVL+22541 (10.9% of the film's profile with the scanline
          walk): two stable bubble sorts, replaced by a stable sort with the same comparator;
        - the vertex transform (+20D5F, 4.1%), the coverage scan and remap (+233B2, 2.6%),
@@ -78,6 +73,13 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        (`render` 2.6%, `fm_field` 1.7%), the palette (`setPalette24Bit` 1.3%,
        `buildPalette` 1.0%) and C2P.
    15. The 68040 check and gate 7.
+   16. Future work, not now (owner, 2026-11-26): the intro without its shadow. The
+       compare-and-copy keeps a copy of the screen in the EMS frame only to find the words
+       that changed; the Amiga could C2P the new frame straight from its source buffer
+       (905Fh) over the bounds its renderer touched, tracked by the translator's store
+       marks into that buffer. It needs an owner decision that the copy and the VGA bytes
+       may differ from DOS, an oracle on the presented frames instead, and pricing against
+       step 13's native.
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
