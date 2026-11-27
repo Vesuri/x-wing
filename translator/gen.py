@@ -48,6 +48,15 @@ OUTLINE = "outline-sites.csv"
 FOOTPRINT = "irq-footprint.csv"
 PROGRAM = "program"  # assembly root: equates, runtime xrefs, includes, dispatch table
 OUT = image.REPO / "build/gen"
+POLL_SETS = image.REPO / "build/poll-sets"
+
+
+def fnv(data: bytes) -> int:
+    """FNV-1a, 64 bits (the tracer's and tests/host_run.py's poll-set fingerprint)."""
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
 M = image.M
 
 
@@ -206,8 +215,14 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
     write(out, "equates.i", PROGRAM, support.equates().encode())
     # D8/I8 sync points for the reference tracer (XWING_POLLS): DOSBox-X takes
     # hardware interrupts only there, so the host can replay them exactly
-    (out / POLLS).write_text("module,offset,kind\n" + "".join(
-        f"{m},0x{o:05x},{prog.sync[(m, o)]}\n" for m, o in sorted(prog.loop_heads)))
+    polls = ("module,offset,kind\n" + "".join(
+        f"{m},0x{o:05x},{prog.sync[(m, o)]}\n" for m, o in sorted(prog.loop_heads))).encode()
+    (out / POLLS).write_bytes(polls)
+    # every poll set written, by its fingerprint (tests/host_run.py poll_problems: a
+    # reference recorded with another set stands where its run reached no point that
+    # differs)
+    POLL_SETS.mkdir(parents=True, exist_ok=True)
+    (POLL_SETS / f"{fnv(polls):016x}.csv").write_bytes(polls)
     # R27 sites for tools/outline_sites.py: jcc, its fall-through range, target,
     # the instruction after whose run the range goes
     (out / OUTLINE).write_text("label,first,last,target,ends,place,outlined\n" + "".join(

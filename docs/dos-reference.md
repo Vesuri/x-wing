@@ -215,8 +215,11 @@ Options are SWOTL's:
 - `--opl` logs every AdLib register write. `--probes` and `--polls` are as in SWOTL;
   `--retrace` writes `retrace.csv` and `--rep-chunks` the REP slices (`rep.csv`: where
   DOSBox-X restarts a REP at the end of its cycle slice). `tools/reference.py --polls`
-  adds both: the host references (`m00-entry`, `m01-logo`) are re-recorded whenever
-  generation changes the poll points. `--bypass` (`pc_run.py`) applies the port's
+  adds both: a host reference is re-recorded when generation changes a poll point its
+  run executed (`tests/host_run.py` poll_problems: `make gen` keeps every poll set it
+  writes in `build/poll-sets` by its fingerprint, and a reference recorded with another
+  set stands where its trace's executed maps show no point that differs;
+  `make t-poll-sets` and its sabotage). `--bypass` (`pc_run.py`) applies the port's
   copy-protection bypass; `tools/reference.py --polls --bypass` passes it, from the
   annotation's site and the bypass's question, for the bypassed host references.
 

@@ -291,6 +291,52 @@ class KeyRelease:
         return self.skip is None or (target and self.visits > self.skip)
 
 
+POLL_SETS = REPO / "build/poll-sets"   # translator/gen.py: every poll set written, by fingerprint
+
+
+def poll_rows(data: bytes) -> set[tuple[str, int, str]]:
+    return {(m, int(o, 16), k) for m, o, k in
+            (line.split(",") for line in data.decode().splitlines()[1:])}
+
+
+def poll_problems(summary: dict, trace: Path, current: bytes | None = None,
+                  sets: Path = POLL_SETS) -> list[str]:
+    """The reference's poll points (its tracer delivers hardware interrupts only
+    there) against make gen's. Another set stands where the reference's run
+    executed no point that differs, added, removed or of another kind (the
+    trace's executed-MODULE.bin, a byte per module offset): it took the same
+    interrupts at the same instructions. The reference's set comes from
+    build/poll-sets by its fingerprint; a set not there, or a module without its
+    executed map, is a problem, but for a module the run never loaded (not in
+    its modules.csv)."""
+    current = POLLS.read_bytes() if current is None else current
+    want = int(summary.get("polls", "0"), 16)
+    if want == fnv(current):
+        return []
+    old = sets / f"{want:016x}.csv"
+    if not old.exists():
+        return [f"reference recorded with other poll points ({want:016x}, not in {sets}): "
+                "rerun tools/reference.py --polls"]
+    differ = poll_rows(old.read_bytes()) ^ poll_rows(current)
+    listed = trace / "modules.csv"     # the modules the run loaded (no map: never loaded)
+    loaded = {line.split(",")[0] for line in listed.read_text().splitlines()[1:]} \
+        if listed.exists() else None
+    ran, problems = {}, []
+    for m, o, k in sorted(differ):
+        if loaded is not None and m not in loaded:
+            continue
+        if m not in ran:
+            f = trace / f"executed-{m}.bin"
+            ran[m] = f.read_bytes() if f.exists() else None
+        if ran[m] is None:
+            problems.append(f"poll point {m}+{o:05X} ({k}) differs from the reference's "
+                            f"and the trace has no executed-{m}.bin")
+        elif o < len(ran[m]) and ran[m][o]:
+            problems.append(f"poll point {m}+{o:05X} ({k}) differs from the reference's and "
+                            "its run executed it: rerun tools/reference.py --polls")
+    return problems
+
+
 def fnv(data: bytes) -> int:
     h = 0xCBF29CE484222325
     for b in data:
@@ -1704,12 +1750,21 @@ def milestone_script(name: str, bypassed: bool = False) -> dict:
 
 def host_reference(milestone: str, bypassed: bool = False) -> Path:
     """The newest host reference run's trace (tools/reference.py --polls; bypassed:
-    --polls --bypass, the port's copy-protection bypass applied in the reference)."""
+    --polls --bypass, the port's copy-protection bypass applied in the reference)
+    recorded with make gen's poll points, else the newest (poll_problems decides), so
+    the arms of a measurement each find their own."""
     sb = "sb" if SB else ""
     runs = sorted(RUNS.glob(f"{sb}{'hostb' if bypassed else 'host'}-*-{milestone}"))
     if not runs:
         raise SystemExit(f"no host reference for {milestone}: python3 tools/reference.py --polls "
                          f"{'--sb ' if SB else ''}{'--bypass ' if bypassed else ''}{milestone}")
+    current = fnv(POLLS.read_bytes()) if POLLS.exists() else None
+    for run in reversed(runs):
+        summary = run / "trace/summary.txt"
+        polls = [kv[6:] for kv in summary.read_text().split() if kv.startswith("polls=")] \
+            if current is not None and summary.exists() else []
+        if polls and int(polls[0], 16) == current:
+            return run / "trace"
     return runs[-1] / "trace"
 
 
@@ -2680,8 +2735,7 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     summary = dict(kv.split("=", 1) for kv in (trace / "summary.txt").read_text().split())
     problems = rearm_problems() + resident_problems(sabotage) + ems_guard_problems(h.elf, sabotage)
     problems += vram_mark_problems(h.elf, sabotage)
-    if int(summary.get("polls", "0"), 16) != fnv(POLLS.read_bytes()):
-        problems.append("reference recorded with other poll points: rerun tools/reference.py --polls")
+    problems += poll_problems(summary, trace)
     h.services_source = ServiceSource(trace, start[0])
     h.services = ServiceLog(iter(h.services_source), h.dead_reads)
     if sfx:

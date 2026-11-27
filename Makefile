@@ -213,7 +213,13 @@ HOST_MILESTONES = m01-logo
 t-host-%:
 	$(call RUN,host-$*,python3 tests/host_run.py --milestone $*)
 test-host: host
-	@$(MAKE) -s -k -j$(JOBS) $(HOST_MILESTONES:%=t-host-%)
+	@$(MAKE) -s -k -j$(JOBS) $(HOST_MILESTONES:%=t-host-%) t-poll-sets t-sab-poll-sets
+# A reference recorded with other poll points stands where its run reached none that
+# differs (tests/host_run.py poll_problems; build/poll-sets, make gen).
+t-poll-sets:
+	$(call RUN,poll-sets,python3 tests/test_poll_sets.py)
+t-sab-poll-sets:
+	$(call RUN,sabotage-poll-sets,python3 tests/test_poll_sets.py --sabotage)
 # The video DS fallback's control (owner decision 2026-11-23, translator-design D9):
 # an image leaving the game's ES stores unmarked as DS's, so m01's drawing reaches
 # the screen only through the fallback; caught when the fallback is planted off.
