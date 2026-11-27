@@ -17,14 +17,9 @@ ROM="${1:-$KICKSTART}"
 EXE="${XWING_EXE:-out/XWing.exe}"
 # The game directory as installed and configured (docs/dos-reference.md): the
 # guest's C:\XWING, the current directory of the run.
-# The Sound Blaster build (XWING_DRIVER=ADLIB_W.IMS, P10) runs on the Sound Blaster
-# setup, whose configuration selects its driver; the AdLib build on the AdLib setup.
-# XWING_GAME_DIR overrides. The SB build is told by its SB-only DSP timer message.
-if LC_ALL=C grep -aq "X-Wing no second CIA-B timer for the DSP" "$EXE" 2>/dev/null; then
-  GAME="${XWING_GAME_DIR:-../tmp/dos/configured-sb/XWING}"
-else
-  GAME="${XWING_GAME_DIR:-../tmp/dos/configured/XWING}"
-fi
+# The Sound Blaster setup (P10), whose configuration selects the translated driver
+# ADLIB_W.IMS. XWING_GAME_DIR overrides.
+GAME="${XWING_GAME_DIR:-../tmp/dos/configured-sb/XWING}"
 [ -f "$ROM" ] || { echo "Kickstart ROM not found: $ROM"; exit 1; }
 [ -f "$EXE" ] || { echo "not found: $EXE  (build first: make)"; exit 1; }
 [ -f "$GAME/XWING.EXE" ] || { echo "game directory not found: $GAME  (make dos-reference)"; exit 1; }

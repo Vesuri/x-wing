@@ -73,15 +73,18 @@ delete $bpnum
 }
 
 
+def share() -> Path:
+    return Path(os.environ.get("AMIGA_SHARE") or Path.home() / ".local/share/amiga")
+
+
 def check_emulator() -> str:
     """The FS-UAE build every P8 figure comes from (manifest/perf-tools.sha256, relative
     to ~/.local/share/amiga): the fs-uae on PATH must be it."""
     import hashlib
-    share = Path(os.environ.get("AMIGA_SHARE") or Path.home() / ".local/share/amiga")
     digest, name = (ROOT / "manifest/perf-tools.sha256").read_text().split()
     found = shutil.which(os.environ.get("FSUAE") or "fs-uae")
-    if not found or Path(found).resolve() != (share / name).resolve():
-        sys.exit(f"fs-uae on PATH is {found}, not {share / name} (source amiga/env.sh)")
+    if not found or Path(found).resolve() != (share() / name).resolve():
+        sys.exit(f"fs-uae on PATH is {found}, not {share() / name} (source amiga/env.sh)")
     if hashlib.sha256(Path(found).read_bytes()).hexdigest() != digest:
         sys.exit(f"{found} differs from manifest/perf-tools.sha256")
     return digest
@@ -138,9 +141,16 @@ def main() -> int:
     for k in ("CPU", "FAST_KB", "FAST_MEMORY"):
         env.pop(k, None)
     with (out / "gdb.log").open("w") as log:
-        r = subprocess.run([str(ROOT / "amiga/debug.sh"), "", str(out / "fixture.gdb"),
-                            str(args.exe.resolve())], env=env, stdout=log, stderr=subprocess.STDOUT,
-                           timeout=args.timeout, cwd=ROOT / "amiga")
+        try:
+            r = subprocess.run([str(ROOT / "amiga/debug.sh"), "", str(out / "fixture.gdb"),
+                                str(args.exe.resolve())], env=env, stdout=log, stderr=subprocess.STDOUT,
+                               timeout=args.timeout, cwd=ROOT / "amiga")
+        except subprocess.TimeoutExpired:
+            # the timeout kills debug.sh only: stop its FS-UAE by the PID it recorded
+            # (AmigaXDev's fsuae_common.sh), and gdb exits with its target
+            subprocess.run(["bash", "-c", 'source "$1"; fsuae_kill_recorded "$2" fs-uae', "-",
+                            str(share() / "fsuae_common.sh"), str(run.resolve() / "fsuae.pid")])
+            sys.exit(f"perf_film: no window in {args.timeout} s; see {out / 'gdb.log'}")
     lines = (out / "gdb.log").read_text().splitlines()
     shutil.rmtree(run, ignore_errors=True)
     if r.returncode or "XWING_PERF_OK" not in lines:
