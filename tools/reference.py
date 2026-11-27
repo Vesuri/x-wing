@@ -46,8 +46,11 @@ hostb-<time>-<id>-<milestone>.
 trace/opl.csv), the sound references of P7 (tools/fm_check.cpp). The log changes no guest
 state, so the pins are still compared.
 
-`--sb` records P10's Sound Blaster references (docs/dos-reference.md, Sound Blaster): the
-same milestones on the Sound Blaster machine and installation (`--sb` of tools/pc_run.py),
+The Sound Blaster machine is the default (`--sb`; owner, 2026-11-27: the AdLib setup is no
+longer supported); `--adlib` records the AdLib machine, for the pinned AdLib set and the
+FM sound references only. The Sound Blaster references (docs/dos-reference.md, Sound
+Blaster) are the same milestones on the Sound Blaster machine and installation (`--sb` of
+tools/pc_run.py),
 with the OPL log and the DSP and DMA streams (trace/opl.csv, sound.csv, dma.csv). The game
 then loads ADLIB_W.IMS, which stands for ADLIB.IMS in the column `resident`, and the pins
 are manifest/milestones-sb.sha256. The runs are named sbms-<time>-<id>-<milestone>. The
@@ -146,7 +149,7 @@ def bypass_events(trace: Path) -> int:
 
 
 def run(base: str, rows: dict[str, dict], name: str, polls: bool = False,
-        bypass: bool = False, opl: bool = False, sb: bool = False) -> tuple[list[str], dict[str, str], Path]:
+        bypass: bool = False, opl: bool = False, sb: bool = True) -> tuple[list[str], dict[str, str], Path]:
     m = rows[name]
     triggers = [site(t) for t in m['snapshots'].split()]
     names = [f'{name}-{i}' for i in range(len(triggers))]
@@ -161,8 +164,8 @@ def run(base: str, rows: dict[str, dict], name: str, polls: bool = False,
         cmd += ['--bypass', bypass_spec()]
     if opl or sb:
         cmd += ['--opl']
-    if sb:
-        cmd += ['--sb']
+    if not sb:
+        cmd += ['--adlib']
     for path in seeds.files(name):
         cmd += ['--seed', str(path)]
     trace = REPO / 'ref/dosbox/runs' / run_name / 'trace'
@@ -220,8 +223,14 @@ def main() -> int:
                     help="with --polls: bypassed host references, the milestones past the screen")
     ap.add_argument('--opl', action='store_true', help='also log the AdLib writes (trace/opl.csv)')
     ap.add_argument('--sb', action='store_true',
-                    help='P10: the Sound Blaster machine; pins in manifest/milestones-sb.sha256')
+                    help='P10: the Sound Blaster machine, the default; pins in manifest/milestones-sb.sha256')
+    ap.add_argument('--adlib', action='store_true',
+                    help='the AdLib machine: the pinned AdLib set (manifest/milestones.sha256) and the '
+                         'FM sound references only; the AdLib setup is no longer supported (owner, 2026-11-27)')
     args = ap.parse_args()
+    if args.sb and args.adlib:
+        ap.error('--sb and --adlib: one machine')
+    args.sb = not args.adlib
     if args.bypass and not args.polls:
         ap.error('--bypass records host references only: add --polls')
     with TABLE.open() as f:

@@ -3,11 +3,13 @@
 
 Copied from Secret Weapons of the Luftwaffe's tools/pc_run.py (commit pinned in
 manifest/references.tsv) and adapted. The run directory ref/dosbox/runs/<name> must be
-new. It holds c/XWING (a fresh copy of the verified installation configured for AdLib),
-trace/ (hook outputs), dosbox-x.log, stdout.txt and result.txt.
+new. It holds c/XWING (a fresh copy of the verified installation configured for the
+Sound Blaster), trace/ (hook outputs), dosbox-x.log, stdout.txt and result.txt.
 
-The machine is reference/dosbox-x.conf: a 386 at 30,000 cycles/ms with AdLib only, no
-Sound Blaster. The tracer arms at XWING.EXE's MZ entry and sets the BIOS tick count
+The machine is reference/dosbox-x-sb.conf (P10): a 386 at 30,000 cycles/ms with a Sound
+Blaster 2.0 and its OPL2. --adlib: reference/dosbox-x.conf, AdLib only, and the AdLib
+installation, kept for the pinned AdLib set and the FM references only (the owner dropped
+the AdLib setup 2026-11-27, docs/dos-reference.md). The tracer arms at XWING.EXE's MZ entry and sets the BIOS tick count
 (XWING_BIOS_TICKS, default 0) and the DOS date (1993-02-01), so the DOS clock does not
 come from the host.
 
@@ -30,7 +32,7 @@ import seeds
 from extract_original_data import ROOT
 
 CONF = ROOT / 'reference/dosbox-x.conf'
-CONF_SB = ROOT / 'reference/dosbox-x-sb.conf'  # P10: --sb
+CONF_SB = ROOT / 'reference/dosbox-x-sb.conf'  # P10, the default
 LAUNCH = ['c:', 'cd \\xwing', 'xwing']
 
 EXIT_SUCCESS, EXIT_LIMIT, EXIT_FAULT, EXIT_EMULATOR = 0, 2, 3, 4
@@ -78,10 +80,13 @@ def main() -> int:
                         help='record every VGA input status (3DAh) read by module code (trace/retrace.csv)')
     parser.add_argument('--rep-chunks', action='store_true',
                         help='record the decoder slices of every REP at a poll point (trace/rep.csv)')
-    parser.add_argument('--sb', action='store_true',
-                        help='P10: the Sound Blaster machine (reference/dosbox-x-sb.conf) and '
-                             'installation (tmp/dos/configured-sb), with its DSP and DMA '
-                             'streams (trace/sound.csv, trace/dma.csv)')
+    parser.add_argument('--adlib', action='store_true',
+                        help='the AdLib machine (reference/dosbox-x.conf) and installation '
+                             '(tmp/dos/configured), for the pinned AdLib set and the FM '
+                             'references only; by default the Sound Blaster machine '
+                             '(reference/dosbox-x-sb.conf) and installation '
+                             '(tmp/dos/configured-sb), with its DSP and DMA streams '
+                             '(trace/sound.csv, trace/dma.csv)')
     parser.add_argument('--opl', action='store_true',
                         help='log every AdLib register write with emulated ms (trace/opl.csv)')
     parser.add_argument('--probes', default='',
@@ -94,6 +99,7 @@ def main() -> int:
     parser.add_argument('--seed', action='append', default=[], type=Path,
                         help='a pinned file placed in C:\\XWING before the run (tools/seeds.py)')
     args = parser.parse_args()
+    args.sb = not args.adlib
 
     verify_emulator()
     run = new_run('pc', args.name)

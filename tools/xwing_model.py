@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-REF = REPO / 'tmp/dos/configured/XWING'
+REF = REPO / 'tmp/dos/configured-sb/XWING'
 RUNS = REPO / 'ref/dosbox/runs'
 ROOT = 'XWING.EXE'
 OVL_TABLE, OVL_COUNT, OVL_FIRST_ID = 0x4A5F, 26, 2

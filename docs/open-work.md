@@ -10,7 +10,7 @@ gate 6) are in place, and P7's music and prerendered effects play on Paula (`mak
 from a save at the flight's start (`make t-resume-<milestone>`). P9's 0.1 early alpha is packaged
 (`make release`, [release](release.md)) on a reduced gate (owner decision 2026-11-19).
 P10, worked ahead of P8 and P9 (owner decision 2026-11-20), is done: the Sound Blaster build
-(`XWING_DRIVER=ADLIB_W.IMS`) matches the Sound Blaster references' DSP commands and blocks
+(the default since 2026-11-27, when the owner dropped the AdLib setup) matches the Sound Blaster references' DSP commands and blocks
 in host lockstep over every pinned milestone, the exit included, with the AdLib gates
 unchanged, and plays the intro's speech on Paula on the 68030 (`make test-amiga-speech`;
 [translator design](translator-design.md), Speech); the pinned milestones are its speech

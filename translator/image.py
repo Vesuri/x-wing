@@ -3,8 +3,8 @@
 Copied from Secret Weapons of the Luftwaffe's translator/image.py (commit pinned in
 manifest/references.tsv) and adapted: X-Wing's model is tools/xwing_model.py and the
 translated scope is the root, the two overlay files and one music driver, DRIVER: the
-AdLib setup's ADLIB.IMS, or with XWING_DRIVER=ADLIB_W.IMS the Sound Blaster setup's (P10;
-translator/driver.py).
+Sound Blaster setup's ADLIB_W.IMS (P10; translator/driver.py; owner, 2026-11-27: the
+AdLib setup is no longer supported), or with XWING_DRIVER=ADLIB.IMS the AdLib setup's.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import xwing_model as M  # noqa: E402
 
 ANNOTATIONS = REPO / "annotations"
 DRIVERS = ("ADLIB.IMS", "ADLIB_W.IMS")   # the drivers a build may translate
-DRIVER = os.environ.get("XWING_DRIVER") or DRIVERS[0]
+DRIVER = os.environ.get("XWING_DRIVER") or "ADLIB_W.IMS"
 if DRIVER not in DRIVERS:
     raise SystemExit(f"XWING_DRIVER={DRIVER}: not one of {' '.join(DRIVERS)}")
 SCOPE = (M.ROOT, "FRONTEND.OVL", "FLIGHT.OVL", DRIVER)

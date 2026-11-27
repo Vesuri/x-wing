@@ -11,8 +11,8 @@ help:
 	@echo 'make dos-emulator           build the scripted DOSBox-X (tools/patches)'
 	@echo 'make dos-disks              extract the five DOS floppy images into tmp/dos/disks'
 	@echo 'make dos-install            run the original installer into tmp/dos/installed'
-	@echo 'make dos-configure          select AdLib in the installer; tmp/dos/configured/XWING'
-	@echo 'make dos-configure-sb       select SoundBlaster; tmp/dos/configured-sb/XWING (P10)'
+	@echo 'make dos-configure          select AdLib in the installer; tmp/dos/configured/XWING (pinned set only)'
+	@echo 'make dos-configure-sb       select SoundBlaster; tmp/dos/configured-sb/XWING (the setup every build runs on)'
 	@echo 'make dos-reference          run and check every milestone (reference/milestones.csv)'
 	@echo 'make dos-run RUN=n ARGS=..  one traced run (tools/pc_run.py) in ref/dosbox/runs/n'
 	@echo 'make dos-play               play on a period 386, copy protection answered'
@@ -344,7 +344,7 @@ build/tools/fm_check: tools/fm_check.cpp src/platform/amiga/fm_paula.c src/platf
 	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_paula.o src/platform/amiga/fm_paula.c
 	c++ -O2 -std=c++17 -Isrc/platform/amiga -I$(NUKED) -o $@ $< build/tools/fm_paula.o $(NUKED)/nukedopl.cpp
 sound-reference: build/tools/opl_render
-	python3 tools/reference.py --opl --jobs 2 --name sound $(FM_RUNS)
+	python3 tools/reference.py --adlib --opl --jobs 2 --name sound $(FM_RUNS)
 	mkdir -p tmp/sound
 	for r in $(FM_RUNS); do build/tools/opl_render $(call FM_OPL,$$r) tmp/sound/$$r-fm.wav || exit 1; done
 build/tools/fm_effect_check: tools/fm_effect_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h

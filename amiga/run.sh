@@ -6,8 +6,8 @@
 # model, 50 MHz 68030 with its data cache), or a1200-040 / a1200-060 for AMIGA_CPU=68040 / 68060.
 # AMIGA_SETUP names another preset; Another AMIGA_CPU, or AMIGA_SETUP=none, boots the bare A1200 with that CPU as before.
 # DEBUG=1 adds the gdb stub.
-# Speech (P10): build with `XWING_DRIVER=ADLIB_W.IMS make amiga`; this script then boots
-# the Sound Blaster setup.
+# Speech (P10): `make amiga` builds the Sound Blaster image, and this script boots the
+# Sound Blaster setup.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./env.sh

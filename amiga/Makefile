@@ -58,7 +58,8 @@ VASMGEN += -DXWING_SYNC=1
 VASMFLAGS += -DXWING_SYNC=1
 endif
 
-# The Sound Blaster build (P10, XWING_DRIVER=ADLIB_W.IMS, translator/image.py):
+# The Sound Blaster build (P10, translator/image.py's default driver ADLIB_W.IMS; owner,
+# 2026-11-27: the AdLib setup is no longer supported):
 # the speech player's Chip blocks (Audio.cpp, sb_play.c).
 # Both builds share obj/: the objects the flag changes depend on the
 # driver's stamp, which a switch replaces.
@@ -67,6 +68,7 @@ endif
 # reaches CT-VOICE's handler at the reference's own delivery points, not only at
 # irq-polls.csv's (MEASURED: with those alone, the intro's first voice's IRQ 7
 # was taken 1414 fields after its post). The runtime stays the production one.
+XWING_DRIVER ?= ADLIB_W.IMS
 ifeq ($(XWING_DRIVER),ADLIB_W.IMS)
 CCFLAGS += -DXWING_SB
 ifeq ($(SYNC)$(REPLAY),)

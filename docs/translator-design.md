@@ -851,9 +851,10 @@ Luftwaffe's `tfh_paula.c`, its fixed slots replaced by the driver's players):
   fields, the render and cache write 1,007 fields (549,044 Chip bytes), 8 starts of id
   17 and 8 plays, at the end id 17 on OPL channels 1–7, all muted.
 
-Speech (P10) is the Sound Blaster build's (`XWING_DRIVER=ADLIB_W.IMS`, translator/image.py):
-it translates `ADLIB_W.IMS` in place of `ADLIB.IMS`, and the driver's embedded CT-VOICE code
-drives the card. The AdLib build's generated code is unchanged by it.
+Speech (P10) is the Sound Blaster build's, the default (translator/image.py; owner,
+2026-11-27: the AdLib setup is no longer supported, `XWING_DRIVER=ADLIB.IMS` still selects
+it): it translates `ADLIB_W.IMS` in place of `ADLIB.IMS`, and the driver's embedded CT-VOICE
+code drives the card. The AdLib build's generated code is unchanged by it.
 - Model (`src/runtime/ports.c`, Wing Commander 2's DSP, DMA and IRQ 7 model fitted to the
   commands the references show; its comment lists them): the detection (reset, E0h, E1h,
   E2h's identification byte by DMA, E4h/E8h, F2h's IRQ 7), the OPL2 timer test at
@@ -916,8 +917,8 @@ drives the card. The AdLib build's generated code is unchanged by it.
   still delivered in order. The producer counts only onto an entry the consumer is not
   taking (tail − 1 ≠ head), and the consumer touches only the head entry, so neither
   masks interrupts.
-- Checks: host lockstep against the Sound Blaster references (`tools/reference.py --polls
-  --sb`, then `XWING_DRIVER=ADLIB_W.IMS python3 tests/host_run.py`): every DSP status
+- Checks: host lockstep against the Sound Blaster references (`tools/reference.py --polls`,
+  then `python3 tests/host_run.py`): every DSP status
   read against `trace/dsp-status.csv`, its value differing only by the device's timing
   and none left over; every block's (linear, length, rate) against the reference's DSP and
   DMA writes (`trace/sound.csv`, decoded independently of `ports.c`); and the run's other

@@ -102,7 +102,9 @@ reference machine with `tools/dos/configure.script`:
 
 Leaving the installer writes `LANDRU.CFG` (`adlib`, `FAST`, `ems`, `diff`) and
 `OPTIONS.CFG`, pinned in `manifest/dos-configured.sha256`. The tree is kept in
-`tmp/dos/configured/XWING`.
+`tmp/dos/configured/XWING`. It is no longer supported (owner, 2026-11-27): it stays for the
+pinned AdLib reference set and the FM sound references (`tools/reference.py --adlib`), and
+every build, run and reference otherwise uses the Sound Blaster setup below.
 
 ### Sound Blaster (P10)
 
@@ -125,7 +127,7 @@ the environment grows and every load segment moves up two paragraphs (load segme
 MEASURED). Without it the load segment is the AdLib references' 0822h and `ADLIB_W.IMS` loads
 at 522Ah, where `ADLIB.IMS` does; the installer writes the same files either way.
 
-`tools/pc_run.py --sb` runs on that machine and installation. DOSBox-X's `-silent`, which
+`tools/pc_run.py` runs on that machine and installation (`--adlib`: the AdLib machine's). DOSBox-X's `-silent`, which
 every reference run passes, also removes the Sound Blaster; the patch
 `dosbox-x-xwing-sb.patch` keeps the card when `XWING_SB` is set and every other device
 `-silent` turns off (PC speaker, GUS, Innova, MIDI) off. With `XWING_SB` the tracer writes:
@@ -157,7 +159,7 @@ or clips from other files (INFERRED). No pinned milestone reaches the other 36 c
 driver path ([design](design.md), P10's speech scenes). The exit's D3h (speaker off) is in
 m16, before its label, the program's final `INT 21h/4Ch`.
 
-`tools/reference.py --sb` records the milestones on this machine as `sbms-<time>-<id>-*`,
+`tools/reference.py` records the milestones on this machine as `sbms-<time>-<id>-*`,
 pinned in `manifest/milestones-sb.sha256`; two passes match the pins (MEASURED). The
 copy-protection question differs from the AdLib machine's, so the milestones past the screen
 run bypassed (the column `bypass`, as the bypassed host references) and the two that answer

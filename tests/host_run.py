@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the generated program with the runtime on Unicorn 68020 (gate 5):
 build/host/xwing.elf from the XWING.EXE entry to a reference milestone, data
-files read from the configured installation (tmp/dos/configured/XWING,
+files read from the configured installation (tmp/dos/configured-sb/XWING,
 read-only). Copied from Secret Weapons of the Luftwaffe's tests/host_run.py
 (manifest/references.tsv) and adapted: X-Wing's milestone table, traces and
 VGA status replay; SWOTL's SPAZ, pointer, effect, joystick and stress checks
@@ -35,7 +35,7 @@ this host run's dead-stack set, and the shown frame (plane0-7.bin, bytes per
 row in regs.txt, colours.bin = LoadRGB32 table) decodes to the reference
 framebuffer and DAC. --label prints a milestone's label for the fixture.
 With the Sound Blaster driver (XWING_DRIVER=ADLIB_W.IMS, P10) the references are the
-SB machine's (sbhost-*, sbhostb-*: tools/reference.py --sb --polls); every DSP status
+SB machine's (sbhost-*, sbhostb-*: tools/reference.py --polls); every DSP status
 read (22Ch, 22Eh) answers the reference's next recorded one (trace/dsp-status.csv) in
 the same service-event interval, differing from the model's answer (ports.c) only by
 the device's timing (22Ch busy, 22Eh data not yet there), and all are used; the DSP
@@ -76,9 +76,9 @@ REPO = image.REPO
 DRIVER = image.DRIVER               # the build's music driver (translator/image.py)
 DRV = emit.TAG[DRIVER]              # its labels' prefix
 SB = DRIVER == "ADLIB_W.IMS"        # the Sound Blaster build: SB references (P10)
-# the installation the guest reads: the SB build's is configured for the Sound Blaster
-# (tools/pc_run.py --sb), so the game loads ADLIB_W.IMS
-INSTALL = REPO / "tmp/dos/configured-sb/XWING" if SB else image.M.REF
+# the installation the guest reads, configured for the Sound Blaster (tools/pc_run.py),
+# so the game loads ADLIB_W.IMS
+INSTALL = image.M.REF
 ELF = REPO / "build/host/xwing.elf"
 MEM = 0x01000000          # flat map: code, data, stack, guest RAM
 STACK_TOP = 0x00FF0000
@@ -1757,7 +1757,7 @@ def host_reference(milestone: str, bypassed: bool = False) -> Path:
     runs = sorted(RUNS.glob(f"{sb}{'hostb' if bypassed else 'host'}-*-{milestone}"))
     if not runs:
         raise SystemExit(f"no host reference for {milestone}: python3 tools/reference.py --polls "
-                         f"{'--sb ' if SB else ''}{'--bypass ' if bypassed else ''}{milestone}")
+                         f"{'' if SB else '--adlib '}{'--bypass ' if bypassed else ''}{milestone}")
     current = fnv(POLLS.read_bytes()) if POLLS.exists() else None
     for run in reversed(runs):
         summary = run / "trace/summary.txt"

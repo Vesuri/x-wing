@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GAME = ROOT / "tmp/dos/configured/XWING"
+GAME = ROOT / "tmp/dos/configured-sb/XWING"
 # tools/perf_film.py's route to the concourse's click (m06), then m16's keys
 KEYS = ("1300:enter,1700:enter,2100:enter,2500:l,2520:u,2540:k,2560:e,2650:enter,"
         "2950:mx-40,2951:my-40,2960:lmb,3600:esc,3700:mx+86,3701:my+59,3760:lmb")
