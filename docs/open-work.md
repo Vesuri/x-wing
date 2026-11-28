@@ -60,9 +60,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
-       decoder done):
-       - FLIGHT's span sorts, FLIGHT.OVL+22541 (10.9% of the film's profile with the scanline
-         walk): two stable bubble sorts, replaced by a stable sort with the same comparator;
+       decoder and FLIGHT's span sorts done):
+       - the rest of FLIGHT.OVL+22541, the scanline walk around the span sorts (10.1% of
+         m17's meter cycles, its labels to +22E3D; MEASURED, the meter at step 13's compare-and-copy);
        - the vertex transform (+20D5F, 4.1%), the coverage scan and remap (+233B2, 2.6%),
          the scaled sprite draw with its planted fill (+235FE and +24A4F, 7.4%) and the
          starfield (+1B0C8, 2.5%).

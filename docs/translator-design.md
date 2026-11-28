@@ -653,7 +653,9 @@ handler reads: sync for the declared span).
   `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's full-width compare-and-copy,
   `src/runtime/compute_screen.s`, `make t-screen-compare`) and `sprite_decode` (P8 step 13:
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
-  `make t-sprite-decode`); the SWOTL entries below
+  `make t-sprite-decode`) and `span_sort4` and `span_sort3` (P8 step 13: FLIGHT's span
+  sorts, FLIGHT.OVL+2269C and +2274E, rows with continuations, `src/runtime/compute_spans.s`,
+  `make t-span-sort`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The

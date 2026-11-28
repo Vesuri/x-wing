@@ -156,7 +156,7 @@ class Replay:
 def host_image(labels):
     """Link generated diagnostic REP lowering with the unchanged host runtime."""
     objects = [ROOT / 'build/host' / (p.stem + '.o') for p in sorted((ROOT / 'src/runtime').glob('*.c'))]
-    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o')]
+    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_spans.o')]
     inputs = [Path(__file__)] + sorted((ROOT / 'translator').glob('*.py')) + \
         sorted((ROOT / 'annotations').glob('*.csv')) + sorted((ROOT / 'build/gen').glob('*.s')) + objects
     digest = hashlib.sha256(('\n'.join(labels)).encode())
