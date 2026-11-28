@@ -9,7 +9,8 @@ Checks every guest memory access of a host run against I2's footprint
   RT_IRQ_SS:RT_IRQ_SP below its frame), every access, generated or runtime,
   lies in the footprint for its kind: the fixed classes (paragraphs at run time:
   the root's link paragraphs + the load segment, `A` and the driver's + DRVSEG,
-  G = the word at DRVSEG:0911, BDA), song data (S, located at run time: a read of
+  G = the word at DRVSEG:0911, within the driver's DOS memory block: from DRVSEG,
+  the size in its MCB, owner decision 2026-11-28, docs/design.md; BDA), song data (S, located at run time: a read of
   conventional memory outside every fixed class, or of the EMS page frame), or the handler's stack from the
   frame down by the proved depth (K);
 - in main code, an access that meets the footprint (a read of a handler-written
@@ -164,17 +165,29 @@ class Monitor:
             self.loadseg = self.h.u32(self.h.syms["load_segment"]) & 0xFFFF
         self.g = self.word(GAME_DS_SLOT) or None
         mask = bytearray(self.size)
+        block = self.driver_block()
         for cls, lo, hi, access in self.mem:
             p = self.para(cls)
             if p is None:
                 continue
             bits = (WRITTEN | ACCESSED | WRITE_OK) if access == "w" else (ACCESSED | READ_OK)
-            for a in range(p * 16 + lo, min(p * 16 + hi + 1, len(mask))):
+            first, last = p * 16 + lo, p * 16 + hi
+            if cls == "G":      # the driver's DS within its block (owner decision 2026-11-28)
+                first, last = max(first, block[0]), min(last, block[1] - 1)
+            for a in range(first, min(last + 1, len(mask))):
                 mask[a] |= bits
         for a in range(GAME_DS_SLOT, GAME_DS_SLOT + 2):     # the G slot moves the layout
             mask[a] |= LAYOUT
         self.mask = mask
         self.dirty = False
+
+    def driver_block(self):
+        """The driver's DOS memory block, linear [DRVSEG * 16, end): its MCB at
+        DRVSEG - 1 (signature M or Z, the size at 3); none: the whole memory."""
+        mcb = (DRVSEG - 1) * 16
+        if self.h.gmem(mcb, 1) not in (b"M", b"Z"):
+            return (0, self.size)
+        return (DRVSEG * 16, (DRVSEG + self.word(mcb + 3)) * 16)
 
     # -- sites -----------------------------------------------------------------
     def node(self, pc: int):
