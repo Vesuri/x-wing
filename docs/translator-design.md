@@ -573,7 +573,12 @@ handler reads: sync for the declared span).
   the loop heads (`loop`, targets of backward branches outside native rows; user
   2026-10-26: they keep the reference on the original's timing). A native row is atomic
   to the interrupt (irq-plan RC5): loop heads in its body, callees and re-entries
-  included, are not in the set. Only sync builds
+  included, are not in the set. A sync access in a row's body that the row's
+  `excludes` admit (`irq.check_rows`, owner decision 2026-11-27) is a `row-access`
+  point, admitted by `compute.validate`, and leaves the set like the loop heads: the
+  native declines every entry that could make it, but the reference cannot tell those
+  entries, and an interrupt it took inside one the native ran would be unreachable.
+  Only sync builds
   (`XWING_SYNC`: host runs, replays, `make amiga-sync` for the bench) test at `access`,
   `int`, `clear` and `loop` points; every build tests at `if` points and at the
   `annotations/irq-polls.csv` points (ADLIB.IMS's calibration loops: their handler reads
@@ -646,7 +651,9 @@ handler reads: sync for the declared span).
   the guest code. X-Wing's entries are `copy_protection` ([port plan](port-plan.md),
   P6) and the effects' `sfx_prerender` and `sfx_start` (Sound), and the compute row
   `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's full-width compare-and-copy,
-  `src/runtime/compute_screen.s`, `make t-screen-compare`); the SWOTL entries below
+  `src/runtime/compute_screen.s`, `make t-screen-compare`) and `sprite_decode` (P8 step 13:
+  FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
+  `make t-sprite-decode`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The

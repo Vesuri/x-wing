@@ -38,10 +38,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    model, the rest of the intro at about seven
    (MEASURED: 2 presents in a 100-field profile from field 10,000 of the Sound Blaster
    image's intro; poll points 0.7%). The compare-and-copy FRONTEND 1A5E:0119 is native
-   since step 13 (the scene's frame 440 → 200 ms, [perf method](perf-method.md#steps)); the
-   sprite decoder FRONTEND 1B58:007A (+174DA) now takes 56% of the scene's profile: its
-   runs of a few bytes each pay a REP STOSW or REP MOVSW setup, and its reads of sprite
-   data in the EMS frame are guarded (`annotations/ems-ds.csv`, the sprite blitters).
+   since step 13 (the scene's frame 440 → 200 ms), and so is the sprite decoder FRONTEND
+   1B58:007A (+174DA; 200 → 120 ms, [perf method](perf-method.md#steps)); the two natives
+   and their helpers now take about 53% of the scene's profile.
    The steps, the biggest priced win first (the order agreed with the owner 2026-11-23,
    re-ranked at step 9's profile 2026-11-25).
    Each is one commit with its meter and frames figures; below about 5% the frames fixture
@@ -60,9 +59,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        STOSW's 1.53% (MEASURED, the meter's forms). An index address that repeats the
        one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
-       `annotations/hle.csv` row and oracle, the intro's first:
-       - the intro's sprite decoder, FRONTEND 1B58:007A (56% of the scene's profile with
-         the compare-and-copy native);
+       `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
+       decoder done):
        - FLIGHT's span sorts, FLIGHT.OVL+22541 (10.9% of the film's profile with the scanline
          walk): two stable bubble sorts, replaced by a stable sort with the same comparator;
        - the vertex transform (+20D5F, 4.1%), the coverage scan and remap (+233B2, 2.6%),

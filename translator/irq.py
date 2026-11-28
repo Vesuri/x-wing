@@ -1646,6 +1646,7 @@ class Proof:
         self.written, self.accessed = written, accessed
         self.counts = Counter()
         self.sync = set()
+        self.row_excluded = set()   # check_rows: sync accesses a row's excludes admit
         self.shadow = set()
         declared = declared_sync()
         prog = self.prog
@@ -1827,8 +1828,23 @@ class Proof:
 
     def check_rows(self):
         """No compute row's range or proved body (callees included) holds a sync access;
-        a row with exits: its proved body (the exit stretches stay generated)."""
-        syncs = {n for n, *_ in self.sync}
+        a row with exits: its proved body (the exit stretches stay generated). A row's
+        `excludes` (annotations/hle.csv; owner decision 2026-11-27, docs/design.md) names
+        footprint classes the native's entry checks keep the row's sync accesses out of
+        (a declined entry runs the generated code, its sync points kept): a sync access
+        whose every span lies in them stays, as a native run never makes it. The row's
+        other accesses are as any row's (monitored ones unchecked while it runs)."""
+        excluded = {}
+        for r in image.rows("hle.csv"):
+            classes = set((r.get("excludes") or "").split())
+            if classes:
+                row = (r["module"], int(r["first"], 16))
+                if row not in self.compute_rows:
+                    self.errors.append(f"hle.csv: {site(row)} excludes without a compute row")
+                excluded[row] = classes
+        spans = defaultdict(set)
+        for n, cls, *_ in self.sync:
+            spans[n].add(cls)
         bodies = getattr(self.prog, "compute_bodies", {})
         for row in sorted(self.compute_rows):
             resume = self.prog.hle.get(row, ((None, None), None))[0]
@@ -1843,12 +1859,17 @@ class Proof:
                 nodes = set(bodies[row].body)
             elif row in bodies:
                 nodes |= bodies[row].body
-            for n in sorted(nodes & syncs):
+            classes = excluded.get(row, set())
+            for n in sorted(nodes & set(spans)):
+                if spans[n] <= classes and "port" not in spans[n]:
+                    self.row_excluded.add(n)
+                    continue
                 self.errors.append(f"compute row {site(row)} contains sync access {site(n)}")
 
     def sync_points(self) -> dict:
         """I8 sync points, (module, offset) -> kind: where tests and the reference
         deliver posted interrupts, before the instruction. `access`: a sync access;
+        `row-access`: one a compute row's excludes admit (check_rows);
         `int`: a software interrupt (a service); `clear`: CLI, POPF or IRET (IF may
         go 1→0: a tick due before it is taken there, as without polling, not after the
         masked accesses that follow); `if`: the instruction after an IF 0→1, i.e.
@@ -1856,7 +1877,10 @@ class Proof:
         Accesses and interrupts that only run with IF = 0 never deliver; reached
         or not, every other one counts (I3 checks what the analysis missed)."""
         prog = self.prog
-        out = {n: "access" for n, *_ in self.sync}
+        # `row-access`: a sync access a compute row's excludes admit (check_rows);
+        # compute.validate admits it and the Program drops it with the row's loop
+        # heads (RC5: the row is atomic to the interrupt)
+        out = {n: "row-access" if n in self.row_excluded else "access" for n, *_ in self.sync}
 
         def live(n):
             states = self.main.states(n)

@@ -10,9 +10,12 @@ from .lower import LowerError
 
 def forbidden(p, n):
     """Diagnostic hooks (REP slices too), sync points other than loop heads (I2:
-the row would meet the IRQ0 handler's footprint) and external effects."""
+the row would meet the IRQ0 handler's footprint) and external effects. A `row-access`
+sync point is one the I2 proof admitted by a row's excludes (irq.check_rows: the
+native declines every entry that could make it); like the loop heads, it leaves the
+sync set once the row is admitted (emit.Program, RC5)."""
     return (n in p.diagnostic_hooks or n in getattr(p, 'diagnostic_reps', {}) or
-            getattr(p, 'sync', {}).get(n, 'loop') != 'loop' or effect(p, n))
+            getattr(p, 'sync', {}).get(n, 'loop') not in ('loop', 'row-access') or effect(p, n))
 
 
 def effect(p, n):

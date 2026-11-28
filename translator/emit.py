@@ -512,14 +512,18 @@ class Program:
                                                     self.compute_exits.get(n, ()),
                                                     self.compute_entries.get(n, ()))
                                for n in self.compute_rows}
-        # RC5: nothing observes a row's intermediate state, so the loop heads in
-        # its body leave the sync set (RC3: the references are recorded without
-        # them). U8: every root return or endpoint is a resume; a native may
+        # RC5: nothing observes a row's intermediate state, so the loop heads and
+        # the sync accesses its excludes admit (`row-access`) in its body leave the
+        # sync set (RC3: the references are recorded without them; the reference
+        # cannot tell the entries the native declines). U8: every root return or endpoint is a resume; a native may
         # also continue at a root loop head. A row with several dispatches on d7.
         self.compute_resumes: dict[tuple[str, int], list] = {}
         for n, row in self.compute_bodies.items():
             for h in row.body & loops:
                 if self.sync.get(h) == "loop":
+                    del self.sync[h]
+            for h in row.body:
+                if self.sync.get(h) == "row-access":
                     del self.sync[h]
             if len(row.returns) + len(row.loops) > 1 or n in self.compute_entries:
                 self.compute_resumes[n] = [*row.returns, *row.loops]
