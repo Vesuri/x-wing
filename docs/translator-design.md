@@ -660,7 +660,9 @@ handler reads: sync for the declared span).
   entries after them, `src/runtime/compute_walk.s`, `make t-span-walk`) and `sprite_row` (P8 step 13:
   FLIGHT's scaled sprite row, FLIGHT.OVL+2368E to +2386D, the clipped row its exit, the cell
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
-  `make t-sprite-row`); the SWOTL entries below
+  `make t-sprite-row`) and `vertex_transform` (P8 step 13: FLIGHT's vertex transform,
+  FLIGHT.OVL+20D60 to its POP BP at +20EA9, a row with a continuation,
+  `src/runtime/compute_vertex.s`, `make t-vertex-transform`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
