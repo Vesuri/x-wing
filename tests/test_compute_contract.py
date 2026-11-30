@@ -220,6 +220,29 @@ def check(validate):
     row = validate(p, n[3], n[2])
     assert row.body == {n[3], n[1]} and row.walks == (n[3],), row
     count += 1
+    # an exit the native may run past (`+` in hle.csv): the walk goes on past it,
+    # so the callee only it reaches is in the body; a stopping exit keeps it out
+    m = {k: ('XWING.EXE', off) for k, off in
+         (('a', 0), ('b', 1), ('c', 2), ('d', 5), ('e', 6), ('x', 20), ('y', 21))}
+    code = {m['a']: '90', m['b']: '90', m['c']: 'e80000', m['d']: '90', m['e']: '90',
+            m['x']: '90', m['y']: 'c3'}
+    ins = {k: decode(bytes.fromhex(v), 0) for k, v in code.items()}
+    q = NS(succ={m['a']: [m['b'], m['e']], m['b']: [m['c']], m['c']: [m['x']],
+                 m['d']: [m['e']], m['x']: [m['y']], m['y']: ['ret']},
+           call_site={m['c']: m['d']}, loop_heads=set(), hle={}, diagnostic_hooks={},
+           units={'XWING.EXE': NS(manager_calls={})}, node_insn=lambda k: ins.get(k))
+    row = validate(q, m['a'], m['e'], None, True, (m['b'],))
+    assert row.body == {m['a']} and row.returns == (m['b'], m['e']), row
+    row = validate(q, m['a'], m['e'], None, True, (m['b'],), through=(m['b'],))
+    assert row.body == {m['a'], m['b'], m['c'], m['d'], m['x'], m['y']}, row
+    assert row.returns == (m['b'], m['e']), row
+    try:
+        validate(q, m['a'], m['e'], None, True, (m['b'],), through=(m['c'],))
+    except LowerError:
+        pass
+    else:
+        raise AssertionError('a run-through exit that is no exit admitted')
+    count += 3
     for defect in ('sync-access', 'callee-sync', 'unknown', 'recursion', 'early-return-outside',
                    'wrong-resume', 'io', 'interrupt', 'flags-control',
                    'nested-hook', 'manager', 'empty-successors', 'outside-range',
@@ -575,6 +598,8 @@ def main():
         caught('compute emission: body loop head kept in the sync set', lambda: emission(kept_loop=True))
         with patch.object(compute, 'forbidden', lambda p, n: False):
             caught('compute contract: removed sync/effect admission guard', lambda: check(compute.validate))
+        caught('compute contract: run-through exits walked as stopping exits',
+               lambda: check(lambda *a, through=(), **k: compute.validate(*a, **k)))
         for plant in ('wrong-arm', 'word-result', 'lost-register', 'lost-store', 'vram-store',
                       'code-store', 'lost-flag', 'legacy-fallback', 'unguarded-ems', 'lost-mark'):
             caught(f'compute differential: {plant} plant', lambda: differential(plant))

@@ -662,7 +662,13 @@ handler reads: sync for the declared span).
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
   `make t-sprite-row`) and `vertex_transform` (P8 step 13: FLIGHT's vertex transform,
   FLIGHT.OVL+20D60 to its POP BP at +20EA9, a row with a continuation,
-  `src/runtime/compute_vertex.s`, `make t-vertex-transform`); the SWOTL entries below
+  `src/runtime/compute_vertex.s`, `make t-vertex-transform`) and `edge_project` (P8 step
+  13: FLIGHT's edge projection and clip classes, FLIGHT.OVL+21E61 to +2219E with the
+  projections +2185C and +218F3 and the divide +2867B inside, a row with a continuation
+  and exits at its two other returns and before a vertex it leaves to the generated code
+  (`+`: it runs past them when it projects the vertex itself),
+  `src/runtime/compute_edges.s`, `make t-edge-project`; `tools/compute_oracle.py` runs an
+  endpoint inside a loop through a given number of passes); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
@@ -684,7 +690,9 @@ handler reads: sync for the declared span).
   (its data segment, its effect counts at DS:6564, dead stack below SP).
   Optional `kind=compute` uses the complete generated register ABI and a d7.l
   handled result; admission proves the reachable flow (`compute.validate`: loops,
-  callees, several returns, continuation `exits`, re-entry hooks `entries`). It
+  callees, several returns, continuation `exits`, re-entry hooks `entries`; an exit
+  marked `+` is one the native may also run past, and the walk goes on past it, so
+  the body holds the code the native runs beyond it). It
   leaves the guest return and check generated. A row is atomic to the interrupt
   (irq-plan RC5): its body's loop heads leave the sync set in both arms. U8: REP,
   the divide-fault edge as a decline edge, every root return a resume

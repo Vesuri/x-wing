@@ -225,7 +225,7 @@ the declined generated code enters rt_fault."""
         self.state = state
 
 
-def run(ram, registers, resume, limit=100000, returns=(), cells=frozenset()):
+def run(ram, registers, resume, limit=100000, returns=(), cells=frozenset(), skip=None):
     """Execute original bytes, stopping *before* the guest return.
 
 `returns` (U8): the row's other root returns or endpoints, CS:IP, stopped
@@ -234,6 +234,8 @@ DivideFault. `cells` (SWOTL user 2026-10-27, native-compute "Code writes and the
 cell walk"): linear addresses of D16 cell caches (`cell_addresses`) whose writes
 may meet fetches (the RET plant the walk executes, its restore); every other
 code write still fails, and compare checks the cells' write addresses.
+`skip`: CS:IP -> passes; an endpoint inside a loop is run through that many times
+before the run stops there (a native that exits at a later pass of it).
 
 IR supplies only the undefined-flag mask. Unicorn supplies all expected values,
 flow and writes. Faults, external effects (INT 67h among them) and accesses to
@@ -268,8 +270,14 @@ differential before a compute row can be enabled.
                 ram[return_at] in (0xc2, 0xc3, 0xca, 0xcb):
             return_size = 3 if ram[return_at] in (0xc2, 0xca) else 1
             fetched.update(range(return_at, min(return_at + return_size, captured_bytes)))
+    passes = dict(skip or {})
     try:
-        while (regs['cs'], regs['ip']) not in ends:
+        while True:
+            here = (regs['cs'], regs['ip'])
+            if here in ends:
+                if not passes.get(here):
+                    break
+                passes[here] -= 1
             if count >= limit:
                 raise ValueError('oracle instruction limit before resume')
             at = regs['cs'] * 16 + regs['ip']

@@ -142,7 +142,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-vertex-transform t-sab-vertex-transform t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -213,6 +213,12 @@ t-vertex-transform:
 	$(call RUN,vertex-transform,python3 tests/test_vertex_transform.py)
 t-sab-vertex-transform:
 	$(call RUN,sabotage-vertex-transform,python3 tests/test_vertex_transform.py --sabotage)
+# FLIGHT's edge projection (edge_project, src/runtime/compute_edges.s) likewise: synthetic
+# polygons, the recorded m12 and m17 entries, each endpoint and exit.
+t-edge-project:
+	$(call RUN,edge-project,python3 tests/test_edge_project.py)
+t-sab-edge-project:
+	$(call RUN,sabotage-edge-project,python3 tests/test_edge_project.py --sabotage)
 # The I2 proof's compute-row check with a row's excluded classes (annotations/hle.csv
 # excludes, translator/irq.py check_rows): the sprite decoder's copy admitted by G alone.
 t-irq-rows:
@@ -231,7 +237,7 @@ RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
 	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DXWING_SYNC \
 	-DXWING_RESUME -ffunction-sections -fdata-sections
 RUNTIME_C = $(wildcard src/runtime/*.c)
-HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o \
+HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o build/host/compute_edges.o \
 	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
 
 build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)

@@ -565,7 +565,7 @@ def plant_check(base_json: Path, objdump: str, label: str, nops: int) -> int:
     # tests/rep_replay.py host_image's link, with the planted program
     host = REPO / "build/host"
     objs = [host / (c.stem + ".o") for c in sorted((REPO / "src/runtime").glob("*.c"))]
-    objs += [host / o for o in ("host_s.o", "host.o", "rt_entry.o", "compute_screen.o", "compute_sprite.o", "compute_spans.o", "compute_walk.o", "compute_sprite_row.o", "compute_vertex.o")]
+    objs += [host / o for o in ("host_s.o", "host.o", "rt_entry.o", "compute_screen.o", "compute_sprite.o", "compute_spans.o", "compute_walk.o", "compute_sprite_row.o", "compute_vertex.o", "compute_edges.o")]
     objs += [work / "program.o", ran.parent / "rep.o"]
     elf = work / "xwing.elf"
     subprocess.run([CROSS + "ld", "-Ttext=0x10000", "-e", "_start", f"-Map={work / 'xwing.map'}",

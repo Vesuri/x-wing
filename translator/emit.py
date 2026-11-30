@@ -417,6 +417,7 @@ class Program:
         self.compute_endpoints: set[tuple[str, int]] = set()
         self.compute_exits: dict[tuple[str, int], tuple] = {}
         self.compute_entries: dict[tuple[str, int], tuple] = {}   # row -> re-entry hooks
+        self.compute_through: dict[tuple[str, int], tuple] = {}   # row -> exits it may run past
         self.entry_of: dict[tuple[str, int], tuple] = {}   # re-entry -> (row, d7 index)
         for r in image.rows("hle.csv"):
             mod, first, last = r["module"], int(r["first"], 16), int(r["last"], 16)
@@ -442,13 +443,16 @@ class Program:
             if r.get('exits'):
                 if not continuation:
                     raise LowerError('hle.csv: exits need continuation endpoints')
+                # `+` after an exit: the native may also run past it (compute.validate)
                 try:
-                    exits = tuple((mod, int(x, 16)) for x in r['exits'].split())
+                    exits = tuple((mod, int(x.rstrip('+'), 16)) for x in r['exits'].split())
                 except ValueError as error:
                     raise LowerError('hle.csv: invalid continuation exits') from error
                 if any(o not in u.insns for _, o in exits):
                     raise LowerError('hle.csv: continuation exit is no instruction')
                 self.compute_exits[(mod, first)] = exits
+                self.compute_through[(mod, first)] = tuple(
+                    e for e, x in zip(exits, r['exits'].split()) if x.endswith('+'))
             if r.get('entries'):
                 # I10: the row resumes in its native at these instructions (after a
                 # continuation exit's call returns); the hook passes 1 + k in d7.
@@ -510,7 +514,8 @@ class Program:
         self.compute_bodies = {n: compute.validate(self, n, self.hle[n][0], self.compute_end.get(n),
                                                     n in self.compute_endpoints,
                                                     self.compute_exits.get(n, ()),
-                                                    self.compute_entries.get(n, ()))
+                                                    self.compute_entries.get(n, ()),
+                                                    self.compute_through.get(n, ()))
                                for n in self.compute_rows}
         # RC5: nothing observes a row's intermediate state, so the loop heads and
         # the sync accesses its excludes admit (`row-access`) in its body leave the

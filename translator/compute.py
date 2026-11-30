@@ -52,7 +52,7 @@ class Region(NamedTuple):
     walks: tuple = ()   # root calls of the D16 cell walk (user 2026-10-27), ascending
 
 
-def validate(p, first, resume, end=None, endpoint=False, exits=(), entries=()):
+def validate(p, first, resume, end=None, endpoint=False, exits=(), entries=(), through=()):
     """Prove a compute region (RC5): resolved flow, no effects, transitively.
 
 Nothing observes a row's intermediate state, so loops are allowed; their heads
@@ -64,7 +64,9 @@ with endpoint, `resume` and `exits` are non-return continuation endpoints
 instead. Recursion and diagnostic hooks are rejected. A root loop head is a
 resume too: a native may continue there in generated code. Interior entries
 still execute generated code normally; `entries` (I10) are re-entry hooks of
-this row, walked as roots like `first`.
+this row, walked as roots like `first`. An exit in `through` is one the native
+may also run past (it stops there only when it declines what follows): the walk
+goes on past it, so the body holds the code the native runs beyond it.
 
 Code writes and the cell walk (user 2026-10-27): a root near call whose only
 targets are a D16 cell walk (and the unresolved rest of an indirect call) is
@@ -83,6 +85,9 @@ The walk is no callee here: its cells are not guest IR (D16).
     endpoints = {resume, *exits}
     if len(endpoints) != 1 + len(exits):
         raise LowerError('compute: duplicate continuation endpoint')
+    through = set(through)
+    if through - set(exits):
+        raise LowerError('compute: a run-through exit is no exit')
     for target in exits:
         insn = p.node_insn(target)
         if target == first or target[0] != first[0] or insn is None or insn.op in RETURNS:
@@ -101,7 +106,8 @@ The walk is no callee here: its cells are not guest IR (D16).
             n = work.pop()
             if root and n in endpoints:
                 reached.add(n)
-                continue
+                if n not in through:
+                    continue
             if endpoint and not root and n in endpoints:
                 raise LowerError(f'compute: continuation endpoint in callee {n}')
             if n in nodes:
