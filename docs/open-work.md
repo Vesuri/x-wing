@@ -82,7 +82,10 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        its README's validation) in place of `c2p1x1_8_c5_bm`, measured on the film. The rest
        of the platform's share is the FM re-hoster (`render` 2.0%, `fm_field` 1.8%), its
        synthesis and envelopes already lean (step 14).
-   15. The 68040 check and gate 7.
+   15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
+       68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
+       2026-12-01). Left: the film's frame time on the emulated 68040 (the frames
+       fixture), a play of the final P8 image on the 68040, and gate 7's checklist.
    16. Future work, not now (owner, 2026-11-26): the intro without its shadow. The
        compare-and-copy keeps a copy of the screen in the EMS frame only to find the words
        that changed; the Amiga could C2P the new frame straight from its source buffer
