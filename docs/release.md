@@ -164,6 +164,20 @@ source equal to `aff4f24`'s:
 | `X-Wing.slave` | `96c93b424a8ab6a6abbb6804c831f5d85cfa4be7ed4ce8b923f28227d644a378` |
 | `X-WingInstallData` | `115af9814ad76f04d35bc6eab99f08151f30fdb5fdcb9214e03c935f49f3a5ed` |
 
+### 0.4
+
+P8 to step 14, partly optimized (`docs/design.md`, "Release 0.4"), on 0.3's gate:
+`make release-repro`, `make test-whdload` (on the a1200-030 preset), the installer's
+seven modes and `make test-release-workbench`. Built by `make release` on 01.12.2026, the
+source equal to `cd36b08`'s:
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-0.4.lha`, 1,503,061 bytes | `085b2b3df0b4338f7ab81c848a316d20b5a68c69ec9015d258a3aeaea6067867` |
+| `X-Wing` (exe) | `0f28648d165bed149b061bcae58ea3cfbf9e5d7363f920eb661d5f6f7b71a61d` |
+| `X-Wing.slave` | `43adaca6175c25be78f0b3b0c62aa9463b2a1c17346c580e1dfc1fb7a8d3d803` |
+| `X-WingInstallData` | `314c2db932344d8cf618f08882d64e7804f5faae43c5d36a1b15ce1318ef8034` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
