@@ -662,13 +662,16 @@ handler reads: sync for the declared span).
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
   `make t-sprite-row`) and `vertex_transform` (P8 step 13: FLIGHT's vertex transform,
   FLIGHT.OVL+20D60 to its POP BP at +20EA9, a row with a continuation,
-  `src/runtime/compute_vertex.s`, `make t-vertex-transform`) and `edge_project` (P8 step
+  `src/runtime/compute_vertex.s`, `make t-vertex-transform`), `edge_project` (P8 step
   13: FLIGHT's edge projection and clip classes, FLIGHT.OVL+21E61 to +2219E with the
   projections +2185C and +218F3 and the divide +2867B inside, a row with a continuation
   and exits at its two other returns and before a vertex it leaves to the generated code
   (`+`: it runs past them when it projects the vertex itself),
   `src/runtime/compute_edges.s`, `make t-edge-project`; `tools/compute_oracle.py` runs an
-  endpoint inside a loop through a given number of passes); the SWOTL entries below
+  endpoint inside a loop through a given number of passes) and `coverage_scan` (P8 step
+  13: FLIGHT's coverage scan and remap, FLIGHT.OVL+233B2 to its last RET at +235FD, a
+  row with excludes G: it declines a buffer or lists segment meeting the music
+  driver's block, `src/runtime/compute_coverage.s`, `make t-coverage-scan`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
