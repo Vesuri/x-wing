@@ -22,9 +22,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    ([perf-method](perf-method.md)): the meter over m06, m12, m13 and m17, its plant caught,
    the cost model fit on the 68030, and the combat film's frames fixture, 360 ms per frame
    on the 68030 model.
-   Target: the combat film at 100 ms per frame or less on the 68030 model (owner decision
-   2026-11-19, `docs/design.md`). Step 2, the EMS guard's cache, brought the film to 320 ms
-   step 5, video stores through DS unchecked outside listed code, to 280 ms, step 6,
+   P8 ends with steps 13, 14 and 15 below done, the film measured as it then stands (owner
+   decision 2026-12-01, `docs/design.md`, which replaces the 100 ms target). Step 2, the
+   EMS guard's cache, brought the film to 320 ms, step 5, video stores through DS unchecked outside listed code, to 280 ms, step 6,
    the EMS guard's cache hit checked inline, to 260 ms, and step 11, video stores through
    SS unchecked, to 240 ms ([perf-method](perf-method.md#steps)). The intro has no target yet (the owner's to set).
    Whether the film's playback costs what the same flight would live is still open: m13's
@@ -94,7 +94,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
    m17, and the ES guard's cache hit on the main path cost m17 3.2%
-   ([perf-method](perf-method.md#steps)); the film's target needs the natives.
+   ([perf-method](perf-method.md#steps)); the film's further gains need the natives.
 2. Postponed (owner decision 2026-11-04) until P8 takes a donor; the survey found none for
    the film's hot code ([Macintosh donors](mac-donors.md)): make the Macintosh reference
    reach named milestones and map its 68k CODE.

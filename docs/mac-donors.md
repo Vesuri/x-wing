@@ -9,7 +9,7 @@ IR. It uses AmigaXDev's `amigaxdev.mac` resource reader and recursive-descent wa
 
 The hot code of the film has no donor. Two medium routines have counterparts, but they cost
 1.9% of the film between them. A transplant is a hand rewrite against the DOS oracle, not a
-copy. The route to the 100 ms target is the translator and hand natives
+copy. P8's speed comes from the translator and hand natives
 ([open work](open-work.md), P8 steps 5–12), not the Macintosh code.
 
 ## The Macintosh engine is a later one
