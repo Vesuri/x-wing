@@ -46,8 +46,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    Each is one commit with its meter and frames figures; below about 5% the frames fixture
    cannot resolve a step and the meter decides.
    3. Instruments. The film is re-profiled for the costs only the Amiga has: C2P, the present
-      and the FM render. The reference's own frame interval in the film and the intro is
-      the ceiling. An intro meter window (which milestone: the owner's choice).
+      and the FM render. The reference's own frame interval is the ceiling: in the intro
+      103 ms in every scene but one (median over 3,519 frames, 51.5 ms in one stretch of
+      141; the game waits on a timer, DERIVED from the same pace at 0 and 6.8 sprite
+      decodes a frame; MEASURED), in the film still open. An intro meter window (which
+      milestone: the owner's choice).
    12. Smaller translator items, priced on step 11's m17 meter with
        `tools/overhead_census.py --match` and the meter's forms (DERIVED; the owner's call
        which, if any, to take): the DF test before each string instruction with its
@@ -80,13 +83,15 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). Left: the film's frame time on the emulated 68040 (the frames
        fixture), a play of the final P8 image on the 68040, and gate 7's checklist.
-   16. Future work, not now (owner, 2026-11-26): the intro without its shadow. The
-       compare-and-copy keeps a copy of the screen in the EMS frame only to find the words
-       that changed; the Amiga could C2P the new frame straight from its source buffer
-       (905Fh) over the bounds its renderer touched, tracked by the translator's store
-       marks into that buffer. It needs an owner decision that the copy and the VGA bytes
-       may differ from DOS, an oracle on the presented frames instead, and pricing against
-       step 13's native.
+   16. The intro's sprite decoder native faster (owner, 2026-12-01): `rt_hle_sprite_decode`
+       and its helpers `fill`, `mb` and `copy`, 49.3% of the Star Destroyer scene's
+       profile (40.1% the native), the C2P 11.9%, the compare-and-copy native 7.4%,
+       generated code 19.5% (FRONTEND+06104 5.8%, +062B6 2.9%). The scene runs at
+       median 120 ms per frame (100–140 ms) with no idle time (MEASURED: the frames
+       fixture at `9d3b303`); the DOS reference paces the intro at 103 ms, so 100 ms (five
+       fields) is the Amiga's nearest frame time and needs about 15% of the scene's work
+       gone (DERIVED). The native walks each sprite's lines twice, a checking pass and a
+       writing pass.
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
