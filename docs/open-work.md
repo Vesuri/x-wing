@@ -76,9 +76,12 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          writes into the cells, about 1.2%), the clipped rows (+237CF) and the per-orientation
          step routines.
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
-   14. The Amiga platform's costs, where the film's profile shows them: the FM render
-       (`render` 2.6%, `fm_field` 1.7%), the palette (`setPalette24Bit` 1.3%,
-       `buildPalette` 1.0%) and C2P.
+   14. The film's C2P, 5.8% of its profile after step 14 (about 28,000 pixels a frame in
+       about 145 calls; MEASURED, [perf-method](perf-method.md#steps)): Kalms' 68030 kernel
+       `c2p1x1_8_c5_030_2` through AmigaXDev's rectangle adapter (`kalms-c2p/KalmsC2PRect.s`,
+       its README's validation) in place of `c2p1x1_8_c5_bm`, measured on the film. The rest
+       of the platform's share is the FM re-hoster (`render` 2.0%, `fm_field` 1.8%), its
+       synthesis and envelopes already lean (step 14).
    15. The 68040 check and gate 7.
    16. Future work, not now (owner, 2026-11-26): the intro without its shadow. The
        compare-and-copy keeps a copy of the screen in the EMS frame only to find the words

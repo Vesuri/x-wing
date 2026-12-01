@@ -120,6 +120,9 @@ def main():
             ('grid', '(uint16_t)(a - a % pages)', 'a'),
             ('tie', 'cache_used[i] < oldest &&', 'cache_used[i] <= oldest &&'),
             ('last field', 'oldest = stamp - 1;', 'oldest = stamp;'),
+            ('index not linked', 'bucket[bucket_of(key)] = (int8_t)slot;', ''),
+            ('one bucket bit dropped on lookup', 'for (s = bucket[bucket_of(key)];',
+             'for (s = bucket[bucket_of(key) & 31];'),
             ('first empty', '            slot = (int16_t)i;\n            break;',
              '            slot = (int16_t)i;')):
         assert source.count(old) == 1, name

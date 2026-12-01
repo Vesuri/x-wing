@@ -146,6 +146,10 @@ static uint16_t first_free;         /* lowest free page, pool_pages if none */
 static uint64_t cache_key[CACHE];
 static uint32_t cache_used[CACHE];
 static struct entry cache[CACHE];
+/* the slots by key: a bucket's first slot, each slot's next in its bucket
+ * (-1 none). A key is in one slot at most: a slot takes a key only on its miss. */
+#define BUCKETS 64
+static int8_t bucket[BUCKETS], chain[CACHE];
 static uint32_t stamp;
 static const int8_t *noise[2];
 /* per voice: the last command and what it was made from */
@@ -492,6 +496,9 @@ void fm_init(int8_t *p, uint32_t bytes)
     for (i = 0; i < CACHE; ++i) {
         cache_key[i] = 0;
     }
+    for (i = 0; i < BUCKETS; ++i) {
+        bucket[i] = -1;
+    }
     stamp = 2;
 }
 
@@ -512,6 +519,14 @@ static uint16_t fit_from(uint16_t from, uint16_t to, uint16_t pages)
     return NO_FIT;
 }
 
+static uint8_t bucket_of(uint64_t key)
+{
+    uint32_t h = (uint32_t)key ^ (uint32_t)(key >> 32);
+    h ^= h >> 16;
+    h ^= h >> 6;
+    return (uint8_t)(h & (BUCKETS - 1));
+}
+
 /* Cache slot of `key` (`bytes` long), rendered on a miss when `render_ok`;
  * -1 when not, or when every page is held by the loops of this or the last
  * field. Slots stay put (a voice keeps its slot's index). The loop takes the
@@ -523,10 +538,11 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     uint16_t pages = (uint16_t)((bytes + FM_POOL_PAGE - 1) / FM_POOL_PAGE), i, p, q, k, a, n;
     uint32_t oldest;
     int16_t slot = -1;
-    for (i = 0; i < CACHE; ++i) {
-        if (cache_key[i] == key) {
-            cache_used[i] = stamp;
-            return (int16_t)i;
+    int8_t s, *link;
+    for (s = bucket[bucket_of(key)]; s >= 0; s = chain[(uint8_t)s]) {
+        if (cache_key[(uint8_t)s] == key) {
+            cache_used[(uint8_t)s] = stamp;
+            return s;
         }
     }
     if (!render_ok) {
@@ -561,6 +577,9 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
         if (a < first_free) {
             first_free = a;
         }
+        for (link = &bucket[bucket_of(cache_key[k])]; *link != (int8_t)k; link = &chain[(uint8_t)*link]) {
+        }
+        *link = chain[k];
         cache_key[k] = 0;
         if (slot < 0) {
             slot = (int16_t)k;
@@ -579,6 +598,8 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
         }
     }
     cache_key[slot] = key;
+    chain[slot] = bucket[bucket_of(key)];
+    bucket[bucket_of(key)] = (int8_t)slot;
     cache_used[slot] = stamp;
     cache[slot].page = p;
     cache[slot].pages = pages;

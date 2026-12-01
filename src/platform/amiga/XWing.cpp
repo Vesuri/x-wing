@@ -13,6 +13,7 @@ extern "C" {
 #include "platform.h"
 #include "amiga_platform.h"
 #include "fm_paula.h"
+#include "palette_copper.h"
 }
 #include "XWing.h"
 #include "Audio.h"
@@ -69,6 +70,9 @@ struct DisplayState {
     uint32_t colours[2][1 + 256 * 3 + 1];
     uint32_t rgb[256], currentRGB[256];
     uint8_t dac[768];
+    // The DAC each list's palette was last built from (palette_copper).
+    uint8_t built[2][768];
+    bool paletteBuilt[2];
     const uint8_t* frame;
     uint32_t serial;
     volatile uint32_t queuedSerial;
@@ -472,9 +476,17 @@ void XWing::endIO()
 
 // A complete palette is built only in the withdrawn back list. Palette-only
 // updates also bring that bitmap up to date before queuing its handoff.
+// The first build of a list writes all its palette moves; later ones rewrite
+// only the entries whose DAC bytes changed since that list's last build.
 uint32_t XWing::buildPalette(uint16_t back)
 {
     uint32_t* table = display->colours[back];
+    if (display->paletteBuilt[back]) {
+        palette_copper(display->copper[back] + display->paletteIndex, table,
+                       display->built[back], display->dac);
+        display->paletteValid[back] = true;
+        return display->paletteIndex + PALETTE_COPPER_MOVES;
+    }
     table[0] = 256u << 16;
     for (uint16_t k = 0; k < 256 * 3; ++k) {
         table[1 + k] = (display->dac[k] & 0x3f) * 0x04104104u;
@@ -486,6 +498,8 @@ uint32_t XWing::buildPalette(uint16_t back)
     }
     Palette24Bit palette(display->rgb, display->currentRGB, 256);
     uint32_t end = display->list[back]->setPalette24Bit(display->paletteIndex, palette, 0, 0, 255, true);
+    for (uint16_t k = 0; k < 768; ++k) display->built[back][k] = display->dac[k];
+    display->paletteBuilt[back] = true;
     display->paletteValid[back] = true;
     return end;
 }
@@ -501,25 +515,37 @@ uint16_t XWing::beginDisplayUpdate()
 void XWing::setPalette(const uint8_t* dac)
 {
     uint16_t back = beginDisplayUpdate();
-    for (unsigned k = 0; k < 768; ++k) display->dac[k] = dac[k];
-    display->paletteValid[0] = false;
-    display->paletteValid[1] = false;
+    // A write of the levels already held leaves both lists' palettes valid.
+    bool changed = false;
+    for (unsigned k = 0; k < 768; ++k) {
+        if (display->dac[k] != dac[k]) {
+            display->dac[k] = dac[k];
+            changed = true;
+        }
+    }
+    if (changed) {
+        display->paletteValid[0] = false;
+        display->paletteValid[1] = false;
+    }
     finishDisplayUpdate(back);
 }
 
 // Kalms c2p (c2p1x1_8_c5_bm.s): d0/d1 chunky width (a multiple of 32) and
-// height, d2/d3 screen offset (x a multiple of 8), a0 contiguous chunky
+// height, d2/d3 screen offset (x a multiple of 8), d6 the chunky modulo (the
+// bytes from one chunky row's end to the next one's start), a0 the chunky
 // pixels, a1 BitMap; saves d2-d7/a2-a6.
-static void c2p(const void* chunky, int32_t w, int32_t h, int32_t x, int32_t y, struct BitMap* bitmap)
+static void c2p(const void* chunky, int32_t w, int32_t h, int32_t x, int32_t y, int32_t modulo,
+                struct BitMap* bitmap)
 {
     register int32_t d0 __asm("d0") = w;
     register int32_t d1 __asm("d1") = h;
     register int32_t d2 __asm("d2") = x;
     register int32_t d3 __asm("d3") = y;
+    register int32_t d6 __asm("d6") = modulo;
     register const void* a0 __asm("a0") = chunky;
     register struct BitMap* a1 __asm("a1") = bitmap;
     __asm volatile("jsr c2p1x1_8_c5_bm" : "+r"(d0), "+r"(d1), "+r"(a0), "+r"(a1)
-                   : "r"(d2), "r"(d3) : "cc", "memory");
+                   : "r"(d2), "r"(d3), "r"(d6) : "cc", "memory");
 }
 
 void XWing::finishDisplayUpdate(uint16_t back)
@@ -530,13 +556,13 @@ void XWing::finishDisplayUpdate(uint16_t back)
     for (uint16_t y = 0; y < SCREEN_HEIGHT;) {
         DisplayQueue::Row r = display->queue.rows[back][y];
         if (!r.hi) { ++y; continue; }
+        // A run of rows with the same columns is one conversion, the chunky
+        // rows SCREEN_WIDTH apart (the routine's chunky modulo).
         uint16_t end = y + 1;
-        if (r.lo == 0 && r.hi == SCREEN_WIDTH) {
-            while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == 0 &&
-                   display->queue.rows[back][end].hi == SCREEN_WIDTH) ++end;
-        }
+        while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == r.lo &&
+               display->queue.rows[back][end].hi == r.hi) ++end;
         c2p(display->frame + y * SCREEN_WIDTH + r.lo, r.hi - r.lo,
-            end - y, r.lo, y, &display->bm[back]);
+            end - y, r.lo, y, SCREEN_WIDTH - (r.hi - r.lo), &display->bm[back]);
         for (; y < end; ++y) display->queue.clear(back, y);
     }
     if (!display->paletteValid[back]) {

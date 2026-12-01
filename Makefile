@@ -432,6 +432,18 @@ t-fx-play:
 	$(call RUN,fx-play,python3 tests/test_fx_play.py)
 t-sab-fx-play:
 	$(call RUN,sabotage-fx-play,python3 tests/test_fx_play.py --sabotage)
+# The copper palette's incremental update (src/platform/amiga/palette_copper.c) against
+# the full build, on synthetic DAC sequences.
+t-palette-copper:
+	$(call RUN,palette-copper,python3 tests/test_palette_copper.py)
+t-sab-palette-copper:
+	$(call RUN,sabotage-palette-copper,python3 tests/test_palette_copper.py --sabotage)
+# The C2P routine's chunky modulo (src/platform/amiga/c2p1x1_8_c5_bm.s) against the
+# routine before it, row by row, on the Unicorn 68020 core.
+t-c2p:
+	$(call RUN,c2p,python3 tests/test_c2p.py)
+t-sab-c2p:
+	$(call RUN,sabotage-c2p,python3 tests/test_c2p.py --sabotage)
 # The Sound Blaster speech player (src/platform/amiga/sb_play.c, P10) on synthetic blocks.
 t-sb-play:
 	$(call RUN,sb-play,python3 tests/test_sb_play.py)

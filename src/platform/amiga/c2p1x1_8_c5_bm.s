@@ -1,5 +1,9 @@
-; Mikael Kalms' Public Domain c2p1x1_8_c5_bm, unmodified from the Kalms C2P
-; collection (bitmap/), as imported by the Slicks port.
+; Mikael Kalms' Public Domain c2p1x1_8_c5_bm from the Kalms C2P collection
+; (bitmap/), as imported by the Slicks port. X-Wing's changes: a chunky modulo
+; (d6.l, the bytes between the end of one chunky row and the start of the next,
+; 0 for contiguous rows), taken by the modulo routines, so one call converts a
+; rectangle of a wider chunky buffer (tests/test_c2p.py); the section in the first
+; hunk, where the profile names it.
 
 ;
 ; Date: 1999-03-07			Mikael Kalms (Scout/C-Lous & more)
@@ -31,15 +35,17 @@
 C2P1X1_8_C5_BM_CHUNKYX	rs.w	1
 C2P1X1_8_C5_BM_CHUNKYY	rs.w	1
 C2P1X1_8_C5_BM_ROWMOD	rs.l	1
+C2P1X1_8_C5_BM_CHUNKYMOD	rs.l	1
 C2P1X1_8_C5_BM_SIZEOF	rs.b	0
 
 
-	section	code,code
+	section	.text,code		; in the first hunk: the profile names it
 
 ; d0.w	chunkyx [chunky-pixels]
 ; d1.w	chunkyy [chunky-pixels]
 ; d2.w	offsx [screen-pixels]
 ; d3.w	offsy [screen-pixels]
+; d6.l	chunky modulo [bytes]
 ; a0	chunkyscreen
 ; a1	BitMap
 
@@ -48,7 +54,8 @@ C2P1X1_8_C5_BM_SIZEOF	rs.b	0
 _c2p1x1_8_c5_bm
 c2p1x1_8_c5_bm
 	movem.l	d2-d7/a2-a6,-(sp)
-	subq.l	#C2P1X1_8_C5_BM_SIZEOF,sp
+	lea	-C2P1X1_8_C5_BM_SIZEOF(sp),sp
+	move.l	d6,C2P1X1_8_C5_BM_CHUNKYMOD(sp)
 					; A few sanity checks
 	cmpi.b	#8,bm_Depth(a1)		; At least 8 valid bplptrs?
 	blo	.exit
@@ -74,6 +81,8 @@ c2p1x1_8_c5_bm
 	lsl.w	#3,d4			; Modulo c2p required?
 	sub.w	d0,d4
 	bmi	.exit
+	bne	.c2p_mod
+	tst.l	C2P1X1_8_C5_BM_CHUNKYMOD(sp)	; Chunky modulo: the modulo routines
 	bne	.c2p_mod
 
 	mulu.w	d0,d1
@@ -441,7 +450,7 @@ c2p1x1_8_c5_bm
 	move.l	a1,(a6)+
 
 .exit
-	addq.l	#C2P1X1_8_C5_BM_SIZEOF,sp
+	lea	C2P1X1_8_C5_BM_SIZEOF(sp),sp
 	movem.l	(sp)+,d2-d7/a2-a6
 .earlyexit
 	rts
@@ -535,6 +544,7 @@ c2p1x1_8_c5_bm
 	add.l	d0,a4
 	add.l	d0,a5
 	add.l	d0,a6
+	bra.w	.modx1c			; a row of one group: its last group read
 .modx1
 	move.l	(a0)+,d0
 	move.l	(a0)+,d2
@@ -633,6 +643,14 @@ c2p1x1_8_c5_bm
 	move.l	d0,a1
 	move.l	d2,d4
 
+.modx1c
+	move.l	a2,d0			; The line's last group read: the
+	sub.l	a0,d0			; next read from the next chunky row
+	cmp.w	#32,d0
+	bne.s	.modx1n
+	add.l	C2P1X1_8_C5_BM_CHUNKYMOD+20(sp),a0
+	add.l	C2P1X1_8_C5_BM_CHUNKYMOD+20(sp),a2
+.modx1n
 	cmpa.l	a0,a2
 	bne	.modx1
 
@@ -723,6 +741,7 @@ c2p1x1_8_c5_bm
 	add.l	d0,a4
 	add.l	d0,a5
 	add.l	d0,a6
+	bra.w	.modx2c			; a row of one group: its last group read
 .modx2
 	move.l	(a0)+,d0
 	move.l	(a0)+,d2
@@ -821,6 +840,14 @@ c2p1x1_8_c5_bm
 	move.l	d0,a1
 	move.l	d2,d4
 
+.modx2c
+	move.l	a2,d0			; The line's last group read: the
+	sub.l	a0,d0			; next read from the next chunky row
+	cmp.w	#32,d0
+	bne.s	.modx2n
+	add.l	C2P1X1_8_C5_BM_CHUNKYMOD(sp),a0
+	add.l	C2P1X1_8_C5_BM_CHUNKYMOD(sp),a2
+.modx2n
 	cmpa.l	a0,a2
 	bne	.modx2
 
