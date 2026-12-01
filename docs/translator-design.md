@@ -673,7 +673,9 @@ handler reads: sync for the declared span).
   endpoint inside a loop through a given number of passes) and `coverage_scan` (P8 step
   13: FLIGHT's coverage scan and remap, FLIGHT.OVL+233B2 to its last RET at +235FD, a
   row with excludes G: it declines a buffer or lists segment meeting the music
-  driver's block, `src/runtime/compute_coverage.s`, `make t-coverage-scan`); the SWOTL entries below
+  driver's block, `src/runtime/compute_coverage.s`, `make t-coverage-scan`) and `starfield`
+  (P8 step 13: FLIGHT's starfield, FLIGHT.OVL+1B0CF to its continuation at +1B79E,
+  `src/runtime/compute_stars.s`, `make t-starfield`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
