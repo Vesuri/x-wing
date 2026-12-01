@@ -438,12 +438,12 @@ t-palette-copper:
 	$(call RUN,palette-copper,python3 tests/test_palette_copper.py)
 t-sab-palette-copper:
 	$(call RUN,sabotage-palette-copper,python3 tests/test_palette_copper.py --sabotage)
-# The C2P routine's chunky modulo (src/platform/amiga/c2p1x1_8_c5_bm.s) against the
-# routine before it, row by row, on the Unicorn 68020 core.
-t-c2p:
-	$(call RUN,c2p,python3 tests/test_c2p.py)
-t-sab-c2p:
-	$(call RUN,sabotage-c2p,python3 tests/test_c2p.py --sabotage)
+# The C2P straight from the guest's VGA window (src/platform/amiga/c2p_vga_030.s)
+# against a model of the planar conversion, on the Unicorn 68020 core.
+t-c2p-vga:
+	$(call RUN,c2p-vga,python3 tests/test_c2p_vga.py)
+t-sab-c2p-vga:
+	$(call RUN,sabotage-c2p-vga,python3 tests/test_c2p_vga.py --sabotage)
 # The Sound Blaster speech player (src/platform/amiga/sb_play.c, P10) on synthetic blocks.
 t-sb-play:
 	$(call RUN,sb-play,python3 tests/test_sb_play.py)

@@ -46,10 +46,13 @@ void plat_timer_rate(uint32_t divisor);
  * buttons held (bit 0 left, 1 right, 2 middle). */
 uint32_t plat_mouse(int32_t *dx, int32_t *dy);
 /* Publish rectangles of the 320x200 chunky frame (pixels, ends exclusive, x0
- * and x1 multiples of 32); the rest of the frame is unchanged. The platform
- * may queue the completed image for its next safe display handoff. */
+ * and x1 multiples of 32); the rest of the frame is unchanged. window is the
+ * host address of the frame's first pixel, guest memory being reversed
+ * (runtime.h): pixel o is at window - o, and the long holding pixels o..o+3
+ * (o a multiple of 4) is long-aligned at window - o - 3. The window changes
+ * once this returns: the platform reads the rectangles' pixels before then. */
 struct plat_rect { uint16_t x0, y0, x1, y1; };
-void plat_present(const uint8_t *frame, const struct plat_rect *rects, int32_t n);
+void plat_present(const uint8_t *window, const struct plat_rect *rects, int32_t n);
 /* The DAC changed (256 x 6-bit R, G, B). */
 void plat_palette(const uint8_t *dac);
 /* VGA input status 1 (port 3DAh) now: bit 3 vertical retrace, bit 0 display

@@ -530,7 +530,8 @@ handler reads: sync for the declared span).
   (`XWING_VRAM_PLANT=es`) passes m01 on 124,833 fallbacks, and is caught by the
   shown-frame check with `rt_vram_ds` returning at once. The game's mouse poll (INT 33h AX=3, after all of a
   frame's drawing) ends a frame (`rt_video_frame`): its changed rows go to
-  `plat_present` as 32-pixel-aligned rectangles there if a vertical blank is
+  `plat_present` as 32-pixel-aligned rectangles, with the guest's window itself
+  (pixel o at the host address `window - o`; read before it returns), there if a vertical blank is
   due, otherwise at the next one (`rt_present_due`; Amiga: the field task,
   host: always due) while no driver call and no main-thread present or video
   BIOS call runs; publications between polls are not presented, so an erase
@@ -552,9 +553,10 @@ handler reads: sync for the declared span).
   per inch (user 2026-10-29). Mode set marks the whole
   frame; DAC block sets go to `plat_palette` at once. No frame is read to
   find changes. Amiga (machine taken over, `Swotl.cpp`): an 8-plane copper
-  display (framework `CopperList`/`Bitmap`), Kalms `c2p1x1_8_c5_bm` per
-  rectangle (one call per full-width band, per row otherwise) into the
-  inactive bitmap. Both bitmaps retain dirty rows since their own last
+  display (framework `CopperList`/`Bitmap`), Kalms' `c2p1x1_8_c5_030_2`
+  adapted to read the guest's reversed VGA window in place (`c2p_vga_030.s`,
+  no copy of the frame), one call per run of rows with the same columns, into
+  the inactive bitmap. Both bitmaps retain dirty rows since their own last
   conversion. A pending frame is withdrawn before reuse; updates can
   coalesce without waiting. Each bitmap has a complete
   copper list and palette. VERTB switches lists before input, only at beam

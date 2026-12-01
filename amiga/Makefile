@@ -45,7 +45,7 @@ OBJECTS = obj/start.o obj/main.o obj/XWing.o obj/Input.o obj/Audio.o obj/GCCRunt
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o obj/palette_copper.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/amiga_platform.o obj/fm_paula.o obj/fx_play.o obj/sb_play.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o \
+	obj/amiga_platform.o obj/fm_paula.o obj/fx_play.o obj/sb_play.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p_vga_030.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o \
 	$(patsubst $(RUNTIME)/%.c,obj/rt_%.o,$(wildcard $(RUNTIME)/*.c)) obj/program.o
 
 # Sync image (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8): the
@@ -104,7 +104,7 @@ LISTING =
 endif
 
 .DEFAULT_GOAL := all
-.PHONY: all clean verify-runtime
+.PHONY: all clean verify-runtime c2p-bench
 # Never leave a truncated executable that looks up to date after elf2hunk fails.
 .DELETE_ON_ERROR:
 
@@ -181,7 +181,7 @@ obj/fm_effect_run.o: $(AMIGA_SRC)/fm_effect_run.s | obj
 obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
-obj/c2p1x1_8_c5_bm.o: $(AMIGA_SRC)/c2p1x1_8_c5_bm.s | obj
+obj/c2p_vga_030.o: $(AMIGA_SRC)/c2p_vga_030.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
 obj/rt_%.o: $(RUNTIME)/%.c | obj
@@ -216,6 +216,42 @@ $(OUT).elf: $(OBJECTS) | out verify-runtime
 $(OUT).exe: $(OUT).elf
 	elf2hunk $< $@
 	$(PYTHON) $(REPO)/tools/hunk_relocs.py $@
+
+# The C2P bench (tools/c2p_bench.py, docs/perf-method.md): the display's conversion
+# alone, its variants against the recorded film workload. Its baselines: the routine
+# before the C2P read the VGA window (git show 0605741) and Kalms' kernel through
+# AmigaXDev's adapter (kalms-c2p, unchanged).
+KALMS_C2P ?= $(HOME)/.local/share/amiga/kalms-c2p
+NDK_I     ?= $(HOME)/.local/share/amiga/ndk/Include_I
+BENCH_BASE = 0605741
+BENCH_OBJ = obj/start.o obj/bench_c2p.o obj/bench_copy.o obj/bench_c2p_bm.o obj/bench_kalms_rect.o \
+	obj/c2p_vga_030.o obj/GCCRuntime.o obj/framework_amiga_hardware.o obj/framework_bitmap.o \
+	obj/framework_copper_list.o obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o
+
+c2p-bench: out/c2p_bench.exe
+
+out/c2p_bench.elf: $(BENCH_OBJ) | out
+	$(CC) $(CCFLAGS) -Wl,--emit-relocs,--gc-sections,-Ttext=0 $(BENCH_OBJ) -o $@
+	@test "$$($(OBJDUMP) -t $@ | awk '$$NF == "_start" && $$4 == ".text" { print $$1 }')" = 00000000 || \
+		{ echo "_start is not at the hunk start" >&2; rm -f $@; exit 1; }
+
+out/c2p_bench.exe: out/c2p_bench.elf
+	elf2hunk $< $@
+
+obj/bench_c2p.o: $(REPO)/tools/c2p-bench/c2p_bench.cpp | obj
+	$(CC) $(CPPFLAGS) -c -o $@ $<
+
+obj/bench_copy.o: $(REPO)/tools/c2p-bench/bench_copy.c | obj
+	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+
+obj/bench_c2p_bm.s: | obj
+	git -C $(REPO) show $(BENCH_BASE):src/platform/amiga/c2p1x1_8_c5_bm.s > $@
+
+obj/bench_c2p_bm.o: obj/bench_c2p_bm.s
+	$(VASM) $(VASMFLAGS) -o $@ $<
+
+obj/bench_kalms_rect.o: $(REPO)/tools/c2p-bench/kalms_rect.s $(KALMS_C2P)/KalmsC2PRect.s | obj
+	$(VASM) $(VASMFLAGS) -I"$(KALMS_C2P)" -I"$(NDK_I)" -o $@ $<
 
 clean:
 	$(RM) -r obj out

@@ -73,7 +73,7 @@ struct DisplayState {
     // The DAC each list's palette was last built from (palette_copper).
     uint8_t built[2][768];
     bool paletteBuilt[2];
-    const uint8_t* frame;
+    const uint8_t* window;          // the guest's VGA window (platform.h, plat_present)
     uint32_t serial;
     volatile uint32_t queuedSerial;
     // Main-thread validity belongs to each physical copper list/colour table.
@@ -530,23 +530,11 @@ void XWing::setPalette(const uint8_t* dac)
     finishDisplayUpdate(back);
 }
 
-// Kalms c2p (c2p1x1_8_c5_bm.s): d0/d1 chunky width (a multiple of 32) and
-// height, d2/d3 screen offset (x a multiple of 8), d6 the chunky modulo (the
-// bytes from one chunky row's end to the next one's start), a0 the chunky
-// pixels, a1 BitMap; saves d2-d7/a2-a6.
-static void c2p(const void* chunky, int32_t w, int32_t h, int32_t x, int32_t y, int32_t modulo,
-                struct BitMap* bitmap)
-{
-    register int32_t d0 __asm("d0") = w;
-    register int32_t d1 __asm("d1") = h;
-    register int32_t d2 __asm("d2") = x;
-    register int32_t d3 __asm("d3") = y;
-    register int32_t d6 __asm("d6") = modulo;
-    register const void* a0 __asm("a0") = chunky;
-    register struct BitMap* a1 __asm("a1") = bitmap;
-    __asm volatile("jsr c2p1x1_8_c5_bm" : "+r"(d0), "+r"(d1), "+r"(a0), "+r"(a1)
-                   : "r"(d2), "r"(d3), "r"(d6) : "cc", "memory");
-}
+// Kalms' c2p1x1_8_c5_030_2 converting straight from the guest's VGA window
+// (c2p_vga_030.s): top one past the run's first pixel, each next row SCREEN_WIDTH
+// lower; width a multiple of 32; the destination in plane 0, word-aligned.
+extern "C" void c2p_vga_030(const uint8_t* top, uint8_t* destination, uint32_t width,
+                            uint32_t rows);
 
 void XWing::finishDisplayUpdate(uint16_t back)
 {
@@ -556,13 +544,13 @@ void XWing::finishDisplayUpdate(uint16_t back)
     for (uint16_t y = 0; y < SCREEN_HEIGHT;) {
         DisplayQueue::Row r = display->queue.rows[back][y];
         if (!r.hi) { ++y; continue; }
-        // A run of rows with the same columns is one conversion, the chunky
-        // rows SCREEN_WIDTH apart (the routine's chunky modulo).
+        // A run of rows with the same columns is one conversion.
         uint16_t end = y + 1;
         while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == r.lo &&
                display->queue.rows[back][end].hi == r.hi) ++end;
-        c2p(display->frame + y * SCREEN_WIDTH + r.lo, r.hi - r.lo,
-            end - y, r.lo, y, SCREEN_WIDTH - (r.hi - r.lo), &display->bm[back]);
+        c2p_vga_030(display->window - (y * SCREEN_WIDTH + r.lo) + 1,
+                    display->screen[back] + y * (SCREEN_WIDTH / 8) + r.lo / 8, r.hi - r.lo,
+                    end - y);
         for (; y < end; ++y) display->queue.clear(back, y);
     }
     if (!display->paletteValid[back]) {
@@ -575,10 +563,10 @@ void XWing::finishDisplayUpdate(uint16_t back)
     Enable();
 }
 
-void XWing::present(const uint8_t* frame, const struct plat_rect* rects, int32_t n)
+void XWing::present(const uint8_t* window, const struct plat_rect* rects, int32_t n)
 {
     uint16_t back = beginDisplayUpdate();
-    display->frame = frame;
+    display->window = window;
     for (int32_t k = 0; k < n; ++k) {
         const struct plat_rect* r = &rects[k];
         display->queue.mark(r->x0, r->y0, r->x1, r->y1);
@@ -589,10 +577,10 @@ void XWing::present(const uint8_t* frame, const struct plat_rect* rects, int32_t
 extern "C" volatile uint32_t amiga_presents;
 volatile uint32_t amiga_presents = 0;   // plat_present calls: the guest's published frames
 
-extern "C" void plat_present(const uint8_t* frame, const struct plat_rect* rects, int32_t n)
+extern "C" void plat_present(const uint8_t* window, const struct plat_rect* rects, int32_t n)
 {
     ++amiga_presents;
-    if (XWing::application) XWing::application->present(frame, rects, n);
+    if (XWing::application) XWing::application->present(window, rects, n);
 }
 
 extern "C" void plat_palette(const uint8_t* dac)

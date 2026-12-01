@@ -22,7 +22,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    ([perf-method](perf-method.md)): the meter over m06, m12, m13 and m17, its plant caught,
    the cost model fit on the 68030, and the combat film's frames fixture, 360 ms per frame
    on the 68030 model.
-   P8 ends with steps 13, 14 and 15 below done, the film measured as it then stands (owner
+   P8 ends with steps 13 and 15 below done (step 14, the C2P, is done), the film measured as it then stands (owner
    decision 2026-12-01, `docs/design.md`, which replaces the 100 ms target). Step 2, the
    EMS guard's cache, brought the film to 320 ms, step 5, video stores through DS unchecked outside listed code, to 280 ms, step 6,
    the EMS guard's cache hit checked inline, to 260 ms, and step 11, video stores through
@@ -76,12 +76,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          writes into the cells, about 1.2%), the clipped rows (+237CF) and the per-orientation
          step routines.
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
-   14. The film's C2P, 5.8% of its profile after step 14 (about 28,000 pixels a frame in
-       about 145 calls; MEASURED, [perf-method](perf-method.md#steps)): Kalms' 68030 kernel
-       `c2p1x1_8_c5_030_2` through AmigaXDev's rectangle adapter (`kalms-c2p/KalmsC2PRect.s`,
-       its README's validation) in place of `c2p1x1_8_c5_bm`, measured on the film. The rest
-       of the platform's share is the FM re-hoster (`render` 2.0%, `fm_field` 1.8%), its
-       synthesis and envelopes already lean (step 14).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). Left: the film's frame time on the emulated 68040 (the frames

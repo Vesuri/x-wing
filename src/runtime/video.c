@@ -124,8 +124,6 @@ volatile uint8_t rt_present_due;
 volatile uint32_t rt_fields;
 static volatile uint8_t busy;    /* the main thread presents or sets the video mode or DAC */
 static struct plat_rect rects[200];
-/* Persistent guest-order pixels, plus 32 bytes of Kalms C2P lookahead. */
-static uint32_t frame[16000 + 8];
 
 /* The display path's memory accesses stay inside busy (a compiler barrier on
  * each side). */
@@ -218,21 +216,9 @@ static void present(void)
     ready = 0;
     rt_present_due = 0;
     if (n && rd8(BDA_MODE) == 0x13) {
-        /* Rows are whole 32-pixel groups and guest memory is reversed at a
-         * long-aligned TOP + 1 (runtime.h): each long, byte-swapped, is four
-         * pixels in guest order. */
-        for (int32_t k = 0; k < n; ++k) {
-            uint32_t w = (uint32_t)(rects[k].x1 - rects[k].x0) / 4;
-            for (uint16_t y = rects[k].y0; y < rects[k].y1; ++y) {
-                uint32_t o = y * 320u + rects[k].x0;
-                const uint32_t *s = (const uint32_t *)rt_span(0xa0000 + o, w * 4);
-                uint32_t *d = frame + o / 4 + w;
-                for (uint32_t c = w; c; --c) {
-                    *--d = __builtin_bswap32(*s++);
-                }
-            }
-        }
-        plat_present((const uint8_t *)frame, rects, n);
+        /* The window as it is: guest memory is reversed (runtime.h), pixel o
+         * at the window's first pixel's host address minus o. */
+        plat_present(rt_span(0xa0000, 320u * 200u) + 320u * 200u - 1u, rects, n);
     }
 }
 
@@ -351,7 +337,6 @@ int rt_video_fields(rt_field_fn *f, void *ctx, int saving)
     f(ctx, "video.poll_irq0", &poll_irq0, sizeof poll_irq0);
     f(ctx, "video.present_due", &rt_present_due, sizeof rt_present_due);
     f(ctx, "video.fields", &rt_fields, sizeof rt_fields);
-    f(ctx, "video.frame", frame, sizeof frame);
     return 0;
 }
 #endif
