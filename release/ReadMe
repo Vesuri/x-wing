@@ -27,10 +27,9 @@
  matched the original.
 
  What to expect when playing:
- - Speed: the port is partly optimized. Expect the intro to run slowly
-   on a 68030, its Star Destroyer scene above all. Flight is much faster
-   than in 0.2, though busy scenes with many ships still slow down. Making
-   it faster is still the port's current step.
+ - Speed: the port is partly optimized. The intro is much faster than
+   in 0.3. Flight is a little faster, though busy scenes with many ships
+   still slow down. Making it faster is still the port's current step.
  - Unsupported paths: the port stops rather than guessing when the game
    does something it does not support yet. The tests cover the paths
    above, not every mission or menu choice. Under WHDLoad a stop shows the
@@ -119,6 +118,12 @@
 
  History:
  --------
+ version 0.4 (01.12.2026):
+ - faster: hand-written routines for the busiest code of the intro and
+   of flight; on a 68030 the intro's Star Destroyer scene plays at 120 ms
+   per frame, 440 ms in 0.3, and a busy combat film at 220 ms, 240 ms in
+   0.3; the palette and the screen conversion cost less
+
  version 0.3 (25.11.2026):
  - faster: the translated code is partly optimized; on a 68030 a busy
    combat film plays at 240 ms per frame, 320 ms in 0.2, and flight is
