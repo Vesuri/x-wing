@@ -10,7 +10,8 @@ IR. It uses AmigaXDev's `amigaxdev.mac` resource reader and recursive-descent wa
 The hot code of the film has no donor. Two medium routines have counterparts, but they cost
 1.9% of the film between them. A transplant is a hand rewrite against the DOS oracle, not a
 copy. P8's speed comes from the translator and hand natives
-([open work](open-work.md), P8 steps 5–12), not the Macintosh code.
+([open work](open-work.md), P8), not the Macintosh code, and the donor route is closed
+(owner decision 2026-12-01, `docs/design.md`).
 
 ## The Macintosh engine is a later one
 
@@ -83,10 +84,8 @@ A Macintosh routine cannot be dropped into the port. Running one would mean rewr
   resolution.
 
 What the Macintosh code can still give is a reference: how the later engine computes the
-same quantity, read beside the DOS routine when a hand native is written (step 12).
-Taking that needs no Macintosh milestones. Open work item 2 (Macintosh milestones and the
-CODE map) is needed only if a donor routine is ever run, and nothing found here asks for
-one.
+same quantity, read beside the DOS routine when a hand native is written. Taking that
+needs no Macintosh milestones or CODE map, which were dropped with the route.
 
 ## Not covered
 

@@ -2,8 +2,8 @@
 
 Amiga port of X-Wing. The base is the DOS floppy release 1.0, translated offline to 68020
 assembly with Secret Weapons of the Luftwaffe's translator and runtime, copied and adapted
-(`docs/port-plan.md`). The Macintosh demo's 68k code is an optional donor of native routines
-in the speed phase. Current scope is reference setup only. The DOS release is installed by
+(`docs/port-plan.md`). The Macintosh demo is no donor: P8's survey found none for the
+film's hot code, and the route is closed (owner decision 2026-12-01). Current scope is reference setup only. The DOS release is installed by
 its own installer and run under a scripted DOSBox-X. The Macintosh demo is installed on a
 fresh System 7.5.5 volume and launched on an emulated 68040 Macintosh. The DOS reference
 runs are traced with Secret Weapons of the Luftwaffe's tracer and reach pinned milestones.
@@ -26,8 +26,7 @@ re-hoster plays the music on Paula and the effects play prerendered (P7). Read `
   ROMs, System disks, PRAM, generated code or tables, disassembly, captures, traces,
   saves or emulator state. They live in ignored `tmp/` and `ref/`. Check
   `git status --ignored` before adding new files. Commit names and hashes only.
-- The original DOS execution is the ground truth; the original Macintosh execution is the
-  ground truth for any donor 68k routine. Preserve original game
+- The original DOS execution is the ground truth. Preserve original game
   decisions; implement the services it calls. Unknown calls, control flow, code writes,
   device accesses and interrupts are named loud stops, never guessed successes.
 - Correctness needs tests against the original and positive completion signals. A
@@ -115,7 +114,7 @@ Copied from Secret Weapons of the Luftwaffe, as above.
 | `docs/release.md` | packaging, the release audits, the installer and the original archive format |
 | `docs/whdload.md` | the WHDLoad slave, its memory and its test |
 | `docs/perf-method.md` | P8: the meter, the frames fixture, the profile tools and the baselines |
-| `docs/mac-donors.md` | the Macintosh demo's 68k code as a donor: its engine, the counterparts found, transplanting |
+| `docs/mac-donors.md` | the Macintosh demo's 68k code: the donor survey, its engine, the counterparts found, why no donor |
 | `docs/open-work.md` | before starting any work |
 
 ## Shared guidance

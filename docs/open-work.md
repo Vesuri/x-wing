@@ -95,14 +95,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
    m17, and the ES guard's cache hit on the main path cost m17 3.2%
    ([perf-method](perf-method.md#steps)); the film's further gains need the natives.
-2. Postponed (owner decision 2026-11-04) until P8 takes a donor; the survey found none for
-   the film's hot code ([Macintosh donors](mac-donors.md)): make the Macintosh reference
-   reach named milestones and map its 68k CODE.
-   Acceptance: a bounded run reaches a positively identified game state by guest state,
-   writes a framebuffer read from video memory and a trap log, and reproduces their pinned
-   hashes. The CODE resources are classified and the trap surface inventoried, ready for a
-   correspondence table against the DOS routines.
-3. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. The CPU matrix
+2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. The CPU matrix
    passes under WHDLoad ([WHDLoad](whdload.md#tests)). Still open:
    - WHDLoad on 8 MB Fast: the slave reserves 8.5 MiB of ExpMem, and on 8 MiB of Zorro II
      WHDLoad refuses it with DOS error 103 ([WHDLoad](whdload.md#memory));

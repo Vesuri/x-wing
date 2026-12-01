@@ -105,8 +105,8 @@ From a Shell, the installed game runs in its `data` drawer as `X-Wing`.
 The tests compare the port with the original running under a scripted DOSBox-X. They
 need the inputs below, which you supply yourself, read-only, at these paths. Git
 ignores them, and `manifest/` pins their SHA-256. Building the reference also needs
-DOSBox-X's build dependencies (`make dos-emulator`); the postponed Macintosh reference
-needs MAME 0.289, hfsutils and 7zz.
+DOSBox-X's build dependencies (`make dos-emulator`); the Macintosh reference
+setup needs MAME 0.289, hfsutils and 7zz.
 
 | Path | What |
 |---|---|

@@ -12,7 +12,7 @@ Owner decisions (2026-11-01, [design](design.md)) that shape the steps:
   little memory as it can.
 - **Sound:** AdLib for music and everything else. Sound Blaster PCM comes later (P10).
 - **Copy protection:** bypassed in the port.
-- **Mac 68k donors:** an optional route in the speed phase (P8).
+- **Mac 68k donors:** closed; P8's survey found none (owner decision 2026-12-01).
 
 SWOTL is `Secret Weapons of Luftwaffe`, pinned at `658fc602e94f773456e06ff0ef1631981905967e`
 (release 0.93). Paths below are SWOTL paths unless they start with `X-Wing:`.
@@ -51,7 +51,7 @@ undoing early choices. X-Wing makes these choices on day one:
 | 896K of EMS used | installer, MEASURED | EMS cost decision is critical |
 | Copy-protection question depends on the DOS clock and CPU speed | MEASURED ([DOS reference](dos-reference.md#copy-protection)) | Pinned BIOS ticks in the reference, which answers from the manual; the port bypasses the check (P6) |
 | Microsoft C 1990 run-time, as SWOTL | MEASURED | SWOTL's `annotations/runtime.csv` names transfer by signature |
-| Macintosh demo's 68k CODE | [Macintosh reference](mac-reference.md) | Optional donor of native routines in P8, as TFH's slave routines were for SWOTL (R35–F3b) |
+| Macintosh demo's 68k CODE | [Macintosh reference](mac-reference.md) | Surveyed in P8 for donors, as TFH's slave routines were for SWOTL (R35–F3b); none found, the route closed ([Macintosh donors](mac-donors.md)) |
 
 ## Sibling: Wing Commander 2
 
@@ -337,9 +337,8 @@ Gate: rules and copied docs committed; AmigaXDev's docs carry the lessons.
   paths, `align`, `outline`) are on from the start; new work is priced first.
 - Native routines only through `annotations/hle.csv`, with owner authorization per
   routine.
-- Optional route, Mac 68k donors: matched to DOS routines by a correspondence table and
-  validated against the DOS oracle, as TFH's routines were (`docs/native-compute.md`).
-  Taken only where the meter shows the translated routine costs more than the donor.
+- Mac 68k donors: surveyed (`tools/mac_code_survey.py`), none for the film's hot code; the
+  route is closed (owner decision 2026-12-01, [Macintosh donors](mac-donors.md)).
 - Gate: each step keeps fidelity gates green and moves the meter by a measured amount.
 
 ### P9. Release (gate 8)
