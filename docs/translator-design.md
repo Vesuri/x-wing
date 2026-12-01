@@ -472,8 +472,8 @@ handler reads: sync for the declared span).
   interrupt-level stop or a running handler or capture refuses the save); the
   generated code's registers; the open guest calls, each 68k return address read as
   its return site (`cmp #ip,d7` or `#cs:ip`, the guest label after it, its mismatch
-  stop); the harness's cursors and checks (services, interrupts, VGA reads, REP
-  slices, keys, files and positions, dead-stack and machine-read sets, OPL writes,
+  stop); the harness's cursors and checks (services, interrupts, VGA reads, the
+  DSP status reads and Sound Blaster blocks and pauses, REP slices, keys, files and positions, dead-stack and machine-read sets, OPL writes,
   the I3 monitor); and the fingerprints of what ran before it, recorded by a C block
   hook (`tests/host_cov.c`): each guest label region's assembly text, the program
   header and the dispatch rows per CS:IP, each runtime input section's bytes and

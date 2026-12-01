@@ -32,7 +32,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SAVES = REPO / "tmp/resume"
-FORMAT = 1
+FORMAT = 2   # 2: the Sound Blaster replay state (host_run.py harness_state "sb")
 # Where a milestone's boot run saves: a guest label, its run-wide hit count. The
 # flight's first FLIGHT.OVL instruction (its DOS time read), before the flight's
 # sound loader and the effect capture (MEASURED, m12: services 39,962,763 and

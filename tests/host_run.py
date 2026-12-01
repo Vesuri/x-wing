@@ -1265,6 +1265,8 @@ class Host:
             "mouse": (self.mouse_dx, self.mouse_dy, self.mouse_buttons),
             "retrace": (self.retrace_i, self.retrace_used, self.retrace_bad, len(self.retrace)),
             "irq_lost": self.irq_lost, "opl": (bytes(regs), bytes(edges), dict(got), n),
+            "sb": ({port: (v[1], v[2], len(v[0])) for port, v in self.dsp.items()}, self.dsp_reads,
+                   list(self.blocks), list(self.sb_pauses)),
             "irq_counts": dict(self.irq_counts),
             "ems_alias": (self.ems_alias_reads, list(self.ems_alias_bad)),
             "files": self.files_state(), "next_file": self.next_file,
@@ -1374,6 +1376,12 @@ class Host:
         if count != len(self.retrace):
             raise SystemExit("resume: the reference's VGA status reads differ from the save's")
         self.irq_lost = st["irq_lost"]
+        dsp, self.dsp_reads, blocks, pauses = st["sb"]
+        if {port: n for port, (_, _, n) in dsp.items()} != {port: len(v[0]) for port, v in self.dsp.items()}:
+            raise SystemExit("resume: the reference's DSP status reads differ from the save's")
+        for port, (i, used, _) in dsp.items():
+            self.dsp[port][1:] = [i, used]
+        self.blocks, self.sb_pauses = list(blocks), list(pauses)
         self.opl_base = st["opl"]
         self.irq_counts = Counter(st["irq_counts"])
         self.ems_alias_reads, self.ems_alias_bad = st["ems_alias"][0], list(st["ems_alias"][1])
