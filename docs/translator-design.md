@@ -783,6 +783,13 @@ Changed for `ADLIB.IMS`:
   key's high word now holds each operator's level relative to the louder (`ADD_MOD`,
   `ADD_CAR`), the modulator's feedback still runs at its own level, and the volume takes
   back the halved sum's 6 dB. FM patches keep a zero high word and their loops.
+- The FM level halved (owner decision 2026-12-01, [design](design.md)): a loop stores
+  the chip's output `>> 6` (a noise table `>> 7`), and an effect's full volume is 32, so
+  the music and the effects sit 6 dB below the speech, which plays its samples at
+  volume 64. The game's clips already use the 8-bit range (SPEECH.LFD's 59: a median
+  peak of −2.5 dBFS, 22 reaching 0 or 255; MEASURED over the installed `BLAS` entries),
+  and on the card a full OPL2 channel peaks near an eighth of the DAC's range
+  (INFERRED), where the loops had played one voice at the speech's full scale.
 - `tools/fm_check.cpp` measures pitch on patches with shallow vibrato or tremolo (on most
   of the music's; at most 6.8 cents), not on a note released or one whose registers
   changed within the measured field (its header states the evidence).
