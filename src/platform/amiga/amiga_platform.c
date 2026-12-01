@@ -877,6 +877,9 @@ int amiga_guest_open(void)
 #ifdef XWING_REPLAY
     /* The reference's interrupts arrive at their recorded poll points. */
     (void)timer_open;
+#ifdef XWING_SB
+    (void)dsp_open;                 /* the replays refuse Sound Blaster blocks */
+#endif
     plat_log("X-Wing diagnostic reference replay");
 #else
     if (!timer_open()) {

@@ -112,5 +112,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      pass (`make test-save-exit`, [release](release.md));
    - speech in flight on the Amiga: blocks from the EMS page frame (m14) are played only
      by hand, as the Amiga replays refuse Sound Blaster blocks;
+   - the Amiga replay of the Sound Blaster build: its image builds, but the replay stops
+     at the first DSP status read, m01's included, as it records none
+     (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
    - a real-hardware pass.
    Acceptance: the P9 gate in the port plan.
