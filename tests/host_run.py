@@ -1061,6 +1061,9 @@ class Host:
         elif n == "plat_sb_block":
             length = args[1] + (self.sabotage == "sb-block" and not self.blocks)
             self.blocks.append((args[0], length, args[2]))
+            # the old block's end dropped: the reference's IRQ 7s are replayed where it
+            # took them, so the count owed stays one (ports.c dsp_dma_block)
+            res = 1
         elif n == "plat_sb_pause":
             self.sb_pauses.append(args[0])
             self.race_armed = bool(args[0]) and self.sabotage in ("sb-race", "sb-race-late")

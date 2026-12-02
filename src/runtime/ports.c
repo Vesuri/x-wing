@@ -48,7 +48,7 @@ static uint8_t dsp_reset, dsp_last = 0xaa;         /* reset high; the last byte 
 static uint8_t dsp_out_q[2], dsp_out_n;             /* bytes awaiting a data read */
 static uint8_t dsp_command, dsp_args, dsp_arg[2];   /* a command awaiting argument bytes */
 static uint8_t dsp_time_constant, dsp_test, dsp_e2_count;
-uint8_t rt_sb_playing;      /* a block started and its IRQ 7 not yet taken (machine.c) */
+uint8_t rt_sb_playing;      /* block ends owed: started, IRQ 7 not yet taken (machine.c) */
 uint8_t rt_sb_f2;           /* F2h's IRQ 7 raised and not yet taken (machine.c) */
 uint8_t rt_sb_speaker;      /* D1h on, D3h off */
 uint8_t rt_sb_paused;       /* D0h paused, D4h continued */
@@ -157,15 +157,19 @@ static void dsp_dma_block(uint32_t length)
      * blocks 9 to 12); over a playing block, the reference's DOSBox-X restarts
      * the count with the new length and drops the old end (DERIVED: its
      * sblaster.cpp, 14h through DSP_PrepareDMA_Old to DSP_DoDMATransfer;
-     * reached on the 68030, where the intro's lines overlap). */
+     * reached on the 68030, where the intro's lines overlap). So the ends owed
+     * count: the new block's, and the old one's if its IRQ 7 was posted and not
+     * yet taken (the platform decides, its timer stopped: the Amiga's block end
+     * can be posted just before the 14h, an IRQ 7 at the next poll point). */
     rt_sb_paused = 0;
     if (dsp_time_constant == 0) {
         rt_stop("DSP block without a time constant", length, 0);
     }
-    rt_sb_playing = 1;
     uint32_t linear = (uint32_t)dma_page << 16 | dma_address;
     dma_advance(length);
-    plat_sb_block(linear, length, 1000000u / (256u - dsp_time_constant));
+    if (!plat_sb_block(linear, length, 1000000u / (256u - dsp_time_constant)) || !rt_sb_playing) {
+        ++rt_sb_playing;
+    }
 }
 
 static void dsp_command_done(void)

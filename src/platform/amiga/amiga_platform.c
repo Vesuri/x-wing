@@ -683,11 +683,12 @@ void amiga_post_irq7(void)
 /* Speech (Audio.cpp, sb_play.c): the block on Paula, IRQ 7 at its end. */
 extern void amiga_audio_sb_block(uint32_t linear, uint32_t length, uint32_t rate);
 extern void amiga_audio_sb_pause(uint32_t paused);
-void plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
+uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
 {
 #ifdef XWING_REPLAY
     (void)rate;
     rt_stop("Sound Blaster block in a replay: none recorded (linear, length)", linear, length);
+    return 0;
 #else
     if (dsp_bit < 0) {
         rt_stop("DSP block without a CIA-B timer for its end (linear, length)", linear, length);
@@ -701,11 +702,14 @@ void plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
     }
     uint32_t ticks = length * q + length * (r >> shift) / (div >> shift);
     Disable();
-    (void)dsp_stop();               /* a paused block's end never comes (ports.c) */
+    /* the old block's end dropped unposted: its timer still running, or paused;
+     * a paused block's end never comes (ports.c) */
+    uint32_t dropped = dsp_stop() != 0 || dsp_held != 0;
     dsp_held = 0;
     dsp_left = ticks;
     dsp_load();
     Enable();
+    return dropped;
 #endif
 }
 

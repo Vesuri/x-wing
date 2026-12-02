@@ -330,8 +330,8 @@ void rt_irq7_ack(void)
         ++irq7_head;
         if (rt_sb_f2) {
             rt_sb_f2 = 0;
-        } else {
-            rt_sb_playing = 0;
+        } else if (rt_sb_playing) {
+            --rt_sb_playing;
         }
     }
     rt_irq_pending = irq_posted();
@@ -427,7 +427,7 @@ uint32_t rt_irq_c(uint32_t d6, uint32_t ip)
             if (rt_sb_f2) {
                 rt_sb_f2 = 0;
             } else if (rt_sb_playing) {
-                rt_sb_playing = 0;
+                --rt_sb_playing;
             } else {
                 rt_stop("IRQ 7 without a DSP block playing (CS, IP)", cs, ip);
             }
