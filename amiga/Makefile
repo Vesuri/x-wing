@@ -45,7 +45,7 @@ OBJECTS = obj/start.o obj/main.o obj/XWing.o obj/Input.o obj/Audio.o obj/GCCRunt
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o obj/palette_copper.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/amiga_platform.o obj/fm_paula.o obj/fx_play.o obj/sb_play.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p_vga_030.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o obj/compute_stars.o \
+	obj/amiga_platform.o obj/fm_paula.o obj/fx_play.o obj/sb_play.o obj/sb_cache.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p_vga_030.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o obj/compute_stars.o \
 	$(patsubst $(RUNTIME)/%.c,obj/rt_%.o,$(wildcard $(RUNTIME)/*.c)) obj/program.o
 
 # Sync image (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8): the
@@ -60,7 +60,7 @@ endif
 
 # The Sound Blaster build (P10, translator/image.py's default driver ADLIB_W.IMS; owner,
 # 2026-11-27: the AdLib setup is no longer supported):
-# the speech player's Chip blocks (Audio.cpp, sb_play.c).
+# the speech player's Chip blocks (Audio.cpp, sb_play.c, sb_cache.c).
 # Both builds share obj/: the objects the flag changes depend on the
 # driver's stamp, which a switch replaces.
 # Its production image compiles in every generated poll point (XWING_SYNC in the
@@ -173,6 +173,8 @@ obj/fx_play.o: $(AMIGA_SRC)/fx_play.c $(AMIGA_SRC)/fx_play.h $(AMIGA_SRC)/fm_pau
 obj/palette_copper.o: $(AMIGA_SRC)/palette_copper.c | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 obj/sb_play.o: $(AMIGA_SRC)/sb_play.c $(AMIGA_SRC)/sb_play.h $(AMIGA_SRC)/fm_paula.h | obj
+	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+obj/sb_cache.o: $(AMIGA_SRC)/sb_cache.c $(AMIGA_SRC)/sb_cache.h | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 
 obj/fm_effect_run.o: $(AMIGA_SRC)/fm_effect_run.s | obj

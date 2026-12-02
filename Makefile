@@ -466,6 +466,12 @@ t-sb-play:
 	$(call RUN,sb-play,python3 tests/test_sb_play.py)
 t-sab-sb-play:
 	$(call RUN,sabotage-sb-play,python3 tests/test_sb_play.py --sabotage)
+# The Chip cache of converted Sound Blaster blocks (src/platform/amiga/sb_cache.c) on
+# synthetic guest bytes.
+t-sb-cache:
+	$(call RUN,sb-cache,python3 tests/test_sb_cache.py)
+t-sab-sb-cache:
+	$(call RUN,sabotage-sb-cache,python3 tests/test_sb_cache.py --sabotage)
 # The effects in flight on the 68030 model: the Amiga replay to m12 with the capture,
 # the prerender and the player running; no host check (tests/amiga_replay.py --sfx).
 t-amiga-sfx: host
@@ -474,7 +480,7 @@ t-amiga-sfx: host
 gates-audio:
 	@$(MAKE) -s -k -j$(JOBS) t-fm t-sab-fm $(FM_UNITS:%=t-fm-%) $(FM_UNITS:%=t-sab-fm-%) \
 		t-fm-effect t-sab-fm-effect t-fm-effect-asm t-sab-fm-effect-asm t-fx-play t-sab-fx-play \
-		t-sb-play t-sab-sb-play
+		t-sb-play t-sab-sb-play t-sb-cache t-sab-sb-cache
 
 # Release (docs/release.md), copied from Secret Weapons of the Luftwaffe's Makefile and
 # adapted. The release image is built in build/amiga-release with RELEASE=1 (no

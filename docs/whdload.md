@@ -38,7 +38,9 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
     same after 3,000 and 30,000 fields.
   - Without input, that run covers the logo, the intro and the attract sequence. Flight's
     temporaries are not in it: the effect prerender's 256 KiB render buffer and the
-    `sfx.cache` image.
+    `sfx.cache` image. The run predates the Sound Blaster build, whose block cache takes
+    512 KiB of Chip ([translator design](translator-design.md), Speech: play), so about
+    1.32 MB of Chip stays in the largest chunk (DERIVED: 1,846,264 − 524,288).
 - **Host:** 8.5 MiB of ExpMem does not fit in an 8 MiB Zorro II board, so WHDLoad needs more
   than 8 MB Fast RAM. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
   (MEASURED). This misses the 8 MB target (`docs/design.md`, Memory).

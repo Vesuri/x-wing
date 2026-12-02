@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|intro|zoom] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|intro|speech|zoom] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -22,6 +22,11 @@ tools/profile_report.py reports and which is then deleted.
 moves by a few frames from run to run (the 1300th or the 1302nd in two runs of one image,
 MEASURED: the field of every plat_present call), so the mark counts from the load, not
 from the start. The frames are the next FRAMES plat_present calls (default 30).
+
+--scene speech: no keys; the intro's first Sound Blaster block of at least 1,000 bytes. The
+mark is its amiga_audio_sb_block call (Audio.cpp), timed from entry to return by the beam
+(VPOSR, VHPOSR) in colour clocks; no frames are counted, and the profile takes the 2
+fields from the return (the player's fields).
 
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
 mark is the 57th published frame, the zoom's second (its frames are the 56th to about
@@ -82,6 +87,19 @@ while amiga_presents < 57
 end
 delete $bpnum
 """),
+    "speech": dict(keys="", seeds=None, label="amiga_audio_sb_block", frames=0, fields=2,
+                   name="intro's first Sound Blaster block", mark="""\
+break *amiga_audio_sb_block if *(unsigned *)($sp+8) >= 1000
+continue
+delete $bpnum
+printf "SB_BLOCK linear %x length %u\\n", *(unsigned *)($sp+4), *(unsigned *)($sp+8)
+set $ret = *(unsigned *)$sp
+printf "SB_BEAM in %u %u %u\\n", amiga_frames, *(unsigned short *)0xdff004, *(unsigned short *)0xdff006
+break *$ret
+continue
+printf "SB_BEAM out %u %u %u\\n", amiga_frames, *(unsigned short *)0xdff004, *(unsigned short *)0xdff006
+delete $bpnum
+"""),
 }
 
 
@@ -116,7 +134,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
     scene = SCENES[args.scene]
-    args.frames = args.frames or scene["frames"]
+    args.frames = scene["frames"] if args.frames is None else args.frames
     emulator = check_emulator()
     out = args.out.resolve()
     if (out / "gdb.log").exists():
@@ -128,6 +146,7 @@ def main() -> int:
         seeds.place(seeds.files(scene["seeds"]), seed)
     capture = out / "profile.bin"
     text = (ROOT / "amiga/perf_film.gdb").read_text().replace("@FRAMES@", str(args.frames))
+    text = text.replace("@FIELDS@", str(scene.get("fields", 100)))
     text = text.replace("@LABEL@", scene["label"])
     if "mark" in scene:
         wait = "break amiga_script_mark\ncontinue\ndelete $bpnum\n"
@@ -135,7 +154,7 @@ def main() -> int:
         text = text.replace(wait, scene["mark"])
     text = text.replace("@OUT@", os.path.relpath(capture, ROOT / "amiga"))
     if args.no_profile:
-        text = text.replace(f'monitor profile 100 "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")
+        text = text.replace(f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")
     (out / "fixture.gdb").write_text(text)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -170,11 +189,27 @@ def main() -> int:
         sys.exit(f"perf_film: no window (exit {r.returncode}); see {out / 'gdb.log'}")
     fields = [int(x.split()[-1]) for x in lines if x.startswith("FRAME ")]
     mark = next(int(x.split()[2]) for x in lines if x.startswith("WINDOW_MARK "))
-    iv = [b - a for a, b in zip(fields, fields[1:])]
+    iv = [b - a for a, b in zip(fields, fields[1:])] or [0]     # --scene speech: no frames
     res = {"scene": args.scene, "exe": str(args.exe), "cpu": args.cpu, "fs-uae": emulator, "frames": args.frames, "mark_field": mark,
            "fields": fields, "intervals": iv, "median_ms": statistics.median(iv) * 20,
            "mean_ms": round(sum(iv) / len(iv) * 20, 1), "min_ms": min(iv) * 20, "max_ms": max(iv) * 20,
-           "window_fields": fields[-1] - fields[0]}
+           "window_fields": fields[-1] - fields[0] if fields else 0}
+    beam = {x.split()[1]: [int(v) for v in x.split()[2:]] for x in lines if x.startswith("SB_BEAM ")}
+    if beam:
+        # --scene speech: the call's emulated time from the beam (VPOSR, VHPOSR) at
+        # its entry and its return, gdb's stops outside it; interrupts and DMA
+        # inside it count, as on the machine. PAL: 227 colour clocks a line, a
+        # field of 312 lines and a long one of 313; at most one field boundary.
+        def clocks(v):
+            return (((v[1] & 1) << 8) | v[2] >> 8) * 227 + (v[2] & 0xFF)
+        cck = clocks(beam["out"]) - clocks(beam["in"])
+        if beam["out"][0] != beam["in"][0] or cck < 0:
+            cck += (313 if beam["in"][1] & 0x8000 else 312) * 227
+        block = next(x.split() for x in lines if x.startswith("SB_BLOCK "))
+        res["sb_block"] = {"linear": block[2], "length": int(block[4]), "colour_clocks": cck,
+                           "us": round(cck / 3.546895, 1)}
+        print(f"Sound Blaster block {block[2]}h, {block[4]} bytes: amiga_audio_sb_block "
+              f"{cck} colour clocks, {res['sb_block']['us']} us")
     (out / "frames.json").write_text(json.dumps(res, indent=1) + "\n")
     print(f"{scene['name']}, {len(iv)} frame intervals from the mark: median {res['median_ms']} ms, "
           f"mean {res['mean_ms']} ms, {res['min_ms']}-{res['max_ms']} ms, "

@@ -8,6 +8,7 @@ extern "C" {
 #include "fm_paula.h"
 #include "fx_play.h"
 #include "sb_play.h"
+#include "sb_cache.h"
 #include "amiga_platform.h"
 }
 #include "Audio.h"
@@ -45,10 +46,14 @@ static volatile bool effects = false;
 static int8_t* pool = 0;
 static const int8_t* silence = 0;
 static struct fm_voice pending[FM_VOICES];
-// Speech: two Chip blocks, the next converted while the last may still be
-// latched on Paula
+// Speech: the Chip cache of converted blocks (sb_cache.c), SB_CACHE_BYTES; or, if
+// that much Chip is not free, two Chip blocks, the next converted while the last
+// may still be latched on Paula
 static int8_t* sbChip = 0;
+static uint32_t sbChipBytes = 0;
+static bool sbCached = false;
 static uint8_t sbNext = 0;
+#define SB_CACHE_BYTES (512u * 1024u)   // the owner's to change (docs/translator-design.md)
 #define SB_CHIP_BYTES (2 * SB_BLOCK_BYTES)
 static volatile bool fresh = false;
 static volatile bool muted = false;
@@ -73,7 +78,14 @@ bool Audio::begin()
     silence = pool + POOL_BYTES;
     fm_init(pool, POOL_BYTES);
 #ifdef XWING_SB
-    sbChip = (int8_t*)AllocMem(SB_CHIP_BYTES, MEMF_CHIP | MEMF_CLEAR);
+    sbChipBytes = SB_CACHE_BYTES;
+    sbChip = (int8_t*)AllocMem(sbChipBytes, MEMF_CHIP | MEMF_CLEAR);
+    sbCached = sb_cache_init(sbChip, sbChipBytes);
+    if (!sbCached) {
+        if (sbChip) FreeMem(sbChip, sbChipBytes);
+        sbChipBytes = SB_CHIP_BYTES;
+        sbChip = (int8_t*)AllocMem(sbChipBytes, MEMF_CHIP | MEMF_CLEAR);
+    }
     if (!sbChip) return false;
 #endif
     return true;
@@ -291,7 +303,9 @@ void Audio::end()
 {
     freeEffects();
     sb_clear();
-    if (sbChip) FreeMem(sbChip, SB_CHIP_BYTES);
+    sb_cache_init(0, 0);
+    sbCached = false;
+    if (sbChip) FreeMem(sbChip, sbChipBytes);
     sbChip = 0;
     if (pool) FreeMem(pool, POOL_BYTES + SILENCE_BYTES);
     pool = 0;
@@ -441,8 +455,9 @@ extern "C" void amiga_audio_service(void)
 }
 
 // DSP 14h (ports.c, plat_sb_block): the block's guest bytes (unsigned, guest
-// RAM byte-reversed as runtime.h rd8 reads it) converted to signed in the next
-// Chip block, padded with a zero to an even length, played from the next field.
+// RAM byte-reversed as runtime.h rd8 reads it) converted to signed in Chip, padded
+// with a zero to an even length (sb_cache.c: once while its bytes stay, else in the
+// next of the two blocks), played from the next field.
 extern "C" void amiga_audio_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
 {
     if (!sbChip || length > SB_BLOCK_BYTES || linear + length > RT_GUEST_BYTES) {
@@ -451,11 +466,17 @@ extern "C" void amiga_audio_sb_block(uint32_t linear, uint32_t length, uint32_t 
     // In flight the game plays blocks from the EMS page frame (the Sound Blaster
     // m14 reference: E9741h, 1C09h): its pages are copied in first (runtime.h rt_frame).
     rt_frame(linear, length);
-    int8_t* chip = sbChip + sbNext * SB_BLOCK_BYTES;
     const uint8_t* src = rt_guest - linear;
-    for (uint32_t k = 0; k < length; ++k) chip[k] = (int8_t)(*(src - k) ^ 0x80);
-    if (length & 1) chip[length] = 0;
-    sbNext ^= 1;
+    const int8_t* chip;
+    if (sbCached) {
+        chip = sb_cache_block(src, linear, length);
+    } else {
+        uint32_t check[2];
+        int8_t* next = sbChip + sbNext * SB_BLOCK_BYTES;
+        sb_convert(next, src, length, check);
+        sbNext ^= 1;
+        chip = next;
+    }
     Disable();
     sb_block(chip, length, rate, silence);
     Enable();

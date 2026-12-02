@@ -2,8 +2,8 @@
 # Destroyer scene on the image that runs, driven by a KEYS script (tools/perf_film.py)
 # that marks the window start with `shot`. From the mark: the PAL field at each of the next FRAMES visits to the
 # scene's frame label @LABEL@ (the film: reference/milestones.csv `frame`), one gdb
-# stop per frame outside any capture, then a 100-field instruction profile.
-# @FRAMES@, @LABEL@ and @OUT@ are filled by tools/perf_film.py.
+# stop per frame outside any capture, then a @FIELDS@-field instruction profile (100 but
+# for --scene speech). @FRAMES@, @LABEL@, @FIELDS@ and @OUT@ are filled by tools/perf_film.py.
 set pagination off
 set confirm off
 break plat_exit
@@ -37,7 +37,7 @@ while $n < @FRAMES@
 end
 delete $bpnum
 printf "PROFILE_START field %u\n", amiga_frames
-monitor profile 100 "" "@OUT@"
+monitor profile @FIELDS@ "" "@OUT@"
 printf "PROFILE_END field %u\n", amiga_frames
 printf "XWING_PERF_OK\n"
 quit 0

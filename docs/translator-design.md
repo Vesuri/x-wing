@@ -981,9 +981,22 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   caught, and `song-requests` is at m07 (the front end's load into the song and voice
   buffer racing the handler's reads).
 - Play (`src/platform/amiga/sb_play.c`): `plat_sb_block` converts the block's bytes to
-  signed in one of two Chip blocks (`Audio.cpp`; a block in the EMS page frame, which
-  flight plays from, has its frame pages copied in first: the m14 reference's E9741h),
-  and the player plays it on Paula voice 3 (the effects take voices 0–2), in chunks of at
+  signed in Chip RAM a long at a time (`Audio.cpp`, `sb_cache.c`; a block in the EMS page
+  frame, which flight plays from, has its frame pages copied in first: the m14
+  reference's E9741h) and keeps it there: a Chip cache of converted blocks, 512 KiB
+  (`SB_CACHE_BYTES`, the owner's to change), in 4 KiB pages. Its key is the block's linear
+  address and length; a hit also needs a 64-bit check of the guest bytes (two rotating
+  sums over its longs and tail bytes, Fast RAM reads only) equal to the one taken when it
+  was converted, as the game can load another clip at the same place: a stale entry is
+  converted again, beside the block played last if it is that one (Paula may still have
+  it latched). A miss takes the run of pages whose newest use is the oldest. On the
+  68030 model a miss converts the intro's first block (24,519 bytes) in 6,663 µs, the
+  byte loop before it 17,757 µs (MEASURED, `tools/perf_film.py --scene speech`,
+  [perf method](perf-method.md#steps)). Without
+  512 KiB of Chip free it falls back to two 64 KiB Chip blocks used in turn. `make
+  t-sb-cache` (in `make gates-audio`) checks it on synthetic guest bytes (the conversion at every start modulo 4,
+  hits, a byte changed anywhere, the latched block, LRU, a random run of 3,000 blocks)
+  and `t-sab-sb-cache` plants nine faults. The player plays it on Paula voice 3 (the effects take voices 0–2), in chunks of at
   most one Paula loop, at the rate's period, at full volume while the DSP's speaker is
   on, from the next field; a pause holds it, a continue restarts at the sample reached.
   The card's terminal count is timed apart from the voice (`amiga_platform.c`): the
