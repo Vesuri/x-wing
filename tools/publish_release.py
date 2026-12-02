@@ -78,7 +78,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ('**Early alpha, partly optimized.** Expect the intro's logo and Star Destroyer scenes to be faster than in 0.4, '
+    notice = ("**Early alpha, partly optimized.** Expect the intro's logo and Star Destroyer scenes to be faster than in 0.4, "
               'busy flight scenes to slow down, and the game to stop on '
               'paths the tests have not reached; it needs more than 8 MB Fast RAM under '
               f'WHDLoad. Read [what to expect]({README}) before installing.\n\n')
