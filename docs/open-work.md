@@ -39,8 +39,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    (MEASURED: 2 presents in a 100-field profile from field 10,000 of the Sound Blaster
    image's intro; poll points 0.7%). The compare-and-copy FRONTEND 1A5E:0119 is native
    since step 13 (the scene's frame 440 → 200 ms), and so is the sprite decoder FRONTEND
-   1B58:007A (+174DA; 200 → 120 ms, [perf method](perf-method.md#steps)); the two natives
-   and their helpers now take about 53% of the scene's profile.
+   1B58:007A (+174DA; 200 → 120 ms, and walking each sprite once since step 16, 120 →
+   100 ms, [perf method](perf-method.md#steps)); the two natives and their helpers now
+   take about 48% of the scene's profile.
    The steps, the biggest priced win first (the order agreed with the owner 2026-11-23,
    re-ranked at step 9's profile 2026-11-25).
    Each is one commit with its meter and frames figures; below about 5% the frames fixture
@@ -92,15 +93,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). Left: the film's frame time on the emulated 68040 (the frames
        fixture), a play of the final P8 image on the 68040, and gate 7's checklist.
-   16. The intro's sprite decoder native faster (owner, 2026-12-01): `rt_hle_sprite_decode`
-       and its helpers `fill`, `mb` and `copy`, 49.3% of the Star Destroyer scene's
-       profile (40.1% the native), the C2P 11.9%, the compare-and-copy native 7.4%,
-       generated code 19.5% (FRONTEND+06104 5.8%, +062B6 2.9%). The scene runs at
-       median 120 ms per frame (100–140 ms) with no idle time (MEASURED: the frames
-       fixture at `9d3b303`); the DOS reference paces the intro at 103 ms, so 100 ms (five
-       fields) is the Amiga's nearest frame time and needs about 15% of the scene's work
-       gone (DERIVED). The native walks each sprite's lines twice, a checking pass and a
-       writing pass.
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of

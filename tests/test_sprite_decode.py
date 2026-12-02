@@ -2,14 +2,18 @@
 """The intro's sprite decoder native (annotations/hle.csv service sprite_decode,
 FRONTEND 1B58:007A, src/runtime/compute_sprite.s) against the original x86.
 
-Each case: the original under tools/compute_oracle.py from the entry to its resume
-(the RETF at 1B58:00AB, +1750B), and the native in the 68k harness under both EMS
-harness modes; compute_oracle.compare over all RAM, every register, the status
-flags (stricter than the resume's liveness, which holds none), the code and VRAM
-write-address sets and the video marks' coverage. A declined case must leave every
-register, flag and byte untouched (d7 = 0); its only runtime calls may be the EMS
-guard's (rt_ems_ds), which change no guest state, and an entry check declines
-before any.
+Each case: the original under tools/compute_oracle.py from the entry to the resume
+the native's rule takes (`exit_point`, a model of the sprite's walk): the RETF at
+1B58:00AB (+1750B, d7 1), or for a line whose checks fail its head 1B58:00AC (d7 3,
+that visit of it), for a control past its drawn line the control loop's head
+1B58:0131 (d7 4); and the native in the 68k harness under both EMS harness modes;
+compute_oracle.compare over all RAM, every register, the code and VRAM write-address
+sets and the video marks' coverage, and at the RETF the status flags (stricter than
+the resume's liveness, which holds none; at the loop heads the next instruction
+sets them all). A declined case (the entry's checks, or a failure in the first line
+or a skipped one) must leave every register, flag and byte untouched (d7 = 0); its
+only runtime calls may be the EMS guard's (rt_ems_ds), which change no guest state,
+and an entry check declines before any.
 
 Entries: the recorded ones (tools/native_entries.py sprite FRONTEND.OVL+174DA
 1,100,500,1000 --milestones m02i-intro-played; missing ones fail), and synthetic
@@ -18,9 +22,11 @@ and the EMS mapping): plain and coded lines, drawn, clipped at either side, skip
 above the top or ended below the bottom (both ends' flags), runs and literals, a
 first count 0, a line not drawn whose controls are skipped, the source across an
 EMS page boundary and wrapping at FFFFh, the destination's offset wrapping and its
-span ending at A0000h, and each decline.
+span ending at A0000h, each exit after each kind of line before it, and each
+decline.
 
---sabotage: plants in the native's source, each caught.
+--sabotage: plants in the native's source, each caught. --source FILE: another
+copy of the native.
 """
 from __future__ import annotations
 
@@ -44,6 +50,9 @@ ENTRIES = ROOT / 'ref/dosbox/runs/native-sprite-m02i-intro-played/trace'
 HITS = 4
 CS = LOADSEG + 0x1B58
 ENTRY, RESUME = (CS, 0x7A), (CS, 0xAB)
+LINE, CTRL = (CS, 0xAC), (CS, 0x131)    # root loop heads: d7 3 and 4
+D7 = {RESUME: 1, LINE: 3, CTRL: 4}
+SCR = 0x5DAE
 SEGD = LOADSEG + 0x3A07
 POINTER = SEGD * 16 + 0x5DAA        # the destination's far pointer
 HANDLED = 1                         # d7: the row's resume (+1750B)
@@ -55,15 +64,24 @@ PLANTS = (
      '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#2,d5\n\tbmi.s\t.e\n.y:\tmove.b\t-(a0),-(a1)'),
     ('a run one byte short', '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#1,d5\n.y:\tmove.b\td0,-(a1)',
      '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#2,d5\n\tbmi.s\t.e\n.y:\tmove.b\td0,-(a1)'),
-    ('the right clip one pixel wide', '\tblt\t.rs\\@\n\taddq.w\t#1,d0\n', '\tblt\t.rs\\@\n'),
+    ('the right clip one pixel wide', '\tblt\t.rs\n\taddq.w\t#1,d0\n', '\tblt\t.rs\n'),
     ('[bp-4] not left', '\tmove.w\tL_LSI(a5),5(a0)\t\t; [bp-4]\n', '\n'),
-    ('the call\'s return word always', '\tbne.s\t.p\n\tmove.w\t#RETW', '\tbra.s\t.q\n\tmove.w\t#RETW'),
+    ('the call\'s return word always', '\tbne.s\t.p\n\tmove.w\t#RETW', '\tnop\n\tmove.w\t#RETW'),
     ('the end\'s AF not computed', '\tmove.b\td7,G_AF(a6)\n', '\tclr.b\tG_AF(a6)\n'),
     ('the source unguarded', '\tjsr\trt_ems_ds\t\t; a3', '\tnop\t\t\t; a3'),
-    ('an overshoot not declined', '\tIFEQ\t\\1\n\tcmp.w\td3,d1\n\tbhi\twalk_decline\n\tENDC\n\tsub.w\td1,d3\n\tGETB',
+    ('a run past its line not caught', '\tcmp.w\td3,d1\n\tbhi\tctrl_fail\n\tsub.w\td1,d3\n\tGETB',
      '\tsub.w\td1,d3\n\tGETB'),
     ('the driver\'s DS not kept apart', '\tadd.l\t#$10000,d3\n\tAPART\td0,d1,d2,d3\n\tmove.l\tL_S(a5),d2', '\tmove.l\tL_S(a5),d2'),
     ('a decline after a write', 'walk_decline:\n', 'walk_decline:\n\tmovea.l\tL_HS(a5),a0\n\tclr.w\t1(a0)\n'),
+    ('a span check one byte late', '\tcmp.l\tL_OLIM(a5),d0\n\tbhi\tline_fail', '\tcmp.l\tL_OLIM(a5),d0\n\tbcc\tline_fail'),
+    ('the first line continued, not declined', '\ttst.b\tL_FIRST(a5)\n\tbne\twalk_decline', '\ttst.b\tL_FIRST(a5)'),
+    ('a line head\'s AX not replayed', '.out:\tmove.w\td0,L_RAX(a5)\n', '.out:\n'),
+    ('a run\'s AH not replayed', '\tmove.b\td4,d0\t\t\t; a run: AH = AL = its byte\n\tlsl.w\t#8,d0\n\tmove.b\td4,d0\n',
+     '\tmove.b\td4,d0\t\t\t; a run: AH = AL = its byte\n'),
+    ('a line head\'s DI not past the copy', '.rc:\tadd.w\td1,d5\t\t\t; DI past the copy\n', '.rc:\n'),
+    ('a coded line\'s DI not past the copy', '\tmove.w\tL_RVDI(a5),d5\n\tadd.w\td4,d5\n', '\tmove.w\tL_RVDI(a5),d5\n'),
+    ('the control head\'s SI past the control', '\tsubq.w\t#1,d6\n\tmove.w\td6,L_XSI(a5)\n', '\tmove.w\td6,L_XSI(a5)\n'),
+    ('the control head\'s stack words not live', '\tmove.w\t#$18,L_XSP(a5)', '\tmove.w\t#$14,L_XSP(a5)'),
 )
 
 
@@ -94,10 +112,131 @@ def native(binary: bytes, ram, regs: dict, mode: str):
         D.U.uc.uc_close(m.e.h)
 
 
-def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str) -> int:
-    """One entry under both EMS modes; returns the runs checked. handled: True, False
-    (declined at the entry checks) or 'walk' (declined by the first pass)."""
-    expected = O.run(ram, regs, RESUME, limit=30_000_000) if handled is True else None
+def s16(v):
+    return ((v & 0xffff) ^ 0x8000) - 0x8000
+
+
+def exit_point(ram, regs):
+    """The native's rule, from the entry's sprite and arguments: None (the RETF),
+    'decline' (a failure in the first line or a skipped one), or (LINE, k) / (CTRL, k):
+    the k-th visit (from 0) of that loop head, where the native continues in
+    generated code. Its checks: a destination span past its window (offset
+    [5DAAh] + span past min(A0000h - ES * 16, 10000h)), a coded line or its visible
+    part's read past the scratch buffer's window (to its segment's end or the stack
+    words), a control past the bytes its line has left."""
+    ss16, sp = regs['ss'] * 16, regs['sp']
+    arg = lambda k: word(ram, ss16 + ((sp - 2 + k) & 0xffff))
+    x0, y0, xmin, ymin, xmax, ymax, stride = (s16(arg(k)) for k in range(0xa, 0x18, 2))
+    stride &= 0xffff
+    seg, pos = arg(8), [arg(6)]
+    di0, es = word(ram, POINTER), word(ram, POINTER + 2)
+    olim = min(0xA0000 - es * 16, 0x10000)
+    kmax, low = 0x10000 - SCR, ss16 + sp - 0x18
+    if low < SEGD * 16 + 0x10000 and low + 0x30 > SEGD * 16 + SCR:
+        kmax = low - (SEGD * 16 + SCR)
+
+    def byte(peek=False):
+        b = ram[seg * 16 + (pos[0] & 0xffff)]
+        if not peek:
+            pos[0] += 1
+        return b
+
+    def wrd():
+        lo = byte()
+        return lo | byte() << 8
+
+    def controls(n):        # a line not drawn or skipped: False if a control overruns
+        while n:
+            c = byte()
+            if c >> 1 > n:
+                return False
+            n -= c >> 1
+            pos[0] += 1 if c & 1 else c >> 1
+        return True
+
+    while True:             # 1B58:0351: the lines above [bp+10h]
+        cx = wrd()
+        if not cx:
+            return None
+        bx, dx = s16(wrd() + x0), s16(wrd() + y0)
+        if dx >= ymin:
+            break
+        if cx & 1 == 0:
+            pos[0] += cx >> 1
+        elif not controls(cx >> 1):
+            return 'decline'
+    first, line, ctrl = True, -1, 0
+    while True:
+        fail = 'decline' if first else (LINE, line)
+        if dx > ymax:
+            return None
+        di = (di0 + (dx & 0xffff) * stride) & 0xffff
+        clip = 0
+        if bx < xmin:
+            clip = s16(xmin - bx)
+            bx = s16(bx + clip)
+        di = (di + bx) & 0xffff
+        n = (cx & 0xffff) >> 1
+        ax = s16(xmax - bx)
+        if cx & 1 == 0:
+            if xmax >= bx and n > clip:
+                ax = s16(ax + 1)
+                n = s16(n - clip)
+                pos[0] += clip
+                over = 0
+                if n > ax:
+                    over, n = s16(n - ax), ax
+                if di + (n & 0xffff) > olim:
+                    return fail
+                pos[0] += (n & 0xffff) + (over & 0xffff)
+            else:
+                pos[0] += n
+        elif xmax < bx or n <= clip:
+            if not controls(n):
+                return fail
+        else:
+            ax = s16(ax + 1)
+            vis = s16(n - clip)
+            vis = ax if vis > ax else vis
+            count = 2 * ((vis >> 1) & 0xffff) + (vis & 1)
+            read = ((SCR + clip) & 0xffff) - SCR
+            if n > kmax or read < 0 or read + count > kmax or di + count > olim:
+                return fail
+            left = n
+            while left:
+                c = byte(peek=True)
+                if c >> 1 > left:
+                    return CTRL, ctrl
+                ctrl += 1
+                byte()
+                left -= c >> 1
+                pos[0] += 1 if c & 1 else c >> 1
+            ctrl += 1
+        first, line = False, line + 1          # 1B58:00AC
+        cx = wrd()
+        if not cx:
+            return None
+        bx, dx = s16(wrd() + x0), s16(wrd() + y0)
+
+
+def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str, want=None) -> int:
+    """One entry under both EMS modes; returns the runs checked. handled: True (the
+    stop exit_point gives), False (declined at the entry checks) or 'walk' (declined
+    in the first line or a skipped one, exit_point's 'decline'). want: the d7 the
+    case is built for."""
+    if handled is True:
+        point = exit_point(ram, regs)
+        assert point != 'decline', (label, 'the rule declines')
+        stop, passes = point or (RESUME, 0)
+        skip = {LINE: 1 << 30, CTRL: 1 << 30, stop: passes}
+        expected = O.run(ram, regs, RESUME, limit=30_000_000, returns=(LINE, CTRL), skip=skip)
+        assert tuple(expected.get('at', RESUME)) == stop, (label, 'the original stopped at', expected.get('at'))
+        if want is not None:
+            assert D7[stop] == want, (label, 'the rule resumes with', D7[stop], 'not', want)
+    else:
+        expected = None
+        if handled == 'walk':
+            assert exit_point(ram, regs) == 'decline', (label, 'the rule does not decline')
     count = 0
     for mode in ('live', 'store'):
         got, word, writes, after, info, harness = native(binary, ram, regs, mode)
@@ -121,11 +260,11 @@ def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str) -> int
                 (label, mode, 'segment bases')
             count += 1
             continue
-        assert d7 == HANDLED, (label, mode, 'declined or wrong resume', d7)
-        got.update(cs=RESUME[0], ip=RESUME[1])
+        assert d7 == D7[stop], (label, mode, 'declined or wrong resume', d7, 'the rule', D7[stop])
+        got.update(cs=stop[0], ip=stop[1])
         actual = dict(registers=got, flags=word, writes=writes, ram=after,
                       marks=O.marked(info['ems'], False))
-        errors = O.compare(expected, actual, STATUS, CODE)
+        errors = O.compare(expected, actual, STATUS if stop == RESUME else (), CODE)
         assert not errors, (label, mode, errors, {k: (hex(v), hex(actual['registers'].get(k, -1)))
                                                   for k, v in expected['registers'].items()
                                                   if actual['registers'].get(k) != v},
@@ -276,9 +415,55 @@ def synthetic_cases(base: Synthetic):
         ('the source window over the scratch buffer', dict(sprite=two + END, src=(SEGD, 0x8000))),
         ('the source window over the stack', dict(sprite=two + END, src=(ss, (sp + 0x40) & 0xffff))),
     ]
+    # the exits: a line's checks failing after each kind of line before it
+    # (1B58:00AC, d7 3), a control past its drawn line (1B58:0131, d7 4)
+    bad_span = plain(208, 204, p(16, 19))           # x 40: offset FFF8h, past FFFFh at dest 9000h:0
+    before = [
+        ('a plain line', plain(0, 0, p(9, 21))),
+        ('a plain line clipped right', plain(300, 0, p(30, 22))),
+        ('a plain line wholly right', plain(330, 0, p(5, 23))),
+        ('a plain line within its left clip', plain(-60, 0, p(5, 24))),
+        ('a coded line ending in a run', coded(1, 0, [('lit', p(3, 25)), ('run', 0x4c, 3)])),
+        ('a coded line ending in a literal', coded(1, 0, [('run', 0x4c, 3), ('lit', p(3, 26))])),
+        ('a coded line of literals', coded(1, 0, [('lit', p(4, 27))])),
+        ('a coded line clipped left', coded(-43, 0, [('run', 0x33, 4), ('lit', p(5, 28))])),
+        ('a coded line not drawn', coded(330, 0, [('run', 5, 3), ('lit', p(2, 29))])),
+        ('a coded line not drawn, no controls', coded(330, 0, [])),
+    ]
+    exits = []
+    for what, line in before:
+        exits += [
+            (f'{what}, then a span past the offset FFFFh', dict(sprite=line + bad_span + END,
+                                                                dest=(0x9000, 0), x=40, y=0, ymax=250), 3),
+            (f'{what}, then a control past its line', dict(
+                sprite=line + coded(0, 1, [('run', 9, 2), ('lit', p(3, 30))], length=4) + END), 4),
+        ]
+    exits += [
+        ('a run past its line', dict(sprite=coded(0, 0, [('run', 1, 4)], length=3) + END), 4),
+        ('a literal past its line', dict(sprite=coded(0, 0, [('lit', p(4, 18))], length=3) + END), 4),
+        ('a control past its line after a run', dict(sprite=coded(0, 0, [('run', 7, 2), ('run', 1, 4)],
+                                                                    length=5) + END), 4),
+        ('a control past its line after a literal', dict(sprite=coded(0, 0, [('lit', p(2, 31)), ('lit', p(4, 32))],
+                                                                        length=5) + END), 4),
+        ('a control past a clipped line', dict(sprite=coded(-43, 0, [('run', 7, 5), ('lit', p(4, 33))],
+                                                            length=8) + END), 4),
+        ('a control past its line on the third line', dict(
+            sprite=code + plain(0, 1, p(5, 34)) + coded(0, 2, [('lit', p(3, 35))], length=2) + END), 4),
+        ('a span past the offset FFFFh on the second line', dict(
+            sprite=plain(0, 0, p(2, 36)) + plain(0, 0, p(9, 20)) + END, dest=(0x9000, 0xFFF8), x=0, y=0), 3),
+        ('a coded line past the scratch buffer on the second line', dict(
+            sprite=plain(0, 0, p(3, 37)) + coded(0, 0, [('run', 1, 127)] * 5) + END, regs=dict(sp=0x6000)), 3),
+        ('a not drawn control past its line on the second line', dict(
+            sprite=code + coded(0, 1, [('lit', p(4, 18))], length=3) + END, x=400), 3),
+        ('a span past the offset FFFFh after skipped lines', dict(
+            sprite=plain(0, 0, p(4, 38)) + plain(0, 9, p(3, 39)) + bad_span + END,
+            dest=(0x9000, 0), x=40, y=0, ymin=5, ymax=250), 3),
+    ]
+    if seg is not None:
+        exits += [('a control past its line, the source across a frame page', dict(
+            sprite=two + code + coded(0, 3, [('run', 3, 2), ('lit', p(3, 40))], length=4) + END,
+            src=(seg, 0x3FF0)), 4)]
     walk = [
-        ('a run past its line', dict(sprite=coded(0, 0, [('run', 1, 4)], length=3) + END)),
-        ('a literal past its line', dict(sprite=coded(0, 0, [('lit', p(4, 18))], length=3) + END)),
         ('a skipped control past its line', dict(sprite=coded(0, 0, [('run', 1, 4)], length=3) + END,
                                                  y=0, ymin=5)),
         ('a not drawn control past its line', dict(sprite=coded(0, 0, [('lit', p(4, 18))], length=3) + END,
@@ -289,7 +474,7 @@ def synthetic_cases(base: Synthetic):
         ('a span past the offset FFFFh', dict(sprite=plain(0, 0, p(8, 20)) + END,
                                               dest=(0x9000, 0xFFFC), x=0, y=0)),
     ]
-    return handled, declined, walk
+    return handled + exits, declined, walk
 
 
 def recorded():
@@ -325,9 +510,9 @@ def check(text: str, entries, base: Synthetic) -> int:
             count += case(binary, ram, regs, True, name)
         handled, declined, walk = synthetic_cases(base)
         for kind, cases in ((True, handled), (False, declined), ('walk', walk)):
-            for label, kw in cases:
+            for label, kw, *want in cases:
                 ram, regs = base.build(**kw)
-                count += case(binary, ram, regs, kind, label)
+                count += case(binary, ram, regs, kind, label, *want)
     return count
 
 
@@ -335,7 +520,8 @@ def main() -> int:
     code_set()
     entries = recorded()
     base = Synthetic(entries[0][1], entries[0][2])
-    text = SOURCE.read_text()
+    source = Path(sys.argv[sys.argv.index('--source') + 1]) if '--source' in sys.argv else SOURCE
+    text = source.read_text()
     print('sprite decode:', check(text, entries, base), 'runs pass', flush=True)
     if '--sabotage' in sys.argv:
         for name, old, new in PLANTS:
