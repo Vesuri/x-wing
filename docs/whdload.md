@@ -71,7 +71,7 @@ A `run`:
 
 Each mode's options:
 
-- `--setup a1200-030`, the default, is a full 68030 on `$FSUAE_MMU` with data-cache
+- `--setup a1200-030`, the default, is a full 68030 on `$FSUAE_ARM` with data-cache
   emulation. `--whdload-mmu` adds WHDLoad's MMU option; `a1200-040` and `a1200-060` need
   `TC=8000`.
 - `--z3 KiB` adds Zorro III Fast RAM, on the 32-bit setups only.
