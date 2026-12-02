@@ -76,8 +76,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the cell operand patcher (+2498D..+249EE, code
-         writes into the cells, about 1.2%), the clipped rows (+237CF) and the per-orientation
-         step routines;
+         writes into the cells, about 1.2%, their store hooks skipped over a dropped cache),
+         the clipped rows (+237CF) and the per-orientation step routines;
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,

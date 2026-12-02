@@ -833,6 +833,8 @@ SABOTAGE = [
      walk_regex(r"\tcmp\.w #\$[0-9a-f]+,d5", "\tcmp.w d5,d5"), "walk"),
     ("segment load keeps the cell caches", sub(r"^\tjsr smc_expose$", "\tnop"), "program"),
     ("CS store skips its cell cache hook", sub(r"^\tjsr \w+_walk_w[bw]$", "\tnop"), "program"),
+    ("CS store skips its hook over a valid cache",
+     sub(r"^\ttst\.w (\w+_walk_plant)$", r"\tcmp.w #-1,\1"), "program"),
     ("CS store drops its RET plant", sub(r"^\tmove\.w d6,\w+_walk_plant$", "\tnop"), "program"),
     ("CS store keeps a restored RET", sub(r"^\tmove\.w #-1,\w+_walk_plant$", "\tnop"), "program"),
     ("CS store revives invalid cache at zero tag", cache_zero_tag_admitted, "program"),

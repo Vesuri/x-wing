@@ -733,7 +733,9 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   change a covered byte is seen: a CS store that may reach a region calls its
   hook after storing (`lower.code_store`; byte `mov`s plant or restore inline):
   a RET at a covered cell start is the walk's stop (one at a time), its first
-  byte back ends it, anything else drops the cache. A DS, ES or SS value whose
+  byte back ends it, anything else drops the cache; a store of neither kind
+  skips its hook while the cache is dropped (`_plant` 0), which it cannot
+  change. A DS, ES or SS value whose
   window reaches a region drops every cache where it is loaded
   (`lower.putseg`, the reload cells, the runtime's `load_regs`; reloading the
   value a segment holds changes nothing, R30), and so does a

@@ -862,9 +862,12 @@ class Lowering:
             self.sub_const(-(disp + delta + word + 1), "d6")    # exact: the region lies inside
             self.e(f"cmp.w #{hx(n + word + 1)},d6")
             src = self.i.operands[1] if self.i.op == "mov" and not word else None
-            self.e(f"{'bcc' if isinstance(src, (Imm, Reg)) else 'bcs'} "
-                   f"{back if isinstance(src, (Imm, Reg)) else cold}")
-            if isinstance(src, Imm) and src.value & 0xFF == RET_BYTE:    # the RET planted
+            self.e(f"bcc {back}")
+            if not isinstance(src, (Imm, Reg)):
+                # A dropped cache (`_plant` 0): the hook changes nothing (smc.py _hooks)
+                self.e(f"tst.w {lab}_plant")
+                self.e(f"bne {cold}")
+            elif isinstance(src, Imm) and src.value & 0xFF == RET_BYTE:    # the RET planted
                 self.e(f"lea {lab}_cov-1,a0")
                 self.e("move.b (a0,d6.w),d7")
                 self.e(f"beq {back}")                   # not cached
