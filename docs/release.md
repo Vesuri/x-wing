@@ -178,6 +178,20 @@ source equal to `cd36b08`'s:
 | `X-Wing.slave` | `43adaca6175c25be78f0b3b0c62aa9463b2a1c17346c580e1dfc1fb7a8d3d803` |
 | `X-WingInstallData` | `314c2db932344d8cf618f08882d64e7804f5faae43c5d36a1b15ce1318ef8034` |
 
+### 0.5
+
+P8 to step 17, the fade and IRQ 7 fixes (`docs/design.md`, "Release 0.5"), on 0.4's gate:
+`make release-repro`, `make test-whdload` (on the a1200-030 preset), the installer's
+seven modes and `make test-release-workbench`. Built by `make release` on 02.12.2026, the
+source equal to `149d927`'s:
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-0.5.lha`, 1,506,667 bytes | `7c1cf36ade48f000482e1e094a1ddb8f50ba880d805ddc891d529ed773da26c5` |
+| `X-Wing` (exe) | `d7df2676026f9d9b67ae5a0f71a04b426ad9433cbb9a522d65ef1add931df18f` |
+| `X-Wing.slave` | `f62ce247be9003b4fc272a6119b7fa09deef92fca99fc81e936917efa679e609` |
+| `X-WingInstallData` | `4dfd82db994883aa0767a2c60975a06a0caf1bf1768ebd9aea0bfa92a2ffa29c` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
