@@ -55,7 +55,8 @@ def rows(name: str) -> list[dict]:
     from . import driver
     # the row's key column and the code offsets it names (flags.csv: a PUSHF and its POPF)
     key, cols = next((k, c) for k, c in (("offset", ("offset",)), ("first", ("first", "last")),
-                                          ("save", ("save", "restore"))) if k in out[0])
+                                          ("save", ("save", "restore")),
+                                          ("site", ("site",))) if k in out[0])
     own = {r[key] for r in out if r["module"] == DRIVER}
     keep = []
     for r in out:
