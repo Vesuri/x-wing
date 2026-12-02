@@ -5,7 +5,7 @@
 
 Adapted from the WHDLoad project's common/tools/publish_release.py. From VERSION and the
 release date it derives:
-  tag      the version (0.4), a lightweight tag on HEAD, the commit whose build outputs
+  tag      the version (0.5), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    X-Wing <version> (dd.mm.yyyy)
   notes    the early-alpha notice and the change points of the version's history entry in
@@ -78,7 +78,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ('**Early alpha, partly optimized.** Expect the intro to be much faster than in 0.3, '
+    notice = ('**Early alpha, partly optimized.** Expect the intro's logo and Star Destroyer scenes to be faster than in 0.4, '
               'busy flight scenes to slow down, and the game to stop on '
               'paths the tests have not reached; it needs more than 8 MB Fast RAM under '
               f'WHDLoad. Read [what to expect]({README}) before installing.\n\n')

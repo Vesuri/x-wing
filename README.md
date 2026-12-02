@@ -11,11 +11,11 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.4 (01.12.2026), an early alpha**.
+Current Amiga release: **0.5 (02.12.2026), an early alpha**.
 
-## What to expect from 0.4
+## What to expect from 0.5
 
-0.4 runs the whole game, with speech, and is partly optimized. It is for people who want to
+0.5 runs the whole game, with speech, and is partly optimized. It is for people who want to
 try the port early and report what they find.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
@@ -27,11 +27,11 @@ try the port early and report what they find.
   - a training flight, a mission flight and a Tour of Duty battle;
   - the film room and film playback, including a combat film;
   - the exit to DOS.
-- **Speed:** partly optimized. The intro is much faster than in 0.3: on a 68030 its Star
-  Destroyer scene plays at 120 ms per frame, against 440 ms. Flight is a little faster,
-  though busy scenes with many ships still slow down: a busy combat film plays at 220 ms
-  per frame on a 68030, against 240 ms in 0.3 and 320 ms in 0.2. Speed is still the port's
-  current step.
+- **Speed:** partly optimized. On a 68030 the intro's Star Destroyer scene plays at 100 ms
+  per frame, against 120 ms in 0.4 and 440 ms in 0.3, and the STAR WARS logo zoom at
+  100 ms, against 160 ms in 0.4. Flight is a little faster than in 0.4, though busy
+  scenes with many ships still slow down: a busy combat film played at 220 ms per frame in
+  0.4, against 240 ms in 0.3. Speed is still the port's current step.
 - **Unsupported paths stop the game:** where the game does something the port does not
   support yet, it stops rather than guessing, and the tests do not cover every mission
   or menu choice.
@@ -41,8 +41,8 @@ try the port early and report what they find.
     what you were doing.
 - **Saving:** pilots and films are written as on the PC, but saving has not been tested
   under WHDLoad yet. Keep copies of pilots you care about.
-- **Testing:** only on an emulated A1200 with a 68030; not yet on real hardware, a
-  68040 or 68060, or with WHDLoad's `MMU` option.
+- **Testing:** on an emulated A1200 with a 68030; 0.4 also ran correctly on a real A1200
+  with a 68040, flight included. Not yet on a 68060 or with WHDLoad's `MMU` option.
 - **Memory:** started directly the game runs with 8 MB Fast RAM; under WHDLoad it needs
   more (see below).
 - **Speech:** on a 68030 the intro runs slower than on the PC, so some of its spoken
@@ -64,7 +64,7 @@ try the port early and report what they find.
   and `READ.ME` from disk 1. Other releases, such as the CD-ROM editions, are not
   supported.
 
-Extract `X-Wing-0.4.lha`, open its **X-Wing Install** drawer and run **Install**. Select
+Extract `X-Wing-0.5.lha`, open its **X-Wing Install** drawer and run **Install**. Select
 the destination and the drawer with the disks. Every file is checked, and damaged or
 other disks are refused. The game is installed as the original installer sets it up for
 a Sound Blaster, with digitized speech. Updating keeps pilots and films. 0.1 installed

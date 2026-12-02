@@ -27,9 +27,10 @@
  matched the original.
 
  What to expect when playing:
- - Speed: the port is partly optimized. The intro is much faster than
-   in 0.3. Flight is a little faster, though busy scenes with many ships
-   still slow down. Making it faster is still the port's current step.
+ - Speed: the port is partly optimized. The intro's logo zoom and Star
+   Destroyer scene are faster than in 0.4. Flight is a little faster,
+   though busy scenes with many ships still slow down. Making it faster
+   is still the port's current step.
  - Unsupported paths: the port stops rather than guessing when the game
    does something it does not support yet. The tests cover the paths
    above, not every mission or menu choice. Under WHDLoad a stop shows the
@@ -118,6 +119,16 @@
 
  History:
  --------
+ version 0.5 (02.12.2026):
+ - faster: on a 68030 the intro's Star Destroyer scene plays at 100 ms
+   per frame, 120 ms in 0.4, and the STAR WARS logo zoom at 100 ms, 160 ms
+   in 0.4; flight a little faster
+ - fixed: the screen is black during loads after a fade, no longer the
+   almost faded scene; a stop during the intro's speech ("IRQ 7 without
+   a DSP block playing")
+ - speech blocks are kept in Chip RAM once converted; the music and the
+   effects play 6 dB below the speech
+
  version 0.4 (01.12.2026):
  - faster: hand-written routines for the busiest code of the intro and
    of flight; on a 68030 the intro's Star Destroyer scene plays at 120 ms
