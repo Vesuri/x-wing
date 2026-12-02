@@ -370,3 +370,186 @@ sr_decline4:
 sr_decline:
 	moveq	#0,d7
 	rts
+
+; rt_hle_cell_patch: FLIGHT.OVL+24927 to its RETs at +249F0 (resume 1) and +24A4E
+; (resume 2), the cell operand patcher: the destination word of each MOV cell of the
+; scaled sprite's run (+24A4F.., D16) for the current orientation. Per cell from the
+; point list at DS:[5704h] + 1Eh (x, y words; BX steps by 4): AX = x - x0, DI = y - y0;
+; DX the word CS:[AA40h + 2|DI|] (the screen rows' offsets), negated when DI is negative
+; with [570Eh] 0 or not negative with [570Eh] set; then DX - AX with [570Ch] set, else
+; DX + AX, stored at CS:[SI] (SI to the next cell by 4). [5712h] 0: [5708h] / 2 cells
+; from [49BCh] + 2 with x0, y0 at [5736h], [5738h], then 10 bytes on (the reload cell)
+; as many with [573Eh], [5740h] (RET +249F0); else [5708h] cells from [49BEh] + 2 with
+; [573Ah], [573Ch] (RET +24A4E).
+;
+; Here: the same stores in the original's order, each followed by the cell cache's
+; store hook (lower.code_store: smc_walk_wb on the word's two bytes, the second first,
+; as smc.py's _ww) while the cache is not dropped. The registers and flags as the
+; original leaves them: CX 0, BX past the last point, SI past the last cell, AX, DX
+; and DI the last cell's; ADD SI,4's flags.
+;
+; Declined (d7 = 0) before any write: TF set; DS above 9000h or below CS + 1000h (the
+; point list's window meets neither the cells nor the code); a cell count of 0 (LOOP
+; would run 65536 times); a cell's word outside the cells (CS:921Fh..AA33h); the point
+; list's words past FFFFh.
+
+CP_FIRST	equ	$921f		; the cells' first byte in CS (+24A4F)
+CP_END		equ	$aa34		; past the cells' last byte (smc.py span)
+CP_ROWS		equ	$aa40		; CS: the screen rows' offsets
+
+	xdef	rt_hle_cell_patch
+rt_hle_cell_patch:
+	tst.b	G_TF(a6)
+	bne	cp_no
+	moveq	#0,d7
+	move.w	G_DS(a6),d7
+	cmp.w	#$9000,d7
+	bhi	cp_no
+	sub.l	d6,d7
+	cmp.l	#$1000,d7
+	blt	cp_no
+	movea.l	d6,a0			; CS
+	moveq	#0,d6			; the cells a loop: [5708], or half of it twice
+	move.w	($7ffe-$5708,a3),d6
+	moveq	#0,d7
+	tst.w	($7ffe-$5712,a3)
+	bne.s	.one
+	lsr.w	#1,d6
+	beq	cp_no
+	move.w	($7ffe-$49bc,a3),d7
+	addq.l	#2,d7			; SI: the first cell's word
+	cmp.l	#CP_FIRST,d7
+	bcs	cp_no
+	lsl.l	#3,d6			; past the last word: SI + 8 * count + 8
+	add.l	d6,d7
+	addq.l	#8,d7
+	bra.s	.end
+.one:	tst.w	d6
+	beq	cp_no
+	move.w	($7ffe-$49be,a3),d7
+	addq.l	#2,d7
+	cmp.l	#CP_FIRST,d7
+	bcs	cp_no
+	lsl.l	#2,d6			; SI + 4 * count - 2
+	add.l	d6,d7
+	subq.l	#2,d7
+.end:	cmp.l	#CP_END,d7
+	bhi	cp_no
+	moveq	#0,d7			; the points: 4 bytes a cell from BX + 1Eh
+	move.w	($7ffe-$5704,a3),d7
+	add.l	#$1e,d7
+	add.l	d6,d7
+	cmp.l	#$10000,d7
+	bhi	cp_no
+	movem.l	d4-d5/a1-a2,-(sp)
+	move.l	a0,d6			; a0: CS's base (ABI form)
+	lsl.l	#4,d6
+	lea	-$7fff(a6),a0
+	suba.l	d6,a0
+	move.w	($7ffe-$5704,a3),d3	; MOV BX,[5704]
+	tst.w	($7ffe-$5712,a3)	; TEST [5712],FFFF; JE
+	bne	cp_one
+	move.w	($7ffe-$49bc,a3),d6	; MOV SI,[49BC]; ADD SI,2
+	addq.w	#2,d6
+	movea.w	d6,a4
+	move.w	($7ffe-$5708,a3),d1	; MOV CX,[5708]; SHR CX,1
+	lsr.w	#1,d1
+	move.w	($7ffe-$5736,a3),d4
+	move.w	($7ffe-$5738,a3),d5
+	bsr	cp_loop
+	adda.w	#$a,a4			; ADD SI,0Ah
+	move.w	($7ffe-$5708,a3),d1	; MOV CX,[5708]; SHR CX,1
+	lsr.w	#1,d1
+	move.w	($7ffe-$573e,a3),d4
+	move.w	($7ffe-$5740,a3),d5
+	bsr	cp_loop
+	moveq	#1,d1			; RET +249F0
+	bra.s	cp_done
+cp_one:	move.w	($7ffe-$49be,a3),d6	; +249F1: MOV SI,[49BE]; ADD SI,2
+	addq.w	#2,d6
+	movea.w	d6,a4
+	move.w	($7ffe-$5708,a3),d1	; MOV CX,[5708]
+	move.w	($7ffe-$573a,a3),d4
+	move.w	($7ffe-$573c,a3),d5
+	bsr	cp_loop
+	moveq	#2,d1			; RET +24A4E
+cp_done:
+	movea.w	d7,a5			; DI
+	move.w	a4,d7			; ADD SI,4's flags
+	subq.w	#4,d7
+	move.b	d7,G_AF(a6)
+	eori.b	#4,G_AF(a6)
+	addq.w	#4,d7
+	move.w	ccr,G_FL(a6)
+	move.b	d7,G_PF(a6)
+	eor.b	d7,G_AF(a6)
+	movea.w	d7,a4			; SI
+	movem.l	(sp)+,d4-d5/a1-a2
+	and.l	#$ffff,d0
+	and.l	#$ffff,d2
+	and.l	#$ffff,d3
+	move.l	d1,d7
+	moveq	#0,d1			; CX
+	rts
+cp_no:	moveq	#0,d7
+	rts
+
+; cp_loop: one patch loop, d1 (not 0) cells from SI (a4) and the points from BX (d3),
+; x0 d4, y0 d5; a0 CS's base. a1 runs over the points (DS:BX + 1Eh), a2 over the
+; cells' words (CS:SI). Leaves AX d0, DX d2, DI d7, BX d3 and SI a4 past the last.
+cp_loop:
+	moveq	#0,d6
+	move.w	d3,d6
+	add.l	#$1e,d6
+	lea	($7ffe,a3),a1
+	suba.l	d6,a1
+	moveq	#0,d6
+	move.w	a4,d6
+	lea	($7ffe,a0),a2
+	suba.l	d6,a2
+	move.w	d1,d6			; BX: 4 bytes a cell
+	lsl.w	#2,d6
+	add.w	d6,d3
+.cell:	move.w	(a1),d0			; MOV AX,[BX+1E]; ADD BX,2; SUB AX,x0
+	sub.w	d4,d0
+	move.w	-2(a1),d7		; MOV DI,[BX+1E]; ADD BX,2; SUB DI,y0; JNS
+	subq.l	#4,a1
+	sub.w	d5,d7
+	bpl.s	.pos
+	neg.w	d7			; NEG DI; SHL DI,1; MOV DX,CS:[DI+AA40]
+	add.w	d7,d7
+	move.w	#($7ffe-CP_ROWS)&$ffff,d6
+	sub.w	d7,d6
+	move.w	(a0,d6.w),d2
+	tst.w	($7ffe-$570e,a3)	; TEST [570E],FFFF; JE; NEG DX
+	beq.s	.sum
+	neg.w	d2
+	bra.s	.sum
+.pos:	add.w	d7,d7			; SHL DI,1; MOV DX,CS:[DI+AA40]
+	move.w	#($7ffe-CP_ROWS)&$ffff,d6
+	sub.w	d7,d6
+	move.w	(a0,d6.w),d2
+	tst.w	($7ffe-$570e,a3)	; TEST [570E],FFFF; JNE; NEG DX
+	bne.s	.sum
+	neg.w	d2
+.sum:	tst.w	($7ffe-$570c,a3)	; TEST [570C],FFFF; JE
+	beq.s	.add
+	sub.w	d0,d2			; SUB DX,AX
+	bra.s	.st
+.add:	add.w	d0,d2			; ADD DX,AX
+.st:	move.w	d2,(a2)			; MOV CS:[SI],DX
+	subq.l	#4,a2
+	tst.w	smc_walk_plant		; the store hook (lower.code_store)
+	bne.s	.hook
+.next:	addq.w	#4,a4			; ADD SI,4; LOOP
+	subq.w	#1,d1
+	bne.s	.cell
+	rts
+.hook:	movem.l	d7/a0,-(sp)
+	move.w	a4,d6			; 1 + the second byte's offset in the cells
+	sub.w	#CP_FIRST-2,d6
+	jsr	smc_walk_wb
+	subq.w	#1,d6			; the first byte
+	jsr	smc_walk_wb
+	movem.l	(sp)+,d7/a0
+	bra.s	.next

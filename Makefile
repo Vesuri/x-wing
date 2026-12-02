@@ -142,7 +142,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -218,6 +218,12 @@ t-sprite-row:
 	$(call RUN,sprite-row,python3 tests/test_sprite_row.py --generated --predecessors --entries)
 t-sab-sprite-row:
 	$(call RUN,sabotage-sprite-row,python3 tests/test_sprite_row.py --sabotage)
+# FLIGHT's cell operand patcher (cell_patch, the same file, the cells' store hooks)
+# likewise: synthetic point lists and caches, the recorded m12 and m17 entries.
+t-cell-patch:
+	$(call RUN,cell-patch,python3 tests/test_cell_patch.py --generated --predecessors --entries)
+t-sab-cell-patch:
+	$(call RUN,sabotage-cell-patch,python3 tests/test_cell_patch.py --sabotage)
 # FLIGHT's vertex transform (vertex_transform, src/runtime/compute_vertex.s) likewise:
 # synthetic vertex lists, the recorded m12 and m17 entries.
 t-vertex-transform:

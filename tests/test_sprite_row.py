@@ -380,7 +380,7 @@ def native(plant=None, predecessor='direct'):
               'indirect': ['\tlea entry,a0', '\tjmp (a0)'],
               'return': ['\tpea entry', '\trts']}[predecessor]
     source = [equates(), *(f'{n}\tequ\t${a:x}' for n, a in stubs.items()
-                           if n not in WALK and n != 'rt_hle_sprite_row'),
+                           if n not in WALK and n not in ('rt_hle_sprite_row', 'rt_hle_cell_patch')),
               *(f'{n}\tequ\t${addresses[n]:x}' for n in WALK),
               f'\torg ${B.SNIP:x}', '\tdc.l native_done', *prefix, 'entry:',
               f'\tmove.l #${CS:x},d6',

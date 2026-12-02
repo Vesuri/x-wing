@@ -664,7 +664,10 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   entries after them, `src/runtime/compute_walk.s`, `make t-span-walk`) and `sprite_row` (P8 step 13:
   FLIGHT's scaled sprite row, FLIGHT.OVL+2368E to +2386D, the clipped row its exit, the cell
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
-  `make t-sprite-row`) and `vertex_transform` (P8 step 13: FLIGHT's vertex transform,
+  `make t-sprite-row`) and `cell_patch` (P8 step 13: FLIGHT's cell operand patcher,
+  FLIGHT.OVL+24927 to its RETs +249F0 and +24A4E, each store into the cells followed by the
+  cell cache's store hook while the cache is not dropped, the same file, `make
+  t-cell-patch`) and `vertex_transform` (P8 step 13: FLIGHT's vertex transform,
   FLIGHT.OVL+20D60 to its POP BP at +20EA9, a row with a continuation,
   `src/runtime/compute_vertex.s`, `make t-vertex-transform`), `edge_project` (P8 step
   13: FLIGHT's edge projection and clip classes, FLIGHT.OVL+21E61 to +2219E with the
