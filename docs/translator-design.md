@@ -656,7 +656,8 @@ handler reads: sync for the declared span).
   `src/runtime/compute_screen.s`, `make t-screen-compare`) and `sprite_decode` (P8 step 13:
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
   `make t-sprite-decode`) and `sprite_draw` (P8 step 13: FRONTEND 1B58:000D, the intro's
-unclipped sprite draw, the same file, `make t-sprite-draw`) and `span_sort4` and `span_sort3` (P8 step 13: FLIGHT's span
+unclipped sprite draw, the same file, `make t-sprite-draw`) and `zoom_draw` (P8 step 13: FRONTEND 1A9F:0172,
+the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and `span_sort4` and `span_sort3` (P8 step 13: FLIGHT's span
   sorts, FLIGHT.OVL+2269C and +2274E, rows with continuations, `src/runtime/compute_spans.s`,
   `make t-span-sort`) and `span_walk` (P8 step 13: FLIGHT's scanline walk, FLIGHT.OVL+22780
   to +22DDC with the span emitter, a row with exits at the surface resolver's five calls and

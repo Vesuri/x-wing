@@ -51,6 +51,7 @@
 
 	xdef	rt_hle_sprite_decode
 	xdef	rt_hle_sprite_draw
+	xdef	rt_hle_zoom_draw
 	xref	rt_ems_ds
 
 SEGD	equ	LOADSEG+$3a07		; DGROUP: the pointer, the scratch buffer
@@ -1065,6 +1066,513 @@ draw_frame:
 	move.w	d0,7(a0)		; PUSH DI
 	move.w	D_DI0(a5),9(a0)		; PUSH DI: the destination's offset
 	rts
+
+; rt_hle_zoom_draw: FRONTEND 1A9F:0172 (FRONTEND.OVL+16A42), the bitmap zoomer's
+; draw, to its RETF at 1A9F:0186 (+16A56). The zoomer (1A9F:0000) has built its
+; tables in its code segment: per source column a byte count (CS:0274h) and a word
+; offset (CS:047Ch), per source row a byte count (CS:03B4h) and a word offset
+; (CS:06FCh). The sprite (the far pointer at [bp+6], the decoder's line format,
+; x and y source indices) is drawn to the destination (the far pointer
+; 3A07:5DAA): each line at the low byte of the row's offset plus [bp+0Ch], times
+; 320, plus the column's offset and [bp+0Ah], once per its row's count (0: the
+; line skipped by 1A9F:024B), each time 320 bytes on, each source pixel stored as
+; many times as its column's count (the count, and the high byte of the pixels
+; left: the REP's CX), a coded line's controls as in the decoder.
+;
+; Here: the same in the original's order, the sprite through the EMS guard
+; (rt_ems_ds) one frame page at a time, re-read for each repeat as the original
+; re-reads it, the stack words the original pushes left as it leaves them. Each
+; line is checked before its first write (its own pushes included): its table
+; reads within CS:0274h-088Bh, a control of no pixels or past the pixels its line
+; has left, and its destination extent (its repeats' spans) past its window
+; (offset past FFFFh, or past A0000h) continue in generated code at the line
+; loop's head 1A9F:017A (+16A4A, d7 2) with the registers the line before it left
+; (the first line included). At the end the registers and flags the original
+; leaves at the RETF (d7 1). Declined before any guard or write: DF or TF set,
+; DS not DGROUP, SP not BP - 8, BP below 16h or above FFF0h, the stack at 9FFF0h
+; or above, the tables at A0000h or above, the destination's segment at A000h or
+; above or its window meeting the driver's DS's (class G, kept apart as the
+; decoder keeps it), the tables or the stack words, a source segment below D001h
+; whose window meets the destination's or the stack.
+
+X_ZLINE	equ	2			; d7: 1A9F:017A, the line loop's head (+16A4A)
+
+Z_HB	equ	0			; TOP - SS:BP
+Z_CSH	equ	4			; TOP - CS * 16 + 1 (the byte at CS:x: Z_CSH - x - 1)
+;	equ	8			; L_DS16: the sprite's segment * 16 (refill)
+Z_ES16	equ	12			; the destination's segment * 16
+Z_OLIM	equ	16			; a destination extent's end, at most (offset)
+Z_X	equ	20			; [bp+0Ah]
+Z_Y	equ	22			; [bp+0Ch]
+Z_ES	equ	24			; the destination
+Z_DI0	equ	26
+Z_AX	equ	28			; AX
+Z_HAX	equ	30			; the registers at the line's head
+Z_HCX	equ	32
+Z_HDX	equ	34
+Z_HBX	equ	36
+Z_HDI	equ	38
+Z_HSI	equ	40
+Z_CNT	equ	42			; the line: its count word (CX)
+Z_LX	equ	44			; its x and y words
+Z_LY	equ	46
+;	equ	48			; L_SPRDS: the sprite's segment (refill)
+Z_LDI	equ	50			; its first repeat's DI
+Z_LSI	equ	52			; SI past its header (DX)
+Z_REP	equ	54			; its repeats (AL)
+Z_AH	equ	56			; AX after its offsets
+Z_CSW	equ	58			; CS (the far call's push)
+Z_BP	equ	60			; BP
+Z_K	equ	62			; the repeats left
+Z_SRC	equ	64			; [bp+6]
+Z_DIK	equ	66			; this repeat's DI
+
+; \1.w = the table word at CS:\2.w (\2 a data register, zero-extended here; a1)
+TABW	macro
+	and.l	#$ffff,\2
+	movea.l	Z_CSH(a5),a1
+	suba.l	\2,a1
+	move.w	-(a1),\1
+	endm
+; \2 = the pre-decrement pointer to the table byte at CS:\1.w (\1 a data register,
+; zero-extended here)
+TABP	macro
+	and.l	#$ffff,\1
+	movea.l	Z_CSH(a5),\2
+	suba.l	\1,\2
+	endm
+
+rt_hle_zoom_draw:
+	tst.b	G_DF(a6)
+	bne	sprite_no
+	tst.b	G_TF(a6)
+	bne	sprite_no
+	cmp.w	#SEGD,G_DS(a6)
+	bne	sprite_no
+	movem.l	d0-d5/a1-a5,-(sp)
+	lea	-LOC(sp),sp
+	movea.l	sp,a5
+	move.w	d6,Z_CSW(a5)
+	and.l	#$ffff,d6
+	lsl.l	#4,d6			; CS * 16
+	move.l	d6,d0
+	add.l	#$88c,d0
+	cmp.l	#$a0000,d0
+	bhi	decline
+	movea.l	a6,a0
+	suba.l	d6,a0
+	addq.l	#1,a0
+	move.l	a0,Z_CSH(a5)
+	moveq	#0,d0
+	move.w	d5,d0
+	eori.w	#$7fff,d0		; BP
+	move.w	d0,Z_BP(a5)
+	move.w	d4,d1
+	eori.w	#$7fff,d1		; SP
+	addq.w	#8,d1
+	cmp.w	d0,d1
+	bne	decline
+	cmp.l	#$16,d0
+	bcs	decline
+	cmp.l	#$fff0,d0
+	bhi	decline
+	moveq	#0,d7
+	move.w	G_SS(a6),d7
+	lsl.l	#4,d7
+	add.l	d0,d7			; SS:BP
+	cmp.l	#$9fff0,d7
+	bcc	decline
+	movea.l	a6,a0
+	suba.l	d7,a0
+	move.l	a0,Z_HB(a5)
+	move.w	-7(a0),Z_SRC(a5)	; [bp+6]
+	move.w	-9(a0),L_SPRDS(a5)
+	move.w	-$b(a0),Z_X(a5)		; [bp+0Ah]
+	move.w	-$d(a0),Z_Y(a5)
+	movea.l	a6,a0
+	suba.l	#PTR,a0
+	move.w	-1(a0),Z_DI0(a5)
+	move.w	-3(a0),Z_ES(a5)
+	moveq	#0,d0
+	move.w	L_SPRDS(a5),d0
+	lsl.l	#4,d0
+	move.l	d0,L_DS16(a5)
+	; the destination's window [d0, d1)
+	moveq	#0,d0
+	move.w	Z_ES(a5),d0
+	lsl.l	#4,d0
+	move.l	d0,Z_ES16(a5)
+	move.l	#$a0000,d1
+	sub.l	d0,d1
+	bls	decline
+	cmp.l	#$10000,d1
+	bls.s	.ol
+	move.l	#$10000,d1
+.ol:	move.l	d1,Z_OLIM(a5)
+	add.l	d0,d1
+	movea.l	a6,a0			; the driver's DS (class G): its window
+	suba.l	#DRV_DS_SLOT,a0
+	moveq	#0,d2
+	move.w	-1(a0),d2
+	lsl.l	#4,d2
+	move.l	d2,d3
+	add.l	#$10000,d3
+	APART	d0,d1,d2,d3
+	move.l	d6,d2			; the tables
+	add.l	#$274,d2
+	move.l	d6,d3
+	add.l	#$88c,d3
+	APART	d0,d1,d2,d3
+	move.l	d7,d2			; the stack words: [SS:BP - 16h, SS:BP + 10h)
+	sub.l	#$16,d2
+	move.l	d7,d3
+	add.l	#$10,d3
+	APART	d0,d1,d2,d3
+	; a source window below D001h: apart from the stack (d2, d3) and the destination
+	cmp.w	#$d001,L_SPRDS(a5)
+	bcc.s	.ems
+	move.l	L_DS16(a5),d0
+	move.l	d0,d1
+	add.l	#$10000,d1
+	APART	d0,d1,d2,d3
+	move.l	Z_ES16(a5),d2
+	move.l	d2,d3
+	add.l	Z_OLIM(a5),d3
+	APART	d0,d1,d2,d3
+.ems:	move.w	L_SPRDS(a5),G_DS(a6)	; LDS: the guard's segment
+	movem.l	LOC(a5),d0-d3		; AX CX DX BX at the entry
+	move.w	d0,Z_AX(a5)
+	move.w	Z_DI0(a5),d5		; LES DI
+	movea.l	Z_HB(a5),a2
+	move.w	d5,9(a2)		; PUSH DI
+	move.w	Z_SRC(a5),d6		; SI
+	moveq	#0,d7			; the first read takes a chunk
+	; The walk. d1 CX, d2 DX, d3 BX, d5 DI, d6 SI at a line's head; a2 TOP - SS:BP.
+	; 1A9F:017A: the next line
+.l:	move.w	Z_AX(a5),Z_HAX(a5)
+	move.w	d1,Z_HCX(a5)
+	move.w	d2,Z_HDX(a5)
+	move.w	d3,Z_HBX(a5)
+	move.w	d5,Z_HDI(a5)
+	move.w	d6,Z_HSI(a5)
+	GETW	d4,d0			; AX: the count
+	move.w	d4,Z_AX(a5)
+	beq	.end
+	move.w	d4,Z_CNT(a5)
+	GETW	d4,d0
+	move.w	d4,Z_LX(a5)		; DX: x
+	GETW	d4,d0
+	move.w	d4,Z_LY(a5)		; BX: y
+	move.w	d6,Z_LSI(a5)
+	cmp.w	#199,d4			; its table reads in CS:0274h-088Bh
+	bhi	zoom_fail
+	cmp.w	#519,Z_LX(a5)
+	bhi	zoom_fail
+	; DI: the low byte of the row's offset plus [bp+0Ch], times 320, the column's
+	; offset, [bp+0Ah]
+	move.w	d4,d3
+	add.w	d3,d3
+	add.w	#$6fc,d3
+	TABW	d4,d3
+	add.w	Z_Y(a5),d4
+	lsl.w	#8,d4
+	move.w	Z_DI0(a5),d5
+	add.w	d4,d5
+	lsr.w	#2,d4
+	add.w	d4,d5
+	move.w	Z_LX(a5),d3
+	add.w	d3,d3
+	move.w	d3,Z_AH(a5)		; AX: MOV AX,DX; SHL AX,1
+	add.w	#$47c,d3
+	TABW	d4,d3
+	add.w	d4,d5
+	add.w	Z_X(a5),d5
+	move.w	d5,Z_LDI(a5)		; DI
+	move.w	Z_LY(a5),d3
+	add.w	#$3b4,d3
+	TABP	d3,a1
+	moveq	#0,d4
+	move.b	-(a1),d4		; AL: the row's count
+	move.w	d4,Z_REP(a5)
+	beq	.skip
+	; the line's checks: its columns, its controls, its extent
+	move.w	Z_CNT(a5),d1
+	lsr.w	#1,d1			; CX: its pixels
+	scs	d0
+	move.b	d0,-(sp)
+	moveq	#0,d0
+	move.w	Z_LX(a5),d0
+	add.l	#$274,d0
+	moveq	#0,d4
+	move.w	d1,d4
+	add.l	d4,d0
+	cmp.l	#$88c,d0
+	bhi.s	.ff
+	move.w	Z_LX(a5),d0
+	add.w	#$274,d0
+	TABP	d0,a1
+	moveq	#0,d3			; the span
+	tst.b	(sp)+
+	bne.s	.vk
+	move.w	d1,d4			; a plain line: CX, then each pixel's REP count
+.vp:	moveq	#0,d0
+	move.b	-(a1),d0
+	beq.s	.vz
+	move.w	d4,d2
+	and.w	#$ff00,d2
+	or.w	d2,d0
+	add.l	d0,d3
+.vz:	subq.w	#1,d4
+	bne.s	.vp
+	bra.s	.vx
+.ff:	addq.l	#2,sp
+	bra	zoom_fail
+.vk:	move.w	d1,d2			; a coded line: DX its pixels left
+.vc:	tst.w	d2
+	beq.s	.vx
+	GETB	d4
+	moveq	#0,d0
+	move.b	d4,d0
+	lsr.w	#1,d0
+	bcs.s	.vr
+	beq	zoom_fail		; a literal: no pixels (its LOOP from 0), or past its line
+	cmp.w	d2,d0
+	bhi	zoom_fail
+	sub.w	d0,d2
+	move.l	d0,d5
+	bsr	zsum
+	SKIP	d5
+	bra.s	.vc
+.vr:	beq	zoom_fail		; a run
+	cmp.w	d2,d0
+	bhi	zoom_fail
+	sub.w	d0,d2
+	move.l	d0,d5
+	bsr	zsum
+	moveq	#1,d4
+	SKIP	d4
+	bra.s	.vc
+.vx:	move.w	Z_REP(a5),d0		; the extent: 320 * (repeats - 1) + the span
+	subq.w	#1,d0
+	mulu.w	#320,d0
+	add.l	d3,d0
+	ZX	d4,Z_LDI(a5)
+	add.l	d4,d0
+	cmp.l	Z_OLIM(a5),d0
+	bhi	zoom_fail
+	; drawn: PUSH SI, PUSH AX (AL the repeats), then per repeat
+	move.w	Z_AH(a5),d0
+	move.b	Z_REP+1(a5),d0
+	move.w	d0,11(a2)
+	move.b	Z_REP+1(a5),Z_K(a5)
+	move.w	Z_LDI(a5),Z_DIK(a5)
+.rp:	subq.b	#1,Z_K(a5)		; DEC AL; PUSH AX, DI, BX, CX, DX
+	move.w	Z_AH(a5),d0
+	move.b	Z_K(a5),d0
+	move.w	d0,11(a2)
+	move.w	Z_DIK(a5),13(a2)
+	move.w	Z_LX(a5),d0
+	add.w	#$274,d0
+	move.w	d0,15(a2)
+	move.w	Z_CNT(a5),17(a2)
+	move.w	Z_LSI(a5),19(a2)
+	move.w	Z_LSI(a5),d6		; MOV SI,DX: the line again
+	moveq	#0,d7
+	TABP	d0,a4			; the column counts
+	ZX	d0,Z_DIK(a5)
+	add.l	Z_ES16(a5),d0
+	movea.l	a6,a1
+	suba.l	d0,a1
+	addq.l	#1,a1			; the destination
+	move.w	Z_CNT(a5),d1
+	lsr.w	#1,d1
+	bcs.s	.k
+	move.w	d1,d2			; a plain line (1A9F:01F7)
+.pp:	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.pz
+	GETB	d4
+	move.w	d2,d0
+	and.w	#$ff00,d0
+	or.w	d3,d0
+	subq.w	#1,d0
+.pf:	move.b	d4,-(a1)
+	dbra	d0,.pf
+	subq.w	#1,d2
+	bne.s	.pp
+	bra.s	.pe
+.pz:	moveq	#1,d0
+	SKIP	d0
+	subq.w	#1,d2
+	bne.s	.pp
+.pe:	move.w	#1,21(a2)		; the last PUSH CX
+	bra	.re
+.k:	move.w	d1,d2			; a coded line (1A9F:020C): DX its pixels left
+.kc:	tst.w	d2
+	beq	.re
+	GETB	d4
+	moveq	#0,d0
+	move.b	d4,d0
+	lsr.w	#1,d0
+	bcs.s	.kr
+	sub.w	d0,d2			; a literal
+	move.w	d0,d5
+.kl:	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.kz
+	GETB	d4
+	subq.w	#1,d3
+.kf:	move.b	d4,-(a1)
+	dbra	d3,.kf
+	bra.s	.kn
+.kz:	moveq	#1,d0
+	SKIP	d0
+.kn:	subq.w	#1,d5
+	bne.s	.kl
+	move.w	#1,21(a2)
+	bra.s	.kc
+.kr:	sub.w	d0,d2			; a run
+	move.w	d0,d5
+	GETB	d4
+.kq:	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.kw
+	subq.w	#1,d3
+.kg:	move.b	d4,-(a1)
+	dbra	d3,.kg
+.kw:	subq.w	#1,d5
+	bne.s	.kq
+	move.w	#1,21(a2)
+	bra	.kc
+.re:	add.w	#320,Z_DIK(a5)		; POP DX, CX, BX, DI; ADD DI,140h
+	tst.b	Z_K(a5)
+	bne	.rp
+	; the line's end (1A9F:01D6, AL 0): the registers its pops leave
+	move.w	Z_AH(a5),d0
+	clr.b	d0
+	move.w	d0,Z_AX(a5)
+	move.w	Z_CNT(a5),d1
+	move.w	Z_LSI(a5),d2
+	move.w	Z_LX(a5),d3
+	add.w	#$274,d3
+	move.w	Z_DIK(a5),d5
+	bra	.l
+	; a line its row skips: 1A9F:024B (PUSH SI, the far call, its ENTER and PUSH AX)
+.skip:	move.w	Z_CNT(a5),d1
+	lsr.w	#1,d1			; SHR CX,1
+	bcs.s	.sk
+	ZX	d4,d1
+	SKIP	d4			; a plain line: ADD SI,CX
+	move.w	Z_LX(a5),d2
+	bra.s	.sd
+.sk:	move.w	d1,d2			; a coded line: DX its pixels left
+.sc:	tst.w	d2
+	beq.s	.sd
+	GETB	d4
+	moveq	#0,d0
+	move.b	d4,d0
+	lsr.w	#1,d0
+	bcs.s	.sr
+	cmp.w	d2,d0
+	bhi	zoom_fail
+	sub.w	d0,d2
+	SKIP	d0
+	bra.s	.sc
+.sr:	cmp.w	d2,d0
+	bhi	zoom_fail
+	sub.w	d0,d2
+	moveq	#1,d4
+	SKIP	d4
+	bra.s	.sc
+.sd:	move.w	Z_CSW(a5),11(a2)	; CALLF: CS, IP
+	move.w	#$01cb,13(a2)
+	move.w	Z_BP(a5),15(a2)		; ENTER: BP
+	move.w	Z_AH(a5),d0
+	clr.b	d0
+	move.w	d0,17(a2)		; PUSH AX
+	move.w	d0,Z_AX(a5)
+	move.w	Z_LY(a5),d3
+	add.w	#$3b4,d3
+	move.w	Z_LDI(a5),d5
+	bra	.l
+	; the end: a count 0 (OR AX,AX), then POP DI, DI, SI, DS, LEAVE
+.end:	move.w	3(a2),d0		; DS
+	move.w	d0,G_DS(a6)
+	and.l	#$ffff,d0
+	lsl.l	#4,d0
+	movea.l	a6,a3
+	suba.l	#$7fff,a3
+	suba.l	d0,a3			; DS: its plain base
+	move.w	Z_ES(a5),G_ES(a6)
+	movea.l	a6,a1
+	suba.l	#$7fff,a1
+	suba.l	Z_ES16(a5),a1		; ES: its plain base
+	move.b	#4,G_FL+1(a6)		; ZF, PF; CF OF SF clear (AF 0)
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#0,d0			; AX
+	and.l	#$ffff,d1		; CX
+	and.l	#$ffff,d2		; DX
+	and.l	#$ffff,d3		; BX
+	moveq	#0,d4
+	move.w	Z_BP(a5),d4
+	addq.w	#2,d4
+	eori.w	#$7fff,d4		; SP: BP + 2
+	moveq	#0,d5
+	move.w	-1(a2),d5
+	eori.w	#$7fff,d5		; BP: POP BP
+	moveq	#0,d7
+	move.w	5(a2),d7
+	movea.l	d7,a4			; SI
+	move.w	7(a2),d7
+	movea.l	LOC+28(a5),a2		; SS: its base
+	movea.l	d7,a5			; DI (a5 the locals' last use)
+	lea	LOC+SAVED(sp),sp
+	moveq	#1,d7			; the resume at the RETF
+	rts
+
+; A line's checks failed before it wrote: at its head, 1A9F:017A, the registers
+; the line before left (DS the sprite's, ES the destination's, SP BP - 0Ah).
+zoom_fail:
+	move.w	Z_ES(a5),G_ES(a6)
+	movea.l	a6,a1
+	suba.l	#$7fff,a1
+	suba.l	Z_ES16(a5),a1		; ES: its plain base
+	movea.l	a6,a3
+	suba.l	#$7fff,a3
+	suba.l	L_DS16(a5),a3		; DS: its plain base
+	moveq	#0,d4
+	move.w	Z_BP(a5),d4
+	sub.w	#$a,d4
+	eori.w	#$7fff,d4		; SP
+	move.l	LOC+20(a5),d5		; BP
+	moveq	#0,d0
+	move.w	Z_HAX(a5),d0
+	moveq	#0,d1
+	move.w	Z_HCX(a5),d1
+	moveq	#0,d2
+	move.w	Z_HDX(a5),d2
+	moveq	#0,d3
+	move.w	Z_HBX(a5),d3
+	moveq	#0,d7
+	move.w	Z_HSI(a5),d7
+	movea.l	d7,a4
+	move.w	Z_HDI(a5),d7
+	movea.l	LOC+28(a5),a2		; SS: its base
+	movea.l	d7,a5			; DI (a5 the locals' last use)
+	lea	LOC+SAVED(sp),sp
+	moveq	#X_ZLINE,d7
+	rts
+
+; d3.l + the d5.w column counts from -(a1) (a1 on); d0 d4 used
+zsum:	move.w	d5,d4
+	beq.s	.e
+	subq.w	#1,d4
+.l:	moveq	#0,d0
+	move.b	-(a1),d0
+	add.l	d0,d3
+	dbra	d4,.l
+.e:	rts
 
 
 ; a0, d7 for SI (d6): the chunk from SI to its frame page's end, the frame's

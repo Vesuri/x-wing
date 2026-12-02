@@ -64,7 +64,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
-       decoder and sprite draw, FLIGHT's span sorts, its scaled sprite row, its vertex transform, its edge
+       decoder, sprite draw and bitmap zoomer's draw, FLIGHT's span sorts, its scaled sprite row, its vertex transform, its edge
        projection, its coverage scan and its starfield done; the scanline walk's first native in):
        - FLIGHT's scanline walk redesigned (`span_walk`, committed as a base: m17's meter
          −1.15%, the film no gain, the native 8.9% of its window spread evenly over its
@@ -78,13 +78,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          the cell walk's fills (+24A4F, 1.2%), the cell operand patcher (+2498D..+249EE, code
          writes into the cells, about 1.2%), the clipped rows (+237CF) and the per-orientation
          step routines;
-       - FRONTEND 1A9F:0000 (+168D0), the bitmap zoomer (owner, 2026-12-01): 45.9% of the
-         intro's STAR WARS logo zoom, whose frames run from 180 ms (nine fields) down to
-         100 ms as the logo shrinks, against the DOS reference's 103 ms (MEASURED: a 100-field
-         profile from the intro's 57th published frame, the zoom's second, the Sound Blaster image on the 68030
-         model). Reached only through 12A8:046E, from 0D29:011C in the intro and title, and
-         from 0C4C:0312 in m13, m14 and m15 (MEASURED: the reference runs' executed maps;
-         a briefing scene, INFERRED);
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
