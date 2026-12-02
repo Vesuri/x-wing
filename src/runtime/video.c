@@ -265,6 +265,24 @@ void rt_video_frame(void)
     set_busy(0);
 }
 
+/* Before a platform's field task stops for a while (the Amiga's I/O windows,
+ * where Exec owns the vertical blank): what the VGA would show at once, the DAC
+ * and the changed rows, frame or not; a fade's last DAC writes before a load
+ * would otherwise stay unseen through it. Not inside the display path. */
+void rt_video_flush(void)
+{
+    if (busy) {
+        return;
+    }
+    set_busy(1);
+    if (rt_vram_bottom) {
+        present();
+    } else {
+        palette();
+    }
+    set_busy(0);
+}
+
 static void dac_block(int set)
 {
     uint32_t first = rt_r.bx, n = rt_r.cx, a = lin(G_ES, rt_r.dx);
