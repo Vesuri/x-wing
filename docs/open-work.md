@@ -64,7 +64,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
-       decoder, FLIGHT's span sorts, its scaled sprite row, its vertex transform, its edge
+       decoder and sprite draw, FLIGHT's span sorts, its scaled sprite row, its vertex transform, its edge
        projection, its coverage scan and its starfield done; the scanline walk's first native in):
        - FLIGHT's scanline walk redesigned (`span_walk`, committed as a base: m17's meter
          −1.15%, the film no gain, the native 8.9% of its window spread evenly over its
@@ -85,9 +85,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          model). Reached only through 12A8:046E, from 0D29:011C in the intro and title, and
          from 0C4C:0312 in m13, m14 and m15 (MEASURED: the reference runs' executed maps;
          a briefing scene, INFERRED);
-       - FRONTEND 1B58:000D (+1746D), the sprite draw's own loop (+17484..+174A6) outside
-         the decoder native (owner, 2026-12-01): 19.5% of the zoom's profile, and run in
-         every milestone from m01 on (MEASURED, as above).
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,

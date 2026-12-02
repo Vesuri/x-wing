@@ -50,6 +50,7 @@
 	include	"equates.i"
 
 	xdef	rt_hle_sprite_decode
+	xdef	rt_hle_sprite_draw
 	xref	rt_ems_ds
 
 SEGD	equ	LOADSEG+$3a07		; DGROUP: the pointer, the scratch buffer
@@ -742,6 +743,327 @@ replay:
 	move.w	d2,L_RDX(a5)
 	move.w	d3,L_RBX(a5)
 	move.w	d5,L_RDI(a5)
+	rts
+
+
+; rt_hle_sprite_draw: FRONTEND 1B58:000D (FRONTEND.OVL+1746D), the sprite draw
+; its callers take when the sprite lies wholly inside the clip (12A8:0102,
+; 12A8:0248), to its RETF at 1B58:0079 (+174D9): the sprite's lines (the format
+; above) drawn unclipped to the destination (the far pointer 3A07:5DAA) at
+; (y + [bp+0Ch]) * [bp+0Eh] + x + [bp+0Ah], a coded line decoded straight to it.
+;
+; Here: the same walk in the original's order, the sprite through the EMS guard
+; (rt_ems_ds) one frame page at a time; each line's destination span checked
+; before it writes. A span past its window (offset past FFFFh or past A0000h)
+; continues in generated code at the line loop's head 1B58:0022 (+17482, d7 2)
+; with the registers the line before it left (the first line included: the
+; original reaches the head from the PUSH DI before it), a control past the
+; bytes its line has left at the control loop's head 1B58:004C (+174AC, d7 3),
+; the control unread. At either head the stack words are the original's and its
+; next instruction sets the flags. At the end the stack words (ENTER's BP, the
+; pushes of DS, SI, DI and the destination's offset), and the registers and flags
+; the original leaves at the RETF (d7 1). Declined before any guard or write: DF
+; or TF set, SP below 0Ah or above FFF0h, the stack at 9FFF0h or above, the
+; destination's segment at A000h or above or its window meeting the driver's
+; DS's (the IRQ0 footprint's class G, the row's excludes) or the stack words and
+; arguments, a source segment below D001h whose window meets the destination's
+; or the stack.
+
+X_DLINE	equ	2			; d7: 1B58:0022, the line loop's head (+17482)
+X_DCTRL	equ	3			; d7: 1B58:004C, the control loop's head (+174AC)
+; a destination span at offset \1.w of \2.l bytes: past D_OLIM, at the line's head
+DSPAN	macro
+	ZX	d0,\1
+	add.l	\2,d0
+	cmp.l	D_OLIM(a5),d0
+	bhi	draw_line_fail
+	endm
+
+D_HS	equ	0			; TOP - the entry's linear SS:SP
+D_S	equ	4			; the entry's linear SS:SP
+;	equ	8			; L_DS16: the sprite's segment * 16 (refill)
+D_ES16	equ	12			; the destination's segment * 16
+D_OLIM	equ	16			; a destination span's end, at most (offset)
+D_X	equ	20			; the arguments
+D_Y	equ	22
+D_STR	equ	24
+D_SPRSI	equ	26
+D_ES	equ	28			; the destination
+D_DI0	equ	30
+D_DSE	equ	32			; DS at the entry
+D_AX	equ	34			; AX
+D_HAX	equ	36			; the registers at the line's head
+D_HCX	equ	38
+D_HDX	equ	40
+D_HBX	equ	42
+D_HDI	equ	44
+D_HSI	equ	46
+;	equ	48			; L_SPRDS: the sprite's segment (refill)
+D_RAX	equ	50			; an exit's registers
+D_RCX	equ	52
+D_RDX	equ	54
+D_RBX	equ	56
+D_RDI	equ	58
+D_RSI	equ	60
+D_XD7	equ	62
+
+rt_hle_sprite_draw:
+	tst.b	G_DF(a6)
+	bne	sprite_no
+	tst.b	G_TF(a6)
+	bne	sprite_no
+	movem.l	d0-d5/a1-a5,-(sp)
+	lea	-LOC(sp),sp
+	movea.l	sp,a5
+	moveq	#0,d7
+	move.w	G_SS(a6),d7
+	lsl.l	#4,d7
+	moveq	#0,d6
+	move.w	d4,d6
+	eori.w	#$7fff,d6		; SP
+	cmp.l	#$a,d6
+	bcs	decline
+	cmp.l	#$fff0,d6
+	bhi	decline
+	add.l	d6,d7
+	cmp.l	#$9fff0,d7
+	bcc	decline
+	move.l	d7,D_S(a5)
+	movea.l	a6,a0
+	suba.l	d7,a0
+	move.l	a0,D_HS(a5)
+	move.w	-5(a0),D_SPRSI(a5)	; [bp+6]
+	move.w	-7(a0),L_SPRDS(a5)
+	move.w	-9(a0),D_X(a5)		; [bp+0Ah]
+	move.w	-$b(a0),D_Y(a5)
+	move.w	-$d(a0),D_STR(a5)	; [bp+0Eh]
+	movea.l	a6,a0
+	suba.l	#PTR,a0
+	move.w	-1(a0),D_DI0(a5)
+	move.w	-3(a0),D_ES(a5)
+	move.w	G_DS(a6),D_DSE(a5)
+	moveq	#0,d0
+	move.w	L_SPRDS(a5),d0
+	lsl.l	#4,d0
+	move.l	d0,L_DS16(a5)
+	; the destination's window [d0, d1)
+	moveq	#0,d0
+	move.w	D_ES(a5),d0
+	lsl.l	#4,d0
+	move.l	d0,D_ES16(a5)
+	move.l	#$a0000,d1
+	sub.l	d0,d1
+	bls	decline
+	cmp.l	#$10000,d1
+	bls.s	.ol
+	move.l	#$10000,d1
+.ol:	move.l	d1,D_OLIM(a5)
+	add.l	d0,d1
+	movea.l	a6,a0			; the driver's DS (class G): its window
+	suba.l	#DRV_DS_SLOT,a0
+	moveq	#0,d2
+	move.w	-1(a0),d2
+	lsl.l	#4,d2
+	move.l	d2,d3
+	add.l	#$10000,d3
+	APART	d0,d1,d2,d3
+	move.l	D_S(a5),d2
+	sub.l	#$a,d2
+	move.l	d2,d3
+	add.l	#$1a,d3
+	APART	d0,d1,d2,d3		; the stack words and arguments
+	; a source window below D001h: apart from the stack (d2, d3) and the destination
+	cmp.w	#$d001,L_SPRDS(a5)
+	bcc.s	.ems
+	move.l	L_DS16(a5),d0		; its whole window: SI wraps at FFFFh
+	move.l	d0,d1
+	add.l	#$10000,d1
+	APART	d0,d1,d2,d3
+	move.l	D_ES16(a5),d2
+	move.l	d2,d3
+	add.l	D_OLIM(a5),d3
+	APART	d0,d1,d2,d3
+.ems:	move.w	L_SPRDS(a5),G_DS(a6)	; the guard's segment
+	movem.l	LOC+4(a5),d1-d3		; CX DX BX at the entry
+	move.w	#SEGD,D_AX(a5)		; MOV AX,3A07h (relocated)
+	move.w	D_DI0(a5),d5		; DI: the destination's offset
+	move.w	D_SPRSI(a5),d6
+	moveq	#0,d7			; the first read takes a chunk
+	; The walk. d1 CX, d2 DX, d3 BX, d5 DI, d6 SI; d0 d4 a1 scratch.
+	; 1B58:0022: the next line
+.l:	move.w	D_AX(a5),D_HAX(a5)
+	move.w	d1,D_HCX(a5)
+	move.w	d2,D_HDX(a5)
+	move.w	d3,D_HBX(a5)
+	move.w	d5,D_HDI(a5)
+	move.w	d6,D_HSI(a5)
+	GETW	d4,d0			; AX: the count
+	move.w	d4,D_AX(a5)
+	beq	.end
+	move.w	d4,d1			; CX
+	GETW	d3,d0
+	add.w	D_X(a5),d3		; BX
+	GETW	d4,d0
+	add.w	D_Y(a5),d4
+	mulu.w	D_STR(a5),d4		; MUL WORD [bp+0Eh]: DX:AX
+	move.w	d4,D_AX(a5)
+	move.l	d4,d2
+	swap	d2			; DX
+	move.w	D_DI0(a5),d5
+	add.w	d4,d5
+	add.w	d3,d5			; DI
+	lsr.w	#1,d1
+	bcs.s	.k
+	; a plain line: CX >> 1 bytes copied
+	ZX	d4,d1
+	DSPAN	d5,d4
+	ZX	d0,d5
+	add.l	D_ES16(a5),d0
+	movea.l	a6,a1
+	suba.l	d0,a1
+	addq.l	#1,a1
+	move.w	d5,d1
+	add.w	d4,d1			; DI past the copy
+	bsr	copy
+	move.w	d1,d5
+	moveq	#0,d1			; CX after the REPs
+	bra	.l
+	; a coded line (1B58:003D): BX its length
+.k:	move.w	d1,d3
+	beq	.l
+	ZX	d4,d1
+	DSPAN	d5,d4
+	ZX	d0,d5
+	add.l	D_ES16(a5),d0
+	movea.l	a6,a1
+	suba.l	d0,a1
+	addq.l	#1,a1
+.kl:	tst.w	d3			; 1B58:004C
+	beq.s	.kd
+	GETB	d4
+	moveq	#0,d0
+	move.b	d4,d0
+	lsr.w	#1,d0
+	bcs.s	.kr
+	cmp.w	d3,d0			; a literal
+	bhi	draw_ctrl_fail
+	move.b	d4,D_AX+1(a5)		; AL: the control
+	sub.w	d0,d3
+	move.l	d0,d4
+	bsr	copy
+	moveq	#0,d1
+	bra.s	.kl
+.kr:	cmp.w	d3,d0			; a run
+	bhi	draw_ctrl_fail
+	sub.w	d0,d3
+	move.l	d0,d5
+	GETB	d4			; its byte: AL and AH
+	move.b	d4,D_AX(a5)
+	move.b	d4,D_AX+1(a5)
+	bsr	fill
+	moveq	#0,d1
+	bra.s	.kl
+.kd:	move.l	a6,d5			; DI from the destination's host pointer
+	sub.l	a1,d5
+	addq.l	#1,d5
+	sub.l	D_ES16(a5),d5
+	bra	.l
+	; the end: a count 0 (OR AX,AX)
+.end:	bsr	draw_frame
+	move.w	D_DSE(a5),G_DS(a6)
+	move.w	D_ES(a5),G_ES(a6)
+	movea.l	a6,a1
+	suba.l	#$7fff,a1
+	suba.l	D_ES16(a5),a1		; ES: its plain base
+	move.b	#4,G_FL+1(a6)		; ZF, PF; CF OF SF clear (AF 0)
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#0,d0			; AX
+	and.l	#$ffff,d1		; CX
+	and.l	#$ffff,d2		; DX
+	and.l	#$ffff,d3		; BX
+	lea	LOC(a5),sp
+	movem.l	16(sp),d4-d5
+	movem.l	28(sp),a2-a5
+	lea	SAVED(sp),sp
+	moveq	#1,d7			; the resume at the RETF
+	rts
+
+; A line's span past its window, before it wrote: at its head, 1B58:0022, the
+; registers the line before left.
+draw_line_fail:
+	move.w	D_HAX(a5),D_RAX(a5)
+	move.w	D_HCX(a5),D_RCX(a5)
+	move.w	D_HDX(a5),D_RDX(a5)
+	move.w	D_HBX(a5),D_RBX(a5)
+	move.w	D_HDI(a5),D_RDI(a5)
+	move.w	D_HSI(a5),D_RSI(a5)
+	move.w	#X_DLINE,D_XD7(a5)
+	bra.s	draw_exit
+; A control past its line's bytes (d6 SI past it, d1 CX, d2 DX, d3 BX, a1 DI's
+; host pointer): at the control loop's head, 1B58:004C, the control unread.
+draw_ctrl_fail:
+	subq.w	#1,d6
+	move.w	d6,D_RSI(a5)
+	move.w	D_AX(a5),D_RAX(a5)
+	move.w	d1,D_RCX(a5)
+	move.w	d2,D_RDX(a5)
+	move.w	d3,D_RBX(a5)
+	move.l	a6,d0
+	sub.l	a1,d0
+	addq.l	#1,d0
+	sub.l	D_ES16(a5),d0
+	move.w	d0,D_RDI(a5)
+	move.w	#X_DCTRL,D_XD7(a5)
+; The exit at a loop head: the stack words, then the registers (D_R*; DS the
+; sprite's, ES the destination's, SP 0Ah below the entry's, BP 2 below it).
+draw_exit:
+	bsr	draw_frame
+	move.w	L_SPRDS(a5),G_DS(a6)
+	move.w	D_ES(a5),G_ES(a6)
+	movea.l	a6,a1
+	suba.l	#$7fff,a1
+	suba.l	D_ES16(a5),a1		; ES: its plain base
+	movea.l	a6,a3
+	suba.l	#$7fff,a3
+	suba.l	L_DS16(a5),a3		; DS: its plain base
+	move.l	LOC+16(a5),d4
+	eori.w	#$7fff,d4		; the entry's SP
+	move.w	d4,d5
+	sub.w	#$a,d4
+	eori.w	#$7fff,d4		; SP
+	subq.w	#2,d5
+	eori.w	#$7fff,d5		; BP: ENTER's
+	moveq	#0,d0
+	move.w	D_RAX(a5),d0
+	moveq	#0,d1
+	move.w	D_RCX(a5),d1
+	moveq	#0,d2
+	move.w	D_RDX(a5),d2
+	moveq	#0,d3
+	move.w	D_RBX(a5),d3
+	moveq	#0,d7
+	move.w	D_RDI(a5),d7
+	movea.l	d7,a0
+	move.w	D_XD7(a5),d7
+	movea.w	D_RSI(a5),a4
+	movea.l	LOC+28(a5),a2		; SS: its base
+	movea.l	a0,a5			; DI (a5 the locals' last use)
+	lea	LOC+SAVED(sp),sp
+	rts
+
+; The stack words below the entry's SS:SP as the original leaves them; d0 a0.
+draw_frame:
+	movea.l	D_HS(a5),a0
+	move.l	LOC+20(a5),d0
+	eori.w	#$7fff,d0
+	move.w	d0,1(a0)		; ENTER: BP
+	move.w	D_DSE(a5),3(a0)		; PUSH DS
+	move.l	LOC+36(a5),d0
+	move.w	d0,5(a0)		; PUSH SI
+	move.l	LOC+40(a5),d0
+	move.w	d0,7(a0)		; PUSH DI
+	move.w	D_DI0(a5),9(a0)		; PUSH DI: the destination's offset
 	rts
 
 

@@ -142,7 +142,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -201,6 +201,12 @@ t-span-walk:
 	$(call RUN,span-walk,python3 tests/test_span_walk.py)
 t-sab-span-walk:
 	$(call RUN,sabotage-span-walk,python3 tests/test_span_walk.py --sabotage)
+# The intro's unclipped sprite draw (sprite_draw, src/runtime/compute_sprite.s) likewise:
+# the recorded intro entries, synthetic sprites, the exits, the declines, plants in the native.
+t-sprite-draw:
+	$(call RUN,sprite-draw,python3 tests/test_sprite_draw.py)
+t-sab-sprite-draw:
+	$(call RUN,sabotage-sprite-draw,python3 tests/test_sprite_draw.py --sabotage)
 # FLIGHT's scaled sprite row (sprite_row, src/runtime/compute_sprite_row.s, the cell walk
 # called with RET plants) likewise: synthetic cells and rows, the recorded m12 and m17 entries.
 t-sprite-row:

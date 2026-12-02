@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|intro] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|intro|zoom] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -22,6 +22,11 @@ tools/profile_report.py reports and which is then deleted.
 moves by a few frames from run to run (the 1300th or the 1302nd in two runs of one image,
 MEASURED: the field of every plat_present call), so the mark counts from the load, not
 from the start. The frames are the next FRAMES plat_present calls (default 30).
+
+--scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
+mark is the 57th published frame, the zoom's second (its frames are the 56th to about
+the 100th, MEASURED: the field of every plat_present call); the frames are the next
+FRAMES plat_present calls (default 30), from the large logo down.
 
 Output OUT/: gdb.log, fixture.gdb, frames.json (fields per frame, the frame-interval
 median and spread in ms), profile.txt. Emulated fields, never wall time; the 68030
@@ -67,6 +72,13 @@ set $n = 0
 while $n < 100
   continue
   set $n = $n + 1
+end
+delete $bpnum
+"""),
+    "zoom": dict(keys="", seeds=None, label="plat_present", frames=30, name="intro's logo zoom", mark="""\
+break plat_present
+while amiga_presents < 57
+  continue
 end
 delete $bpnum
 """),

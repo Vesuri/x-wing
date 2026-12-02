@@ -255,7 +255,7 @@ differential before a compute row can be enabled.
             x.e.stop()
         return True
 
-    x.e.hook(U.HOOK_MEM_READ | U.HOOK_MEM_WRITE, access)
+    hooked = [x.e, x.e.hook(U.HOOK_MEM_READ | U.HOOK_MEM_WRITE, access)]
     regs = dict(registers)
     word = regs.pop('flags')
     flags = {f: (word >> FLAG_BIT[f]) & 1 for f in FLAGS}
@@ -289,7 +289,21 @@ differential before a compute row can be enabled.
             check_code_writes(written - cells, fetched)
             step(state)  # only state.undef is used as expected-result metadata
             case = (regs, flags, word & 0xf000, regs['ip'], [])
-            err, regs, word, mem, ints, outs, writes = x.run(case, 1)
+            if insn.op == 'retf' and hooked[0] is x.e:
+                # Unicorn: a far return stepped under this memory hook leaves IP at the
+                # RETF (docs/x86-notes.md); its stack words are checked here and the
+                # step runs without the hook
+                ss16, sp = regs['ss'] * 16, regs['sp']
+                if not all(memory_known(ss16 + ((sp + k) & 0xffff), 1, captured_bytes, holes)
+                           for k in range(4)):
+                    raise ValueError('oracle access outside captured memory: a far return\'s stack')
+                x.e.unhook(hooked[1])
+                try:
+                    err, regs, word, mem, ints, outs, writes = x.run(case, 1)
+                finally:
+                    hooked[:] = [x.e, x.e.hook(U.HOOK_MEM_READ | U.HOOK_MEM_WRITE, access)]
+            else:
+                err, regs, word, mem, ints, outs, writes = x.run(case, 1)
             if outside:
                 raise ValueError(f'oracle access outside captured memory: {outside}')
             if ints[:1] == [0] and insn.op in ('div', 'idiv', 'aam') and not outs:
