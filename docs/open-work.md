@@ -93,6 +93,16 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). Left: the film's frame time on the emulated 68040 (the frames
        fixture), a play of the final P8 image on the 68040, and gate 7's checklist.
+   17. Sound Blaster blocks kept in Chip RAM (owner, 2026-12-02): played by Paula's DMA with
+       no CPU work, in flight above all. Now each block is copied at its start into one of
+       two 64 KiB Chip buffers, reversed and made signed (`Audio.cpp`
+       `amiga_audio_sb_block`), as the guest's memory is byte-reversed and the samples
+       unsigned, and `sb_field` latches a long block's next chunk each field. First the
+       copy's cost in m14's profile; then a Chip cache of converted blocks, its key
+       (the block's address and length, with a check of its bytes or a hook where the
+       game loads its BLAS entries) and its Chip budget the owner's call: the game's 108
+       clips are 1.3 MB, BLAST.LFD and SFX.LFD 367 KB of them (MEASURED: the LFD files'
+       BLAS entries, the game's installation).
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
