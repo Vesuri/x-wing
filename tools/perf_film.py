@@ -28,6 +28,12 @@ mark is its amiga_audio_sb_block call (Audio.cpp), timed from entry to return by
 (VPOSR, VHPOSR) in colour clocks; no frames are counted, and the profile takes the 2
 fields from the return (the player's fields).
 
+--scene fire: the first historical mission's flight (FIRE_KEYS): the mark at field
+10,700, 200 fields after the cockpit is up, then a laser shot (the left mouse button)
+every 3 presents. Digital
+sound effects need a game tree whose OPTIONS.CFG is FASTYES.CFG (XWING_GAME_DIR;
+debug.sh's default has them off).
+
 --scene at: no keys; the intro from field --at: the mark is the first published frame
 from that field, the frames the next FRAMES plat_present calls (default 30).
 
@@ -67,12 +73,24 @@ import seeds  # noqa: E402
 KEYS = ("1300:enter,1700:enter,2100:enter,2500:l,2520:u,2540:k,2560:e,2650:enter,"
         "2950:mx-40,2951:my-40,2960:lmb,3600:down,3700:right,3800:enter,5000:up,5100:enter,"
         "5500:p,f60:o,f5:o,f5:o,f10:shot")
+# A historical mission in flight (m08, m13): KEYS to the concourse, the historical
+# combat door (right four times, enter), then left, right, enter in the briefing room,
+# the combat briefing and the pilot assignment; the cockpit is up by field 10,500
+# (MEASURED, tools/route_shots.py: concourse 3,252, briefing room 6,004, combat
+# briefing 6,501, pilot assignment 7,352, hangar 8,251, the flight's load to 10,413).
+# The mark at 10,700, then a laser shot (the left mouse button; space does not fire)
+# every 3 presents.
+FIRE_KEYS = (KEYS.split(",3600:")[0] + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
+             "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
+             "7900:left,8000:right,8100:enter,10700:shot" + ",f3:lmb" * 40)
 
 # Per scene: the KEYS script, the milestone whose seed files are placed, the frame
 # label (one visit per frame), the default frame count, the name printed and, for a
 # window gdb finds itself, the commands that replace the wait for the KEYS mark.
 SCENES = {
     "film": dict(keys=KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60, name="combat film"),
+    "fire": dict(keys=FIRE_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
+                 name="historical mission, lasers firing"),
     "intro": dict(keys="", seeds=None, label="plat_present", frames=30,
                   name="intro's Star Destroyer scene", mark="""\
 break plat_present
@@ -168,6 +186,12 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
     if scene["seeds"]:
         seeds.place(seeds.files(scene["seeds"]), seed)
+    keys = f"KEYS={scene['keys']}" if scene["keys"] else ""
+    if len(keys) > 200:
+        # the Shell refuses a long line (MEASURED: 635 characters "Command too long", 190
+        # ran): the script from a file on the game's drive
+        (seed / "KEYS.TXT").write_text(scene["keys"] + "\n")
+        keys = "KEYS=@KEYS.TXT"
     capture = out / "profile.bin"
     text = (ROOT / "amiga/perf_film.gdb").read_text().replace("@FRAMES@", str(args.frames))
     text = text.replace("@FIELDS@", str(scene.get("fields", 100)))
@@ -186,7 +210,7 @@ def main() -> int:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = dict(os.environ, DEBUG_PORT=str(port), FSUAE_PORT_PINNED="1", FSUAE_CLAIM_STRICT="1",
-               AMIGA_CPU=args.cpu, XWING_ELF=str(args.elf.resolve()), XWING_ARGS=f"KEYS={scene['keys']}" if scene["keys"] else "",
+               AMIGA_CPU=args.cpu, XWING_ELF=str(args.elf.resolve()), XWING_ARGS=keys,
                XWING_SEED_DIR=str(seed), FSUAE_RUN=os.path.relpath(run, ROOT / "amiga"),
                # FS-UAE's profiler records no instruction on the 68030 MMU core
                # (AmigaXDev docs/reference/measurement-method.md); the game uses no MMU

@@ -510,7 +510,8 @@ void plat_timer_rate(uint32_t divisor)
  * the start, or pN: N guest mouse reads after the previous step, which waits
  * for a screen that is polling rather than for a time the host load moves;
  * keys a-z 0-9 enter esc space or $hex raw codes, mouse buttons lmb rmb,
- * mouse motion mx+N mx-N my+N my-N counts; shot and quit call
+ * mouse motion mx+N mx-N my+N my-N counts; KEYS=@file reads the script from
+ * a file of one line, under 4,096 bytes; shot and quit call
  * amiga_script_mark for a debugger fixture; unknown names are logged at the
  * start and skipped): fed from the field task at each vertical blank into
  * the keyboard and mouse paths of Input.cpp; a key
@@ -818,7 +819,8 @@ void plat_log(const char *line)
  * hold a path relative to its lock: the drawer is the tool file's parent. */
 static BPTR wb_old_dir = 0;
 static BPTR wb_dir = 0;
-static char *wb_keys = 0;
+static char *wb_keys = 0;                   /* also a KEYS=@file script */
+#define KEYS_FILE_BYTES 4096
 static ULONG wb_keys_bytes = 0;
 
 static int wb_options(void)
@@ -898,6 +900,21 @@ static int shell_options(void)
     }
 #ifndef XWING_RELEASE
     if (values[ARG_KEYS]) key_script = (const char *)values[ARG_KEYS];
+    if (key_script && key_script[0] == '@') {
+        /* KEYS=@file: the script from a file (one line), past the Shell's line length */
+        wb_keys_bytes = KEYS_FILE_BYTES;
+        wb_keys = (char *)AllocMem(wb_keys_bytes, MEMF_ANY | MEMF_CLEAR);
+        amiga_io_begin();
+        BPTR f = wb_keys ? Open((CONST_STRPTR)key_script + 1, MODE_OLDFILE) : 0;
+        LONG n = f ? Read(f, wb_keys, wb_keys_bytes - 1) : -1;
+        if (f) Close(f);
+        amiga_io_end();
+        if (n < 0 || n >= (LONG)wb_keys_bytes - 1) {
+            plat_log("X-Wing cannot read the KEYS file");
+            return 0;
+        }
+        key_script = wb_keys;
+    }
 #endif
     return 1;
 }

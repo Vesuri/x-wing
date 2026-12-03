@@ -61,6 +61,23 @@ hold the reasons behind them. The steps and their gate are in the
     fields). A profile started at the call misses it (MEASURED: none of the call's
     instructions in a capture started at its entry with the cache; INFERRED: the capture
     begins at a field's start).
+  - **Laser fire** (`--scene laser`): the intro's laser fire after the TIE fighters' pass,
+    marked at the third start of its 12,540-byte sample; 30 `plat_present` calls.
+  - **Fire** (`--scene fire`): the first historical mission's flight, firing. `FIRE_KEYS`
+    goes from the concourse through the historical combat door, the briefing room, the
+    combat briefing and the pilot assignment to the cockpit (up by field 10,500); the mark
+    is at field 10,700, then a laser shot (the left mouse button; space does not fire)
+    every 3 presents, 60 frames of `FLT_1B7D2` and the profile all inside the firing.
+    Digital sound effects need `XWING_GAME_DIR` set to a tree whose OPTIONS.CFG is
+    FASTYES.CFG (the fixture's default tree has them off). A script longer than the Shell
+    takes (MEASURED: 629 characters "Command too long", 190 ran) goes to the game's drive
+    as `KEYS=@KEYS.TXT`. MEASURED (fdd5436, one run each): with digital sound and without,
+    median 100 → 100 ms, mean 96.9 → 96.9 ms, 286 fields; 18 blocks started in the window
+    with it, none without (the positive signal that the lasers fired); without firing 73.2
+    and 72.9 ms.
+  - **Route scouting** (`tools/route_shots.py OUT --keys KEYS`): the fixture's machine, a
+    PNG of the screen every 250 fields written while the run goes, for setting a route's
+    key fields from what is on screen; the shots stay in `tmp/`.
   - **Output:** the window's frame intervals, then a 100-field instruction profile
     reported by `tools/profile_report.py`. The capture is deleted after the report.
 - **Profile report** (`tools/profile_report.py CAPTURE ELF`): class, module, guest routine
