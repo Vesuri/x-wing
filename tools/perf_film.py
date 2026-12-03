@@ -28,6 +28,15 @@ mark is its amiga_audio_sb_block call (Audio.cpp), timed from entry to return by
 (VPOSR, VHPOSR) in colour clocks; no frames are counted, and the profile takes the 2
 fields from the return (the player's fields).
 
+--scene at: no keys; the intro from field --at: the mark is the first published frame
+from that field, the frames the next FRAMES plat_present calls (default 30).
+
+--scene laser: no keys; the intro's laser fire after the TIE fighters' pass. The mark is the
+third start of its 12,540-byte laser sample (amiga_audio_sb_block), which a run of frame
+intervals of 16 and 17 fields followed (MEASURED: the field of every plat_present call;
+5 fields before the scene). The intro's pace differs from run to run, so a field mark
+(--scene at) can miss the scene.
+
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
 mark is the 57th published frame, the zoom's second (its frames are the 56th to about
 the 100th, MEASURED: the field of every plat_present call); the frames are the next
@@ -80,6 +89,20 @@ while $n < 100
 end
 delete $bpnum
 """),
+    "at": dict(keys="", seeds=None, label="plat_present", frames=30, name="intro from field --at", mark="""\
+break plat_present
+while amiga_frames < @AT@
+  continue
+end
+delete $bpnum
+"""),
+    "laser": dict(keys="", seeds=None, label="plat_present", frames=30, name="intro's laser fire", mark="""\
+break *amiga_audio_sb_block if *(unsigned *)($sp+8) == 12540
+continue
+continue
+continue
+delete $bpnum
+"""),
     "zoom": dict(keys="", seeds=None, label="plat_present", frames=30, name="intro's logo zoom", mark="""\
 break plat_present
 while amiga_presents < 57
@@ -127,6 +150,7 @@ def main() -> int:
     ap.add_argument("--elf", type=Path, default=ROOT / "amiga/out/XWing.elf")
     ap.add_argument("--scene", choices=SCENES, default="film")
     ap.add_argument("--frames", type=int)
+    ap.add_argument("--at", type=int, help="--scene at: the field the window starts at (the first frame from it)")
     ap.add_argument("--cpu", default="68030")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--keep-capture", action="store_true",
@@ -151,7 +175,9 @@ def main() -> int:
     if "mark" in scene:
         wait = "break amiga_script_mark\ncontinue\ndelete $bpnum\n"
         assert text.count(wait) == 1
-        text = text.replace(wait, scene["mark"])
+        text = text.replace(wait, scene["mark"].replace("@AT@", str(args.at)))
+    if args.scene == "at" and args.at is None:
+        sys.exit("--scene at needs --at FIELD")
     text = text.replace("@OUT@", os.path.relpath(capture, ROOT / "amiga"))
     if args.no_profile:
         text = text.replace(f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")

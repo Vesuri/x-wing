@@ -3,7 +3,9 @@
 # that marks the window start with `shot`. From the mark: the PAL field at each of the next FRAMES visits to the
 # scene's frame label @LABEL@ (the film: reference/milestones.csv `frame`), one gdb
 # stop per frame outside any capture, then a @FIELDS@-field instruction profile (100 but
-# for --scene speech). @FRAMES@, @LABEL@, @FIELDS@ and @OUT@ are filled by tools/perf_film.py.
+# for --scene speech). SB_COUNT: the Sound Blaster blocks started and ended, the Chip
+# cache's hits and misses and the fields inside I/O windows, at the mark and the window's
+# end. @FRAMES@, @LABEL@, @FIELDS@ and @OUT@ are filled by tools/perf_film.py.
 set pagination off
 set confirm off
 break plat_exit
@@ -28,6 +30,7 @@ break amiga_script_mark
 continue
 delete $bpnum
 printf "WINDOW_MARK field %u presents %u\n", amiga_frames, amiga_presents
+printf "SB_COUNT mark started %u ended %u hits %u misses %u io_fields %u\n", sb_started, sb_ended, sb_cache_hits, sb_cache_misses, amiga_io_frames
 break @LABEL@
 set $n = 0
 while $n < @FRAMES@
@@ -36,6 +39,7 @@ while $n < @FRAMES@
   set $n = $n + 1
 end
 delete $bpnum
+printf "SB_COUNT end started %u ended %u hits %u misses %u io_fields %u\n", sb_started, sb_ended, sb_cache_hits, sb_cache_misses, amiga_io_frames
 printf "PROFILE_START field %u\n", amiga_frames
 monitor profile @FIELDS@ "" "@OUT@"
 printf "PROFILE_END field %u\n", amiga_frames

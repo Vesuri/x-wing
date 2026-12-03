@@ -38,7 +38,7 @@ With the Sound Blaster driver (XWING_DRIVER=ADLIB_W.IMS, P10) the references are
 SB machine's (sbhost-*, sbhostb-*: tools/reference.py --polls); every DSP status
 read (22Ch, 22Eh) answers the reference's next recorded one (trace/dsp-status.csv) in
 the same service-event interval, differing from the model's answer (ports.c) only by
-the device's timing (22Ch busy, 22Eh data not yet there), and all are used; the DSP
+the device's timing (22Ch busy or ready, 22Eh data not yet there), and all are used; the DSP
 blocks the model starts (plat_sb_block) are those the reference's DSP and DMA writes
 start (trace/sound.csv, decoded here independently of ports.c).
 Exit 1 on any difference, a runtime stop or the time limit.
@@ -1153,8 +1153,9 @@ class Host:
     def dsp_status(self, port: int, model: int) -> int:
         """The reference's next read of DSP status port 22Ch or 22Eh, or of the
         OPL's timer status at 228h, in the same service interval. It may differ
-        from the model's answer only by the device's timing: 22Ch busy (bit 7
-        set), 22Eh data not yet there (bit 7 clear), 228h timer 1 not yet expired
+        from the model's answer only by the device's timing: 22Ch busy or ready
+        (bit 7 either way: the model is busy on every second read, ports.c), 22Eh
+        data not yet there (bit 7 clear), 228h timer 1 not yet expired
         (flags C0h clear). Copied from Wing Commander 2's; 228h added."""
         n = len(self.services)
         if port not in self.dsp:
@@ -1172,8 +1173,8 @@ class Host:
         svc, value, _ = runs[i]
         if self.sabotage == "dsp-status" and port == 0x22E and model == 0xAA:
             model = 0x2A     # the model's 22Eh reporting no data after the reset
-        timing = value == (model | 0x80 if port == 0x22C else model & 0x3F if port == 0x228
-                           else model & 0x7F)
+        timing = ((value & 0x7F) == (model & 0x7F)) if port == 0x22C else \
+            value == (model & 0x3F if port == 0x228 else model & 0x7F)
         if svc != n or (value != model and not timing):
             self.retrace_bad = self.retrace_bad or \
                 f"DSP status {port:X}h read {self.dsp_reads} at service event {n}: the reference's " \

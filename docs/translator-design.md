@@ -911,6 +911,10 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   `sblaster.cpp` restarts the count with the new length and drops the old end; reached on
   the 68030, where the intro's lines overlap).
   Status reads answer as the model stands; `plat_dsp_status` reports the device's timing.
+  22Ch is busy (bit 7) on every second read, as the reference card's reads alternate
+  (MEASURED: `dsp-status.csv`, m01 21 ready and 12 busy, m17 42 and 21): CT-VOICE's pause
+  (`ADLIB_W.IMS+055DD`) waits for a busy read before its D0h, up to 65,535 reads, which a
+  card always ready ran out; host lockstep compares 22Ch's bits but bit 7, its timing.
   A block's end posts IRQ 7 (vector 0Fh); `machine.c` stops on one with neither a block
   nor F2h pending. IRQ 7 is the reference's line (DERIVED: DOSBox-X's `sblaster.cpp`
   `SB_RaiseIRQ` and its 22Eh read, `pic.cpp`): while 21h masks it a raise stays latched and

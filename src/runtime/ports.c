@@ -108,6 +108,8 @@ static void dsp_queue(uint8_t v)
     dsp_out_q[dsp_out_n++] = v;
 }
 
+static uint8_t dsp_busy;            /* 22Ch's bit 7 at the next read */
+
 static uint8_t dsp_in(uint16_t port)
 {
     uint8_t v;
@@ -120,7 +122,17 @@ static uint8_t dsp_in(uint16_t port)
             --dsp_out_n;
         }
         return dsp_last;
-    case 0x22c: v = 0x2a; break;                     /* bit 7 clear: ready for a byte */
+    case 0x22c:
+        /* Bit 7 clear: ready for a byte. Busy on every second read, as the reference's
+         * card reads (MEASURED: its 22Ch reads alternate 2Ah and AAh, with up to four
+         * ready reads in a row; trace/dsp-status.csv). CT-VOICE's pause (ADLIB_W.IMS
+         * +055DD) waits for a busy read before its D0h, up to 65,535 reads: always ready,
+         * that wait ran out whenever a clip cut into another (MEASURED on the 68030:
+         * 14.4% of the intro's laser fire in the routine, 31.8% in its port reads, frames
+         * 32 fields apart). */
+        v = (uint8_t)(0x2a | dsp_busy);
+        dsp_busy ^= 0x80;
+        break;
     case 0x22e:                                      /* bit 7: data available; acks IRQ 7 */
         rt_irq7_ack();
         v = dsp_out_n ? 0xaa : 0x2a;
