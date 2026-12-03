@@ -478,6 +478,12 @@ t-sb-cache:
 	$(call RUN,sb-cache,python3 tests/test_sb_cache.py)
 t-sab-sb-cache:
 	$(call RUN,sabotage-sb-cache,python3 tests/test_sb_cache.py --sabotage)
+# The read-ahead for the game's files (src/platform/amiga/file_buffer.c) against a
+# memory file with dos.library's semantics.
+t-file-buffer:
+	$(call RUN,file-buffer,python3 tests/test_file_buffer.py)
+t-sab-file-buffer:
+	$(call RUN,sabotage-file-buffer,python3 tests/test_file_buffer.py --sabotage)
 # The effects in flight on the 68030 model: the Amiga replay to m12 with the capture,
 # the prerender and the player running; no host check (tests/amiga_replay.py --sfx).
 t-amiga-sfx: host
