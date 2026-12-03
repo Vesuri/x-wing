@@ -202,7 +202,7 @@ int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
 {
     struct file_buffer *b = &file_buffers[handle];
     uint32_t got = file_buffer_take(b, buffer, length);
-    if (got == length) {
+    if (got == length || file_buffer_ended(b)) {
         return (int32_t)got;
     }
     amiga_io_begin();

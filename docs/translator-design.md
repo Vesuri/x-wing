@@ -1028,12 +1028,18 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   `Audio::service`, so Paula gets each field's commands as outside a window: no mute, and
   no latched loop (a speech chunk, a note's attack) repeated to the window's end. The OPL
   state stands still in the window, since the PIT tick is posted while a DOS service runs.
-  Windows are few because reads go through a 32 KiB read-ahead per handle
+  Windows are few because reads go through an 8 KiB read-ahead per handle
   (`file_buffer.c`). The game's C library reads 512 bytes at a time (MEASURED: 5,982 of the
   6,078 DOS reads to m17 in the Sound Blaster reference). A read or seek inside the
-  buffered span runs with no window. Seeks outside it, writes, creations, deletions and
-  truncations drop the buffers, so DOS's results stay those of the unbuffered calls. `make
-  t-file-buffer` checks it against a memory file with dos.library's semantics (the
-  512-byte stream in 5 raw reads, not 196; seeks at the buffer's edges and past the file's
-  ends; large reads; writes; a file grown through another handle; a failed refill; 20,000
-  random operations), and `t-sab-file-buffer` plants eleven faults.
+  buffered span runs with no window. A raw read that comes back short marks the file's
+  end, and reads there return with no window: the game reads some files past their end
+  (MEASURED: 3,373 reads of 0 bytes to m17, 3,368 of them INPUT.SPL's in one burst before
+  the combat film). Seeks outside the span, writes, creations, deletions and truncations
+  drop the buffers and the mark, so DOS's results stay those of the unbuffered calls.
+  `make t-file-buffer` checks it against a memory file with dos.library's semantics (the
+  512-byte stream in 13 raw reads, not 196; reads past the end after a buffered and a
+  direct read, with no raw call; seeks at the buffer's edges and past the file's ends;
+  large reads; writes; a file grown through another handle; a failed refill; 20,000
+  random operations), and `t-sab-file-buffer` plants fifteen faults. The size is the
+  smallest near the knee of `tools/file_buffer_sweep.py` over the m17 reference's own
+  file calls ([perf method](perf-method.md), step 19).

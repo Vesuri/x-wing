@@ -6,6 +6,9 @@
  * FILE_BUFFER_BYTES filled in one Read: a read or a seek the buffer holds runs
  * without a window. A read the buffer cannot finish runs in one window, the rest
  * read straight into the caller's memory when it is at least the buffer's size.
+ * A raw read that comes back short marks the file's end, and reads there return
+ * what they get with no window: the game reads some files past their end (MEASURED:
+ * 3,373 reads of 0 bytes to m17, 3,368 of them INPUT.SPL's before the combat film).
  *
  * The file position the game sees is `pos`; the real one is start + fill, always.
  * A seek outside the buffered span, any seek from the end, a write, a truncation
@@ -19,11 +22,14 @@
 
 #include <stdint.h>
 
-#define FILE_BUFFER_BYTES 32768u
+#ifndef FILE_BUFFER_BYTES          /* tools/file_buffer_sweep.py builds other sizes */
+#define FILE_BUFFER_BYTES 8192u
+#endif
 
 struct file_buffer {
     uint8_t *data;                  /* FILE_BUFFER_BYTES, allocated at the first fill */
     uint32_t start, fill, pos;
+    uint32_t ended;                 /* start + fill is the file's end: a raw read came back short */
 };
 
 /* The platform's raw calls on its file token `f`: read up to n bytes (the count,
@@ -40,7 +46,10 @@ void file_buffer_open(struct file_buffer *b);
 void file_buffer_close(struct file_buffer *b);
 /* No window: what the buffer holds of the read, from pos (0 to n). */
 uint32_t file_buffer_take(struct file_buffer *b, void *dst, uint32_t n);
-/* In a window, after file_buffer_take returned got < n: the rest of the read. The
+/* No window: after file_buffer_take returned got < n, nonzero when pos is the file's
+ * end, which the last raw read found (got is then the read's count, as DOS's). */
+int file_buffer_ended(const struct file_buffer *b);
+/* In a window, after file_buffer_take returned got < n and file_buffer_ended 0: the rest of the read. The
  * bytes read in all, or -1 on an error. */
 int32_t file_buffer_fill(struct file_buffer *b, int32_t f, uint8_t *dst, uint32_t got, uint32_t n);
 /* No window: a seek inside the buffered span (whence 0 or 1); the new position,
