@@ -142,7 +142,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 gen-check:
@@ -248,6 +248,12 @@ t-starfield:
 	$(call RUN,starfield,python3 tests/test_starfield.py)
 t-sab-starfield:
 	$(call RUN,sabotage-starfield,python3 tests/test_starfield.py --sabotage)
+# The music driver's waits after its OPL port writes (opl_wait, src/runtime/compute_opl.s)
+# likewise: the recorded m12 and m17 entries at each LOOP, synthetic counts, the declines.
+t-opl-wait:
+	$(call RUN,opl-wait,python3 tests/test_opl_wait.py)
+t-sab-opl-wait:
+	$(call RUN,sabotage-opl-wait,python3 tests/test_opl_wait.py --sabotage)
 # The I2 proof's compute-row check with a row's excluded classes (annotations/hle.csv
 # excludes, translator/irq.py check_rows): the sprite decoder's copy admitted by G alone.
 t-irq-rows:
@@ -266,7 +272,7 @@ RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
 	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DXWING_SYNC \
 	-DXWING_RESUME -ffunction-sections -fdata-sections
 RUNTIME_C = $(wildcard src/runtime/*.c)
-HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o build/host/compute_edges.o build/host/compute_coverage.o build/host/compute_stars.o \
+HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o build/host/compute_edges.o build/host/compute_coverage.o build/host/compute_stars.o build/host/compute_opl.o \
 	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
 
 build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)

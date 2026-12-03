@@ -680,7 +680,11 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   row with excludes G: it declines a buffer or lists segment meeting the music
   driver's block, `src/runtime/compute_coverage.s`, `make t-coverage-scan`) and `starfield`
   (P8 step 13: FLIGHT's starfield, FLIGHT.OVL+1B0CF to its continuation at +1B79E,
-  `src/runtime/compute_stars.s`, `make t-starfield`); the SWOTL entries below
+  `src/runtime/compute_stars.s`, `make t-starfield`) and `opl_wait` (P8 step 13: the
+  music driver's four waits after its OPL port writes, each row its `LOOP` to itself at
+  ADLIB_W.IMS+04BE6, +04BF0, +04C0C and +04C16, CX left 0; the `MOV CX` of the delay
+  before it stays generated, the driver's block being in the IRQ0 footprint,
+  `src/runtime/compute_opl.s`, `make t-opl-wait`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The

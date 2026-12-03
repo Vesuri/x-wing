@@ -82,8 +82,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          100-field profile at `2672703` (median 100 ms; MEASURED): FLIGHT's proximity test
          +06D3C 7.89% (4,895 calls) with its distance estimate +08988 2.66% (7,792
          calls); the object scan of the per-frame update +06344 5.81% (17 calls, its loop
-         +06B54 to +06B73); the music driver's waits after its OPL port writes, ADLIB_W.IMS
-         +04BCB 1.13% (+04BF0 alone 0.79%; in the combat film 1.51% and 1.03%).
+         +06B54 to +06B73).
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
