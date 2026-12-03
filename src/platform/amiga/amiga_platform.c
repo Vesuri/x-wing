@@ -55,7 +55,7 @@ int32_t file_buffer_raw_seek(int32_t f, int32_t offset, int32_t whence)
 
 uint8_t *file_buffer_raw_alloc(void)
 {
-    return (uint8_t *)AllocMem(FILE_BUFFER_BYTES, MEMF_ANY);
+    return (uint8_t *)AllocMem(FILE_BUFFER_BYTES, MEMF_ANY | MEMF_REVERSE);
 }
 
 void file_buffer_raw_free(uint8_t *data)

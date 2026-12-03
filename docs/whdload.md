@@ -31,16 +31,18 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
 - **Release image (MEASURED):**
   - `.text` 4,130,108 bytes, `.rodata` 6,508 and `.bss` 420,528;
   - guest RAM 1,114,128 bytes with the state block, and the EMS store 1,048,576.
-- **Free low-water marks (MEASURED, 2026-11-19):**
+- **Free low-water marks (MEASURED, 2026-12-03):**
   - Setup: the `MemFree` slave, 68030 without MMU, 8 MiB Zorro II plus 16 MiB Zorro III
-    Fast, Kickstart 40.68.
-  - The lowest largest free chunk was 1,485,336 bytes Fast and 1,846,264 bytes Chip, the
-    same after 3,000 and 30,000 fields.
+    Fast, Kickstart 40.68, 3,000 fields.
+  - The lowest largest free chunk was 1,423,080 bytes Fast and 1,321,976 bytes Chip, with
+    the Sound Blaster block cache's 512 KiB of Chip held.
   - Without input, that run covers the logo, the intro and the attract sequence. Flight's
     temporaries are not in it: the effect prerender's 256 KiB render buffer and the
-    `sfx.cache` image. The run predates the Sound Blaster build, whose block cache takes
-    512 KiB of Chip ([translator design](translator-design.md), Speech: play), so about
-    1.32 MB of Chip stays in the largest chunk (DERIVED: 1,846,264 − 524,288).
+    `sfx.cache` image.
+  - The file read-ahead buffers (8 KiB per open handle) come from the top of memory
+    (`MEMF_REVERSE`), so freeing them leaves no hole below those large allocations.
+    Taking them from the top changed neither mark in this run (MEASURED, the same
+    run with `MEMF_ANY` only).
 - **Host:** 8.5 MiB of ExpMem does not fit in an 8 MiB Zorro II board, so WHDLoad needs more
   than 8 MB Fast RAM. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
   (MEASURED). This misses the 8 MB target (`docs/design.md`, Memory).
