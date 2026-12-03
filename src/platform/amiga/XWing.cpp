@@ -483,6 +483,14 @@ void XWing::endIO()
     Forbid();
     RemIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Disable();
+    // A sound interrupt still in Exec's queue (caused, not yet dispatched) leaves
+    // it: our SOFTINT vector would never dispatch it, and the next window's
+    // beginIO, which resets the node's type, and Cause would link it twice. The
+    // field task does that field's work.
+    if (ioAudioInterrupt.is_Node.ln_Type == NT_SOFTINT) {
+        Remove(&ioAudioInterrupt.is_Node);
+        ioAudioInterrupt.is_Node.ln_Type = NT_INTERRUPT;
+    }
     AmigaHardware::setInterrupts(INTF_ALL, false);
     takeVectors();
     uint32_t fields = GfxBase->VBCounter - ioFrames;
