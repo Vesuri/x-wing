@@ -49,8 +49,10 @@ static const unsigned char copy_sha[COPIES][32]={
 static const char *const directory[5]={0,"","RESOURCE","MISSION","CP"};
 /* The configuration the original installer writes for the Sound Blaster
  * (its "SoundBlaster" entry, docs/dos-reference.md; the release image is the
- * Sound Blaster build): LANDRU.CFG with ADLIB_W.IMS's driver, and OPTIONS.CFG
- * as a copy of the installed FASTNO.CFG. */
+ * Sound Blaster build): LANDRU.CFG with ADLIB_W.IMS's driver; OPTIONS.CFG as
+ * a copy of the installed FASTYES.CFG, digital sound effects on, where the
+ * original installer copies FASTNO.CFG (owner decision 2026-12-03,
+ * docs/design.md). */
 static const char landru[]="adlib_w\r\nFAST\r\nems\r\ndiff\r\n";
 
 typedef struct {
@@ -250,7 +252,7 @@ int install_data(const char *source,const char *dest,const char *temp)
         if(!io_close(&out)) goto done;
         io_close(&loose.f); files++;
     }
-    if(!path(target,dest,"FASTNO.CFG") || !io_open(&loose.f,target,0) || loose.f.size>sizeof buffer
+    if(!path(target,dest,"FASTYES.CFG") || !io_open(&loose.f,target,0) || loose.f.size>sizeof buffer
        || !io_read(&loose.f,buffer,loose.f.size) || !io_close(&loose.f)) goto done;
     if(!write_file(dest,"LANDRU.CFG",landru,sizeof landru-1) || !write_file(dest,"OPTIONS.CFG",buffer,loose.f.size)) goto done;
     files+=2;

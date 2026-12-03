@@ -15,10 +15,11 @@ five DOS 1.0 floppies (`disk1.img`..`disk5.img` FAT12 images, or the files
   - the 279 archived files and the 3 copies;
   - the Sound Blaster configuration the original installer writes (the release image is
     the Sound Blaster build): `LANDRU.CFG` with `adlib_w`, plus `OPTIONS.CFG` as a copy of
-    `FASTNO.CFG`.
+    `FASTYES.CFG`, digital sound effects on (the original installer copies `FASTNO.CFG`;
+    owner decision 2026-12-03, `docs/design.md`).
 
   That makes 284 files, the tree of `manifest/dos-installed.sha256` and
-  `manifest/dos-configured-sb.sha256`.
+  `manifest/dos-configured-sb.sha256` but for `OPTIONS.CFG`.
 - **Original data:** none, except the position code's value order
   (`docs/design.md`, "Installer's position code").
 - **Safety:** the destination must be new. On failure or Ctrl-C, the files and drawers

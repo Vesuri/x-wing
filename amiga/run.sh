@@ -32,6 +32,9 @@ mkdir -p "$DH0/c" "$DH0/s" "$DH1" "$RUN/state"
 printf 'C:SetPatch QUIET\ncd dh1:\nXWing %s\n' "${XWING_ARGS:-}" > "$DH0/s/startup-sequence"
 cp -f "$SETPATCH" "$DH0/c/SetPatch"
 rsync -a --delete "$GAME/" "$DH1/"
+# Digital sound effects on, as the release installer configures it (owner decision
+# 2026-12-03, docs/design.md); debug.sh keeps the reference's configuration.
+[ -f "$DH1/FASTYES.CFG" ] && cp -f "$DH1/FASTYES.CFG" "$DH1/OPTIONS.CFG"
 # The program goes on the boot volume's C:, run by name as before: the game
 # directory stays the guest's C:\XWING entry for entry (its find-first scans
 # count the entries).

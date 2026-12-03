@@ -29,6 +29,15 @@ def tree(base):
     return {p.relative_to(base).as_posix().upper(): p for p in base.rglob('*') if p.is_file()}
 
 
+def installed(reference):
+    """What X-WingInstallData writes: the configured tree, with OPTIONS.CFG a copy of
+    FASTYES.CFG (digital sound effects on; owner decision 2026-12-03, docs/design.md)
+    where the original installer's Sound Blaster entry copies FASTNO.CFG."""
+    files = tree(reference)
+    files['OPTIONS.CFG'] = files['FASTYES.CFG']
+    return files
+
+
 def fat12_file(image, name):
     """A file of a FAT12 image, read independently of the helper."""
     b = image.read_bytes()
@@ -80,9 +89,9 @@ def main():
             return d
 
         def verify(dest):
-            got = tree(dest)
-            assert got.keys() == expected.keys(), sorted(got.keys() ^ expected.keys())[:10]
-            for k, p in expected.items():
+            got, want = tree(dest), installed(REFERENCE)
+            assert got.keys() == want.keys(), sorted(got.keys() ^ want.keys())[:10]
+            for k, p in want.items():
                 assert got[k].read_bytes() == p.read_bytes(), k
 
         disks = [i.read_bytes() for i in images]

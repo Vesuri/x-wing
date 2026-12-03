@@ -5,7 +5,9 @@ floppies with `X-WingInstallData` (`tools/install-data`). The installer writes t
 284 files the original `INSTALL.EXE` installs and configures for the Sound Blaster under
 DOSBox-X (its "SoundBlaster" entry: `LANDRU.CFG` with `adlib_w`, `OPTIONS.CFG` a copy of
 `FASTNO.CFG`; MEASURED: `manifest/dos-configured-sb.sha256`,
-`docs/dos-reference.md`).
+`docs/dos-reference.md`), but for `OPTIONS.CFG`: a copy of `FASTYES.CFG`, which differs
+from `FASTNO.CFG` only in byte 14, digital sound effects on (owner decision 2026-12-03,
+[design](design.md)).
 
 ## Pipeline
 

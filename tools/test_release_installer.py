@@ -13,7 +13,8 @@ Modes: fresh (images), files (XWING.001-005 and disk 1's files), keep (Use
 existing), replace (images over a damaged install), upgrade (beside 0.1's XWing
 drawer, AdLib setup: a new X-Wing drawer from the images, the old pilots and films
 copied), remove, bad-disks (Replace with a corrupted image). X-WingInstallData runs on the emulated
-68020; installed game files must equal the configured DOS install, pilots
+68020; installed game files must equal the configured DOS install (OPTIONS.CFG
+a copy of FASTYES.CFG: test_install.installed), pilots
 must survive Keep and Replace, and a refused source must leave the install as
 it was. Inputs are local: the floppy images and the configured DOS install
 (as tools/install-data/test_install.py), Installer 43, WHDLoad, Kickstart 3.1,
@@ -31,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/install-data'))
-from test_install import COPIED, FILES, IMAGES, REFERENCE, fat12_file  # noqa: E402
+from test_install import COPIED, FILES, IMAGES, REFERENCE, fat12_file, installed  # noqa: E402
 from test_install import tree as host_tree  # noqa: E402
 from package_release import PREFIX, members  # noqa: E402
 
@@ -248,7 +249,7 @@ def main():
         assert {'Install', 'X-Wing', 'X-Wing.slave', 'X-WingInstallData'} <= PACKAGE.keys(), sorted(PACKAGE)
     else:
         PACKAGE.update(members(ROOT / 'amiga/out/XWing-release.exe'))
-    REFERENCE_FILES.update(host_tree(REFERENCE))
+    REFERENCE_FILES.update(installed(REFERENCE))
     assert len(REFERENCE_FILES) == FILES, len(REFERENCE_FILES)
     (ROOT / 'tmp').mkdir(exist_ok=True)
     for mode in args.modes:
