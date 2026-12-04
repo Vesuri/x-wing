@@ -88,6 +88,38 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        `reference_blocks`), so no pinned window hits, and a hit's cost, the check's Fast
        RAM reads, is INFERRED.
 
+   18. The flight's top costs in the owner's play (2026-12-04): PC samples of three 15 s
+       windows of a historical mission, a nebula, a large vector ship and a hyperspace
+       jump, 1,687 samples pooled; FS-UAE's 68030 at full speed, not cycle exact, so the
+       shares are indicative and below about 2% are noise (MEASURED; the method in this
+       step's commit). The image was the tree at `7a2f625` with the object scan native,
+       not taken, added. Ranked by pooled share, the range over the three windows after it:
+       1. FLIGHT's scanline walk, 21.5% (17–28%): the `span_walk` native, its span sorts,
+          `vram_span` and +22541's setup; step 13's redesign.
+       2. The scaled sprite draw, 12.9% (0–26%, the nebula the most): the cell walk's
+          fills +24A4F 4.5% (8.2% in the nebula), the largest generated routine in play,
+          +235FE 1.5%, and the `sprite_row` native 6.1%; step 13's rest of the draw.
+       3. The C2P, 7.9% (7–9%).
+       4. The music driver, 7.2% (6–10%), spread over its routines, +017E0 the most (1.8%),
+          with the OPL waits native in.
+       5. Loading in hyperspace, 6.1% (16.6% of its window): XWING.EXE+02670, the C
+          library's byte read from a buffer (INFERRED from its code), 4.2% of the window;
+          FLIGHT.OVL+30EF8, which builds a file name with string copies, 7.0%; and the
+          refills through `XWing::beginIO` and INT 21h.
+       6. The polygon and object routines still generated, about 6%, none above 1.2%:
+          +1C288, +26A20, +1D846, +1A1FE, +03710, +1F751.
+       7. The starfield native, 3.6%.
+       8. The coverage scan native, 3.1% (6.0% in the nebula).
+       9. The edge projection, native and its generated callers, 2.8%.
+       10. The proximity native, 2.3% (4.1% in the nebula).
+       The object scan +06344 took 1.2% with its native in, outside the ten. Items 7 to 10
+       and parts of 1 and 2 are natives already, and a native that transcribes the
+       original saves at most about a fifth of its routine without moving the frame time
+       ([perf-method](perf-method.md#steps)), so their gains need other algorithms. Beside
+       the frame: entering the flight, the effects' prerender held the screen for at least
+       739 fields (15 s) at full emulator speed, about 87% of that window's samples in the
+       FM effect render. Whether P8's end waits for this step is the owner's call.
+
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
    dropped (owner decision 2026-12-04, `docs/design.md`), and the ES guard's cache hit on
