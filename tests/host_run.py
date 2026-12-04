@@ -1563,6 +1563,14 @@ class Host:
 
         @U.CODE_CB
         def hit(h, addr, size, user):
+            try:
+                key_step(addr)
+            except Exception as e:  # ctypes drops exceptions raised in hooks
+                self.irq_lost = f"key script: step {self.step}: {e!r}"
+                self.halted = True
+                self.e.stop()
+
+        def key_step(addr):
             if self.step == len(steps):
                 return
             (lab, _, n), key = steps[self.step]
@@ -1760,13 +1768,22 @@ def milestone_script(name: str, bypassed: bool = False) -> dict:
             "frame": r["vga_mode"] == "13"}
 
 
+def milestone_row(name: str) -> dict:
+    return {r["name"]: r for r in csv.DictReader(TABLE.open())}[name]
+
+
 def host_reference(milestone: str, bypassed: bool = False) -> Path:
     """The newest host reference run's trace (tools/reference.py --polls; bypassed:
     --polls --bypass, the port's copy-protection bypass applied in the reference)
     recorded with make gen's poll points, else the newest (poll_problems decides), so
     the arms of a measurement each find their own."""
     sb = "sb" if SB else ""
-    runs = sorted(RUNS.glob(f"{sb}{'hostb' if bypassed else 'host'}-*-{milestone}"))
+    # SB past the screen: `--polls` records bypassed runs as sbhost-, `--polls --bypass`
+    # as sbhostb- (tools/reference.py); either is a bypassed reference, the newest first
+    kinds = ("host", "hostb") if SB and bypassed and milestone_row(milestone)["bypass"] \
+        else ("hostb" if bypassed else "host",)
+    runs = sorted((r for k in kinds for r in RUNS.glob(f"{sb}{k}-*-{milestone}")),
+                  key=lambda r: r.name.split("-", 1)[1])
     if not runs:
         raise SystemExit(f"no host reference for {milestone}: python3 tools/reference.py --polls "
                          f"{'' if SB else '--adlib '}{'--bypass ' if bypassed else ''}{milestone}")
@@ -2226,7 +2243,8 @@ def main(argv=None) -> int:
     ap.add_argument("--bypass", action="store_true",
                     help="the copy-protection hook replaces the screen: at "
                          f"{BYPASS_MILESTONE} lockstep to it, then the state at the return "
-                         "outside the screen's; past it, lockstep with the bypassed reference")
+                         "outside the screen's; past it, lockstep with the bypassed reference "
+                         "(the Sound Blaster build past it: always, as its references are)")
     ap.add_argument("--save", action="store_true",
                     help="save at the milestone's resume point (tests/host_resume.py POINTS), "
                          "kept if the run passes")
@@ -2698,7 +2716,9 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
           resume: bool = False, plant: str | None = None) -> list[str]:
     # past the screen (BYPASS_MILESTONE's return) the bypassed port runs in lockstep
     # with the bypassed reference (owner decision 2026-11-08): no state is exempt
-    late = bypass and milestone != BYPASS_MILESTONE
+    # the Sound Blaster references past the screen are all bypassed (tools/reference.py
+    # bypassed(): the SB machine's question is not the AdLib one's), with or without --bypass
+    late = milestone != BYPASS_MILESTONE and (bypass or (SB and bool(milestone_row(milestone)["bypass"])))
     script = milestone_script(milestone, bypassed=late)
     script["screen"] = screen
     frame = script["frame"]
@@ -2931,7 +2951,9 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
 
 def resume_plants(milestone: str, bypass: bool) -> int:
     """The resume's refusal controls on the milestone's save against this image."""
-    late = bypass and milestone != BYPASS_MILESTONE
+    # the Sound Blaster references past the screen are all bypassed (tools/reference.py
+    # bypassed(): the SB machine's question is not the AdLib one's), with or without --bypass
+    late = milestone != BYPASS_MILESTONE and (bypass or (SB and bool(milestone_row(milestone)["bypass"])))
     path = save_path(milestone, late)
     saved = pickle.loads(gzip.decompress(path.read_bytes()))
     trace = host_reference(milestone, bypassed=late)

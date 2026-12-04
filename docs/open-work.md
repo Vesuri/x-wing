@@ -117,11 +117,3 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      included (owner, 2026-12-01; step 15); the gate's mouse, analog and digital joystick
      checks are left.
    Acceptance: the P9 gate in the port plan.
-3. The m08 key script against its references: `reference/milestones.csv` types m04's
-   registration keys (`b r i g g i a enter`), but neither Sound Blaster m08 reference
-   (2026-11-26, 2026-12-02) records them (12 key releases, the script's 20 presses without
-   the mouse), so host lockstep to m08 runs out of releases (an ignored callback exception
-   in `tests/host_run.py` `hit`) and diverges at the name's first key (INT 16h AH=0: AX
-   3062h against the reference's 266Ch; MEASURED, `--sb-race` 2026-12-02). Until it is
-   fixed, `--sb-race` never reaches a clip pause, and the IRQ 7 count of block ends owed
-   (`rt_sb_playing`) has no race check; the callback's exceptions should stop the run.

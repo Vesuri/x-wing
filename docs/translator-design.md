@@ -936,7 +936,11 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   hold with no post left. A post at the pause itself is not this race: the driver sets IF
   again before the mask, so the end is the original's to take, and lockstep then diverges.
   Its control, `sb-race-late`, posts after the stop's 22Eh read, where the raise stays
-  latched and must fail the check. The IVT holds the reference BIOS's vectors 0Ah,
+  latched and must fail the check. MEASURED at m08 (2026-12-04): one end posted after a
+  clip pause, none left, lockstep clean; the control left its one post untaken and failed.
+  Past the protection screen the Sound Blaster references are all bypassed
+  (`tools/reference.py`), so the host run takes their key script and bypass with or
+  without `--bypass`; an exception in its key-script hook stops the run as a problem. The IVT holds the reference BIOS's vectors 0Ah,
   0Bh, 0Dh and 0Fh, which the detection reads and restores.
 - Proof (`translator/irq.py`): the tick reaches CT-VOICE's far entry (`+05AE4`) through
   queued requests and the flight callback. Its calls through tables are `irq-hooks.csv`
