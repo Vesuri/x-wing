@@ -53,16 +53,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
       141; the game waits on a timer, DERIVED from the same pace at 0 and 6.8 sprite
       decodes a frame; MEASURED), in the film still open. An intro meter window (which
       milestone: the owner's choice).
-   12. Smaller translator items, priced on step 11's m17 meter with
-       `tools/overhead_census.py --match` and the meter's forms (DERIVED; the owner's call
-       which, if any, to take): the DF test before each string instruction with its
-       branch, 0.60% of the generated model cycles (277,303 tests; six STD sites, so
-       dropping it needs DF proved clear at the site); the return check after each near
-       call, 0.9% (needs the callee's return proved); string flags through `G_FL`, part
-       of its 0.64% of stores and 0.37% of loads (SCASB and SCASW about a third of the
-       executions); REP's fixed setup at short counts, part of REP MOVSW's and REP
-       STOSW's 1.53% (MEASURED, the meter's forms). An index address that repeats the
-       one d7 holds is already dropped within a run (`translator/reuse.py`, R13).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
        decoder, sprite draw and bitmap zoomer's draw, FLIGHT's span sorts, its scaled sprite row and cell operand patcher, its vertex transform, its edge
@@ -99,8 +89,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        RAM reads, is INFERRED.
 
    The census puts about 28% of the film's generated model cycles in translation
-   overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
-   m17, and the ES guard's cache hit on the main path cost m17 3.2%
+   overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
+   dropped (owner decision 2026-12-04, `docs/design.md`), and the ES guard's cache hit on
+   the main path cost m17 3.2%
    ([perf-method](perf-method.md#steps)); the film's further gains need the natives.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible image,
