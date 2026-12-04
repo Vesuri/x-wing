@@ -691,7 +691,13 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   proximity test, FLIGHT.OVL+06D44 after the frame of +06D3C to +06D81, no contact, and
   the exit +06FBB, contact, with its distance estimate +08988 and the size helpers
   XWING.EXE 0141:24DA and 0141:24F8 inside, the calls' words left below SP,
-  `src/runtime/compute_proximity.s`, `make t-proximity`); the SWOTL entries below
+  `src/runtime/compute_proximity.s`, `make t-proximity`) and `getc_loop` (P8 step 18:
+  FLIGHT's file loader's byte loop, FLIGHT.OVL+30FE5 to +3101A with the C library's getc
+  XWING.EXE 0141:1260 inside, each run the bytes the stream's buffer holds copied in one
+  block, shifted when DI is not 0; the exit +30FF7 run through, getc's refill
+  XWING.EXE+02686 a stop left to the generated code and its INT 21h read; a destination
+  at ES D001h and above through the EMS guard, `src/runtime/compute_getc.s`,
+  `make t-getc-loop`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
@@ -715,7 +721,9 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   handled result; admission proves the reachable flow (`compute.validate`: loops,
   callees, several returns, continuation `exits`, re-entry hooks `entries`; an exit
   marked `+` is one the native may also run past, and the walk goes on past it, so
-  the body holds the code the native runs beyond it). It
+  the body holds the code the native runs beyond it; `stops`, with a `+` exit only, names
+  nodes the native never runs: it stops at the exit before the guest would reach them,
+  the walk ends there and they stay generated outside the body, each required reached). It
   leaves the guest return and check generated. A row is atomic to the interrupt
   (irq-plan RC5): its body's loop heads leave the sync set in both arms. U8: REP,
   the divide-fault edge as a decline edge, every root return a resume

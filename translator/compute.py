@@ -52,7 +52,7 @@ class Region(NamedTuple):
     walks: tuple = ()   # root calls of the D16 cell walk (user 2026-10-27), ascending
 
 
-def validate(p, first, resume, end=None, endpoint=False, exits=(), entries=(), through=()):
+def validate(p, first, resume, end=None, endpoint=False, exits=(), entries=(), through=(), stops=()):
     """Prove a compute region (RC5): resolved flow, no effects, transitively.
 
 Nothing observes a row's intermediate state, so loops are allowed; their heads
@@ -66,7 +66,10 @@ resume too: a native may continue there in generated code. Interior entries
 still execute generated code normally; `entries` (I10) are re-entry hooks of
 this row, walked as roots like `first`. An exit in `through` is one the native
 may also run past (it stops there only when it declines what follows): the walk
-goes on past it, so the body holds the code the native runs beyond it.
+goes on past it, so the body holds the code the native runs beyond it. A `stops`
+node (callees included) is one the native never runs: wherever the guest would
+reach it, the native has stopped at a run-through exit before (its oracle's
+check); the walk ends there, so its code stays generated and outside the body.
 
 Code writes and the cell walk (user 2026-10-27): a root near call whose only
 targets are a D16 cell walk (and the unresolved rest of an indirect call) is
@@ -88,6 +91,12 @@ The walk is no callee here: its cells are not guest IR (D16).
     through = set(through)
     if through - set(exits):
         raise LowerError('compute: a run-through exit is no exit')
+    stops = set(stops)
+    if stops and not through:
+        raise LowerError('compute: stops need a run-through exit')
+    if stops & ({first, resume, *exits, *entries}):
+        raise LowerError('compute: a stop is the row\'s entry, endpoint or re-entry')
+    stopped = set()
     for target in exits:
         insn = p.node_insn(target)
         if target == first or target[0] != first[0] or insn is None or insn.op in RETURNS:
@@ -110,6 +119,9 @@ The walk is no callee here: its cells are not guest IR (D16).
                     continue
             if endpoint and not root and n in endpoints:
                 raise LowerError(f'compute: continuation endpoint in callee {n}')
+            if n in stops:
+                stopped.add(n)
+                continue
             if n in nodes:
                 continue
             if not isinstance(n, tuple) or n not in p.succ or p.node_insn(n) is None:
@@ -155,6 +167,8 @@ The walk is no callee here: its cells are not guest IR (D16).
         root |= function(entry, True, frozenset())
     if endpoint and reached != endpoints:
         raise LowerError('compute: continuation endpoint is unreachable')
+    if stopped != stops:
+        raise LowerError(f'compute: stop is unreachable: {sorted(stops - stopped)}')
     body = frozenset(root.union(*(c for c in callees.values() if c)))
     return Region(body, tuple(sorted(rets)), tuple(sorted(root & set(getattr(p, 'loops', ())))),
                   tuple(sorted(walks)))

@@ -103,9 +103,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        4. The music driver, 7.2% (6–10%), spread over its routines, +017E0 the most (1.8%),
           with the OPL waits native in.
        5. Loading in hyperspace, 6.1% (16.6% of its window): XWING.EXE+02670, the C
-          library's byte read from a buffer (INFERRED from its code), 4.2% of the window;
-          FLIGHT.OVL+30EF8, which builds a file name with string copies, 7.0%; and the
-          refills through `XWing::beginIO` and INT 21h.
+          library's byte read from a buffer, 4.2% of the window; FLIGHT.OVL+30EF8, the
+          file loader around it, 7.0%; and the refills through `XWing::beginIO` and INT
+          21h. Native since (`getc_loop`, owner decision 2026-12-04): the byte loop copies
+          a run of the buffer in one block, the refills stay generated; its gain is not
+          measured (the meter's windows hold no load).
        6. The polygon and object routines still generated, about 6%, none above 1.2%:
           +1C288, +26A20, +1D846, +1A1FE, +03710, +1F751.
        7. The starfield native, 3.6%.
