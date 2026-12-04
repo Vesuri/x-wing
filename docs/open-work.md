@@ -149,3 +149,13 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      included (owner, 2026-12-01; step 15); the gate's mouse, analog and digital joystick
      checks are left.
    Acceptance: the P9 gate in the port plan.
+3. Iteration speed (owner, 2026-12-04: a small change takes too long to get in). In place:
+   `make gen` takes the IRQ0 footprint proof, about 820 of its 975 s on the loaded machine
+   (MEASURED, 2026-12-04), from `build/irq-proof` when its inputs are unchanged
+   (`translator/gen.py` `proved`, `make t-proof-cache`). Still open:
+   - host lockstep across a sync-set change: a reference interrupt at a poll point a
+     compute row drops replayed at the row's next endpoint, so a new row needs no new
+     reference (`tests/host_run.py --row-defer`);
+   - the rest of gen by module: the translation of one module and the one assembly
+     (FRONTEND.OVL's 35.7 s under cProfile, the assembly 55.6 s; MEASURED) are still redone in full;
+   - entry states for a native's oracle and lockstep without a run from boot.

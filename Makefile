@@ -23,6 +23,7 @@ help:
 	@echo 'make gen                    translate the in-scope modules -> build/gen (audit, coverage)'
 	@echo 'make gen-check              G1: headers, digests and byte-identical regeneration of build/gen'
 	@echo 'make gen-fresh              G1 headers and digests only (what make host and make amiga run)'
+	@echo 'make t-proof-cache          the IRQ0 proof cache of make gen: its key and store (t-sab-proof-cache: plants)'
 	@echo 'make test-m68k              gate 4: gen-check, then 68020 differential, blocks, guards, sabotage'
 	@echo 'make host                   link generated program + runtime for Unicorn 68020 -> build/host/xwing.elf'
 	@echo 'make test-host              gate 5 host: lockstep to m01 against its host reference (tests/host_run.py)'
@@ -145,6 +146,12 @@ M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
+# The IRQ0 proof's cache (translator/gen.py proved): its key and store, with a stand-in
+# proof; the sabotage plants a key missing an input and a cache ignoring the key.
+t-proof-cache:
+	$(call RUN,proof-cache,python3 tests/test_proof_cache.py)
+t-sab-proof-cache:
+	$(call RUN,sabotage-proof-cache,python3 tests/test_proof_cache.py --sabotage)
 gen-check:
 	@$(ENV) python3 -m translator.check gen --regen
 # The image builds need only fresh, unedited build/gen (G1 headers and digests);

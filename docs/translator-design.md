@@ -346,7 +346,10 @@ diffs directly); relocated words in instructions are emitted as
   (equates, runtime xrefs, includes, dispatch table, `load_segment`,
   `overlay_table`), header = SHA-256 of translator sources, annotations and
   input image (`make gen-fresh`; `make gen-check` also regenerates and requires
-  byte-identical output). One assembly unit (`vasm -Felf`), linked with the
+  byte-identical output). The IRQ0 proof's outputs (sync points, footprint rows) are
+  kept in `build/irq-proof` by a digest of the same inputs and taken from there by a
+  generation with that digest (`proved`, `make t-proof-cache` and its sabotage);
+  `python3 -m translator.gen --reprove` proves regardless. One assembly unit (`vasm -Felf`), linked with the
   runtime: `make host` (`build/host/xwing.elf`), `make amiga`; both check only
   `gen-fresh`. After `elf2hunk`, `tools/hunk_relocs.py` splits any RELOC32 block
   of more than 65535 offsets: Kickstart 3.1's LoadSeg counts them in 16 bits and

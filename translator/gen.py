@@ -16,7 +16,9 @@ expected value fails, and the coverage report (G6): executed instruction
 starts of the trace corpus as translated / self-modified (D16, the cell
 walk) / HLE / unclassified; unclassified ones fail. Writes
 build/gen/irq-footprint.csv (translator/irq.py, docs/irq-plan.md I2); a
-footprint violation fails generation.
+footprint violation fails generation. A passed proof's outputs are kept in
+build/irq-proof by the digest of its inputs (proved): a generation with the same
+inputs takes them from there. `--reprove` proves regardless.
 
 Copied from Secret Weapons of the Luftwaffe's translator/gen.py (commit pinned in
 manifest/references.tsv) and adapted to X-Wing's names; the IRQ0 footprint proof
@@ -90,6 +92,57 @@ def digest_bytes(f) -> bytes:
             if i < len(r):
                 r[i] = "1" if r[i] else ""
     return "\n".join("\0".join(r) for r in rows).encode()
+
+
+PROOF_CACHE = image.REPO / "build/irq-proof"
+
+
+def proof_key() -> str:
+    """The proof's inputs: every module's (the translator sources, tools/xwing_model.py,
+    annotations/ with prose as presence, the module files of the build's scope and
+    driver) and the lowering's plant switch."""
+    from .lower import VRAM_PLANT
+    h = hashlib.sha256(f"vram plant {VRAM_PLANT}\0".encode())
+    for m in (*image.SCOPE, PROGRAM):
+        h.update(f"{m}\0{inputs_digest(m)}\0".encode())
+    return h.hexdigest()
+
+
+class CachedProof:
+    """A passed proof's outputs, as stored by proved()."""
+    def __init__(self, data: dict):
+        self.data = data
+
+    def sync_points(self) -> dict:
+        return {(m, o): k for m, o, k in self.data["sync"]}
+
+    def rows(self) -> list[str]:
+        return list(self.data["rows"])
+
+    def summary(self) -> str:
+        return self.data["summary"] + " (cached)"
+
+
+def proved(units, cache: Path | None = PROOF_CACHE):
+    """irq.prove on the program with loop heads only. The outputs of a passed proof are
+    kept by proof_key(), the one entry of `cache`; the same key gives them back unproved
+    (a pure function of the keyed inputs). A violation stores nothing and fails."""
+    import json
+    key = proof_key()
+    f = cache / f"{key}.json" if cache else None
+    if f and f.exists():
+        return CachedProof(json.loads(f.read_text()))
+    p = irq.prove(emit.Program(units, sync={}))
+    if f:
+        data = {"sync": [[m, o, k] for (m, o), k in p.sync_points().items()],
+                "rows": p.rows(), "summary": p.summary()}
+        cache.mkdir(parents=True, exist_ok=True)
+        for old in cache.glob("*.json"):
+            old.unlink()
+        tmp = f.with_suffix(".part")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(f)
+    return p
 
 
 def header(module: str, body: bytes) -> bytes:
@@ -186,7 +239,7 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
     if program is None:
         # I2/I8: the footprint proof on the program with loop heads only gives the
         # sync points (irq.Proof.sync_points); they are leaders of the generated one
-        proof = irq.prove(emit.Program(units, sync={}))
+        proof = proved(units)
     prog = program if program is not None else emit.Program(
         units, sync=proof.sync_points() if proof else {})
     total, per = Counter(), {}
@@ -294,7 +347,11 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--no-coverage", action="store_true")
+    ap.add_argument("--reprove", action="store_true", help="prove the IRQ0 footprint, cache or not")
     args = ap.parse_args()
+    if args.reprove:
+        for old in PROOF_CACHE.glob("*.json"):
+            old.unlink()
     units, total, per = generate(args.out)
     failed = audit(total, per)
     if args.no_coverage:
