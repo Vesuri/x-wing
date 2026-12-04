@@ -642,7 +642,12 @@ handler reads: sync for the declared span).
   reference takes interrupts only at sync points, `build/gen/poll-points.csv`, IRQ0
   edges only the gate held raised again in order, `dosbox-x-xwing-irq0-backlog.patch`;
   a key at a blocking read's poll point waits there for its IRQ1, `dosbox-x-xwing-key-wait.patch`;
-  references are re-recorded when the sync set changes, irq-plan RC3).
+  references are re-recorded when the sync set changes, irq-plan RC3, but for a compute
+  row's: a reference interrupt at a point a row's body drops, its loop heads and
+  row accesses, is posted at the row's next endpoint after the same service event, so
+  a reference recorded before the row stands, `tests/host_run.py` `row_deferrals`;
+  `--row-defer --reference RUN` checks a run against such a reference, its control
+  replaying the interrupts at the dropped points, which must fail).
 - IRQ0 footprint (irq-plan I2, `translator/irq.py`, run by `make gen`): the guest
   handler's memory, ports, IF changes, hooks and runtime calls, register
   transparency proved over the lifted IR; every main-code access classified

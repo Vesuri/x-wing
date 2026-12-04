@@ -300,7 +300,7 @@ def poll_rows(data: bytes) -> set[tuple[str, int, str]]:
 
 
 def poll_problems(summary: dict, trace: Path, current: bytes | None = None,
-                  sets: Path = POLL_SETS) -> list[str]:
+                  sets: Path = POLL_SETS, dropped: frozenset = frozenset()) -> list[str]:
     """The reference's poll points (its tracer delivers hardware interrupts only
     there) against make gen's. Another set stands where the reference's run
     executed no point that differs, added, removed or of another kind (the
@@ -308,7 +308,9 @@ def poll_problems(summary: dict, trace: Path, current: bytes | None = None,
     interrupts at the same instructions. The reference's set comes from
     build/poll-sets by its fingerprint; a set not there, or a module without its
     executed map, is a problem, but for a module the run never loaded (not in
-    its modules.csv)."""
+    its modules.csv). `dropped`: the points a compute row's body drops (row_deferrals):
+    the reference's interrupts there are posted at the row's next endpoint, so its run
+    may have executed them."""
     current = POLLS.read_bytes() if current is None else current
     want = int(summary.get("polls", "0"), 16)
     if want == fnv(current):
@@ -323,7 +325,7 @@ def poll_problems(summary: dict, trace: Path, current: bytes | None = None,
         if listed.exists() else None
     ran, problems = {}, []
     for m, o, k in sorted(differ):
-        if loaded is not None and m not in loaded:
+        if loaded is not None and m not in loaded or (m, o) in dropped:
             continue
         if m not in ran:
             f = trace / f"executed-{m}.bin"
@@ -335,6 +337,32 @@ def poll_problems(summary: dict, trace: Path, current: bytes | None = None,
             problems.append(f"poll point {m}+{o:05X} ({k}) differs from the reference's and "
                             "its run executed it: rerun tools/reference.py --polls")
     return problems
+
+
+ROW_END = "@end"   # a deferred interrupt's label: the row's first label + ROW_END
+
+
+def row_deferrals() -> tuple[dict, dict]:
+    """The nodes of the compute rows' bodies (emit.Program compute_bodies), each to its
+    row, and per row its endpoint labels. A reference may have taken an interrupt at a
+    poll point there (recorded before the row existed): the row is atomic to the
+    interrupt (RC5, its body proved apart from the IRQ0 footprint), and every path out
+    of its body passes an endpoint first (compute.validate), so the interrupt is posted
+    at the row's next endpoint after its service event, its visit count unchecked; the
+    next poll point takes it, as production would (docs/translator-design.md)."""
+    p = emit.Program()
+    dropped = {n: row for row, region in p.compute_bodies.items() for n in region.body}
+    ends = {emit.label(*row) + ROW_END: [emit.label(*r) for r in p.compute_bodies[row].returns]
+            for row in set(dropped.values())}
+    return dropped, ends
+
+
+def defer_irqs(irqs: list, dropped: dict) -> list:
+    """The reference's interrupts at row-dropped points relabelled to their row's
+    endpoints (row_deferrals), visits 0."""
+    labels = {emit.label(*n): emit.label(*row) + ROW_END for n, row in dropped.items()}
+    return [(svc, labels[lab], 0, vec) if lab in labels else (svc, lab, hits, vec)
+            for svc, lab, hits, vec in irqs]
 
 
 def fnv(data: bytes) -> int:
@@ -353,6 +381,7 @@ SABOTAGE = {
     "vram-short": "a byte or word store's mark ends at its byte count less one (rt_vram_mark_short's column end)",
     "far": "every dispatch row near-only (rt_dispatch_far must stop, R14e)",
     "retrace": "one VGA status read answered with bit 3 flipped",
+    "row-defer": "interrupts at the poll points a compute row drops replayed there, not at its endpoints",
     "irq-stack": "rt_irq_async runs the IRQ0 handler on the interrupted stack (private SS:SP not set, I4)",
     "irq-state": "rt_irq_async restores no state block after the handler (I4)",
     "irq-sentinel": "rt_irq_async expects another sentinel CS:IP than its frame holds (I4)",
@@ -1668,7 +1697,7 @@ class Host:
         # The poll entry precedes interrupt delivery; _np is the actual
         # instruction continuation, including returns from guarded copies.
         continuations = {}
-        for lab in {r[1] for r in self.irqs} | rep_labels:
+        for lab in {r[1] for r in self.irqs if not r[1].endswith(ROW_END)} | rep_labels:
             for name in (lab + "_np", lab + "_bp_np"):
                 if name in self.syms:
                     continuations[self.syms[name]] = lab
@@ -1713,6 +1742,32 @@ class Host:
             self.e.hook_range(U.HOOK_CODE, hit, a, a)
         for a in {a for _, lab, _, _ in self.irqs for a in at[lab]}:
             self.e.hook_range(U.HOOK_CODE, poll, a, a)
+
+        # a reference interrupt at a point a compute row drops: posted at the row's next
+        # endpoint after its service event (row_deferrals)
+        row_ends = script.get("row_ends", {}) if script else {}
+        ends_at = {}
+        for pseudo in {lab for _, lab, _, _ in self.irqs if lab.endswith(ROW_END)}:
+            for lab in row_ends[pseudo]:
+                for x in (lab, lab + "_bp"):
+                    if x in self.syms:
+                        ends_at.setdefault(self.syms[x], set()).add(pseudo)
+
+        @U.CODE_CB
+        def row_end(h, addr, size, user):
+            try:
+                if self.irq_i == len(self.irqs) or self.sfx_cap:
+                    return
+                svc, lab, _, _ = self.irqs[self.irq_i]
+                if lab in ends_at[addr] and len(self.services) == svc:
+                    post_group(self.r("a7"))
+            except Exception as e:  # ctypes drops exceptions raised in hooks
+                self.irq_lost = f"interrupt replay: {e!r}"
+                self.halted = True
+                self.e.stop()
+
+        for a in ends_at:
+            self.e.hook_range(U.HOOK_CODE, row_end, a, a)
         self.e.hook_range(U.HOOK_CODE, back, self.syms["rt_irq_back"], self.syms["rt_irq_back"])
         self.e.reg_write(U.M68K["sr"], 0x2700)
         self.e.reg_write(U.M68K["a7"], STACK_TOP)
@@ -2220,6 +2275,11 @@ def main(argv=None) -> int:
     ap.add_argument("--sb-race", action="store_true",
                     help="a DSP block end posted at each clip pause must be dropped by the clip "
                          "stop's 22Eh read, lockstep holding (SB build; control: sabotage sb-race-late)")
+    ap.add_argument("--row-defer", action="store_true",
+                    help="the reference's interrupts at poll points a compute row drops posted at "
+                         "its endpoints (row_deferrals), lockstep holding; control: sabotage row-defer")
+    ap.add_argument("--reference", type=Path, metavar="RUN",
+                    help="this reference run (ref/dosbox/runs/NAME) instead of the newest")
     ap.add_argument("--vram-ds-plant", action="store_true",
                     help="the video DS fallback's control (with XWING_VRAM_PLANT=es; vram_ds_plant)")
     ap.add_argument("--sabotage", action="store_true",
@@ -2313,6 +2373,18 @@ def main(argv=None) -> int:
                 missed.append(name)
         print("not caught: " + ", ".join(missed) if missed else "all sabotages caught")
         return 1 if missed else 0
+    ref = args.reference / "trace" if args.reference else None
+    if args.row_defer:
+        problems = check(args.milestone, args.timeout, None, None, trace=ref, bypass=args.bypass)
+        for p in problems:
+            print(p)
+        print(f"host run to {args.milestone} with row deferrals: {'ok' if not problems else 'FAIL'}")
+        try:
+            late = check(args.milestone, args.timeout, None, "row-defer", trace=ref, bypass=args.bypass)
+        except ValueError as e:     # a dropped point's interrupt has no poll label to replay at
+            late = [str(e)]
+        print(f"control row-defer: {len(late)} problems, first: {late[0] if late else '-'}")
+        return 1 if problems or not late else 0
     if args.sb_race:
         if not SB:
             raise SystemExit("--sb-race: the Sound Blaster build's (XWING_DRIVER=ADLIB_W.IMS)")
@@ -2764,10 +2836,14 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     start = (saved["harness"]["services_line"], saved["harness"]["services"]["consumed"]) \
         if saved else (0, 0)
     script["irqs"], script["releases"] = reference_inputs(trace, exact_releases=True, start=start)
+    dropped, script["row_ends"] = row_deferrals()
+    if sabotage != "row-defer":
+        script["irqs"] = defer_irqs(script["irqs"], dropped)
     summary = dict(kv.split("=", 1) for kv in (trace / "summary.txt").read_text().split())
     problems = rearm_problems() + resident_problems(sabotage) + ems_guard_problems(h.elf, sabotage)
     problems += vram_mark_problems(h.elf, sabotage)
-    problems += poll_problems(summary, trace)
+    problems += poll_problems(summary, trace, dropped=frozenset() if sabotage == "row-defer"
+                              else frozenset(dropped))
     h.services_source = ServiceSource(trace, start[0])
     h.services = ServiceLog(iter(h.services_source), h.dead_reads)
     if sfx:
