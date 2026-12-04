@@ -507,6 +507,7 @@ class Host:
         self.exit: int | None = None
         self.services = ServiceLog()  # check() gives it the reference's log
         self.stopped_at: str | None = None
+        self.entries_written = 0       # --entries
         self.stubs = {self.syms[n]: n for n in ("plat_alloc", "plat_free", "plat_open", "plat_create", "plat_read", "plat_write",
                                                 "plat_delete", "plat_seek",
                                                 "plat_calendar_date", "plat_file_stamp", "plat_close", "plat_dir_names", "plat_file_info", "plat_timer_rate", "plat_mouse", "plat_present", "plat_palette",
@@ -1613,6 +1614,16 @@ class Host:
             if self.hits < n:
                 return
             self.step, self.hits = self.step + 1, 0
+            ent = script.get("entries")
+            if key is None and ent:     # --entries: its triggers are the snapshot steps
+                k = self.step - len(script["keys"]) - 1
+                write_entry(self, ent["out"] / f"snap-entry{k}", ent["cs"], ent["ip"],
+                            dict(ent["meta"], entry=k, hits=ent["hits"][k]))
+                self.entries_written = k + 1
+                if self.step == len(steps):
+                    self.stopped_at, self.halted = ENTRIES_STOP, True
+                    self.e.stop()
+                    return
             if isinstance(key, str):
                 if key.startswith('j'):
                     return  # Device effects come from recorded gameport accesses.
@@ -2278,6 +2289,12 @@ def main(argv=None) -> int:
     ap.add_argument("--row-defer", action="store_true",
                     help="the reference's interrupts at poll points a compute row drops posted at "
                          "its endpoints (row_deferrals), lockstep holding; control: sabotage row-defer")
+    ap.add_argument("--entries", nargs=3, metavar=("TAG", "MODULE+HEX", "HITS"),
+                    help="a native's entry states (tools/compute_oracle.py's synthetic format) at "
+                         "the HITS (comma-separated, counted as tools/native_entries.py counts) of "
+                         "MODULE+HEX, in lockstep, to ENTRIES_OUT/native-TAG-MILESTONE/trace")
+    ap.add_argument("--entries-out", type=Path, default=REPO / "ref/dosbox/runs",
+                    help="where --entries writes (default: beside the DOSBox entries)")
     ap.add_argument("--reference", type=Path, metavar="RUN",
                     help="this reference run (ref/dosbox/runs/NAME) instead of the newest")
     ap.add_argument("--vram-ds-plant", action="store_true",
@@ -2375,7 +2392,8 @@ def main(argv=None) -> int:
         return 1 if missed else 0
     ref = args.reference / "trace" if args.reference else None
     if args.row_defer:
-        problems = check(args.milestone, args.timeout, None, None, trace=ref, bypass=args.bypass)
+        problems = check(args.milestone, args.timeout, None, None, trace=ref, bypass=args.bypass,
+                         resume=args.resume)
         for p in problems:
             print(p)
         print(f"host run to {args.milestone} with row deferrals: {'ok' if not problems else 'FAIL'}")
@@ -2399,10 +2417,17 @@ def main(argv=None) -> int:
         return 1 if problems else 0
     if args.screen and args.bypass:
         raise SystemExit("--screen and --bypass exclude each other")
+    entries = None
+    if args.entries:
+        tag, target, hits = args.entries
+        hits = [int(n) for n in hits.split(",")]
+        if min(hits) < 1:
+            ap.error("--entries: hits are 1-based")
+        entries = dict(tag=tag, target=target, hits=hits, out=args.entries_out.resolve())
     problems = check(args.milestone, args.timeout, args.amiga, None, bypass=args.bypass,
                      screen=args.screen, exempt_out=args.exempt_out, sfx=args.sfx_capture,
                      save=args.save, resume=args.resume or bool(args.resume_plant),
-                     plant=args.resume_plant)
+                     plant=args.resume_plant, entries=entries, trace=ref)
     for p in problems:
         print(p)
     print(f"host run to {args.milestone}: {'ok' if not problems else 'FAIL'}")
@@ -2688,6 +2713,50 @@ def frame_view(ram: bytes, pages: dict) -> bytes:
     return bytes(ram)
 
 
+ENTRIES_STOP = "entries"     # Host.stopped_at once --entries wrote its last
+
+
+def flags_word(h) -> int:
+    """The guest FLAGS from the state block, as translator/support.py __flags_word builds it."""
+    from translator.support import _CCR_FLAGS, _PARITY
+    w = 2 | _PARITY[h.state(14, 1)] | _CCR_FLAGS[h.state(16, 1) & 0x0F] | h.state(13, 1) & 0x10
+    w |= (h.state(10, 1) != 0) << 8 | (h.state(11, 1) != 0) << 9 | (h.state(12, 1) != 0) << 10
+    return w | h.state(7, 2)
+
+
+def write_entry(h, out: Path, cs: int, ip: int, meta: dict) -> None:
+    """A native's entry state from the host run in lockstep (--entries), in the oracle's
+    synthetic format (tools/compute_oracle.py load_entry): ram.bin, the guest's first MiB
+    as the guest sees it (the frame pages not copied in from their store pages);
+    regs.json with CS:IP the instruction's and FLAGS from the state block; ems.json,
+    each frame page's store page as [0, page] (null: unmapped); host.json, the run."""
+    g = h.guest_regs(0)
+    regs = {n: g[n] for n in REGS + ("es", "ss", "ds")}
+    regs.update(cs=cs, ip=ip, flags=flags_word(h))
+    mapped, _ = host_ems_state(h)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "ram.bin").write_bytes(frame_view(h.gmem(0, 0x100000), host_ems_pages(h)))
+    (out / "regs.json").write_text(json.dumps(regs))
+    (out / "ems.json").write_text(json.dumps([[0, m - 1] if m else None for m in mapped]))
+    # what lockstep vouches for: the RAM the milestone check compares and the frame,
+    # and the EMS frame as its pages show it; the rest (DOS and the machine below the
+    # program, the ROMs) the oracle takes as uncaptured
+    captured = [[a, b] for a, b in COMPARE] + [list(FRAME), [EMS_FRAME, EMS_FRAME + 4 * EMS_PAGE]]
+    # but the dead stack it masks (the original never reads it unwritten); the bytes stored
+    # from dead stack, which lockstep exempts, are listed: the guest's, from its own stack
+    def spans(addrs):
+        out = []
+        for a in sorted(addrs):
+            if out and out[-1][1] == a:
+                out[-1][1] = a + 1
+            else:
+                out.append([a, a + 1])
+        return out
+    (out / "host.json").write_text(json.dumps(dict(
+        meta, services=len(h.services), captured=captured, dead=spans(h.masked),
+        dead_stored=spans(h.dead_stored - h.masked))))
+
+
 def reference_clocks(trace):
     """Use recorded external inputs; old captures retain their unpinned clocks."""
     with events(trace) as f:
@@ -2785,7 +2854,7 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
           trace: Path | None = None, elf: Path | None = None, bypass: bool = False,
           bypass_sabotage: str | None = None, screen: bool = False,
           exempt_out: Path | None = None, sfx: str | None = None, save: bool = False,
-          resume: bool = False, plant: str | None = None) -> list[str]:
+          resume: bool = False, plant: str | None = None, entries: dict | None = None) -> list[str]:
     # past the screen (BYPASS_MILESTONE's return) the bypassed port runs in lockstep
     # with the bypassed reference (owner decision 2026-11-08): no state is exempt
     # the Sound Blaster references past the screen are all bypassed (tools/reference.py
@@ -2836,6 +2905,25 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     start = (saved["harness"]["services_line"], saved["harness"]["services"]["consumed"]) \
         if saved else (0, 0)
     script["irqs"], script["releases"] = reference_inputs(trace, exact_releases=True, start=start)
+    if entries:     # --entries: tag, MODULE+HEX, hits, out
+        lab, off, _ = trigger(entries["target"])
+        mod = entries["target"].split("+")[0]
+        from translator import cfg
+        from translator.lower import LOADSEG
+        u = cfg.build()[mod]
+        if off not in u.insns:
+            raise SystemExit(f"--entries: {entries['target']} is not an instruction")
+        if saved is not None and saved["harness"]["run"]["step"] >= len(script["keys"]):
+            raise SystemExit("--entries: the key script ended before the save, so the hits "
+                             "between them are not counted; run without --resume")
+        # the triggers counted as the milestone's snapshots are, and as tools/pc_run.py
+        # counts them (the key script's releases included): the run stops at the last
+        script["snapshots"] = [(lab, off, n) for n in entries["hits"]]
+        script["entries"] = dict(
+            label=lab, hits=entries["hits"], cs=LOADSEG + u.cs[off], ip=u.insns[off].ip,
+            out=entries["out"] / f"native-{entries['tag']}-{milestone}" / "trace",
+            meta=dict(milestone=milestone, target=entries["target"], resumed=saved is not None,
+                      reference=trace.parent.name))
     dropped, script["row_ends"] = row_deferrals()
     if sabotage != "row-defer":
         script["irqs"] = defer_irqs(script["irqs"], dropped)
@@ -2897,7 +2985,8 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
                   f"{script['bypass'] - h.bypass_n} service events and {h.bypass_irqs} "
                   f"interrupts are the reference's only")
     try:
-        rep.complete()
+        if not entries:     # --entries stops before the milestone: slices are left
+            rep.complete()
     except ValueError as error:
         problems.append(str(error))
     if h.irq_lost:
@@ -2957,6 +3046,17 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     print(f"frame presents: {h.presents}, video DS fallbacks: {falls}")
     print(f"hardware interrupts: {h.irq_i} replayed, {len(script['irqs'])} in the reference")
     print(f"VGA status reads: {sum(r[2] for r in h.retrace)} in the reference")
+    if entries:     # lockstep to the last entry; no milestone compared
+        k = h.entries_written
+        if h.stopped_at != ENTRIES_STOP:
+            problems.append(f"entries: {k} of {len(entries['hits'])} written (exit {h.exit}, "
+                            f"pc={h.r('pc'):x}{f', the {timeout} s timeout' if h.timed_out else ''})")
+        problems += h.services.finish(False)
+        print(f"services: {len(h.services)} run in lockstep to the last entry written, "
+              f"{h.services.total} in the reference")
+        print(f"entries: {k} written to {script['entries']['out'].relative_to(REPO)}")
+        keep_save(h, path, trace, milestone, problems, late)
+        return problems
     if h.stopped_at != label:
         problems.append(f"milestone label {label} not reached (exit {h.exit}, pc={h.r('pc'):x}"
                         f"{', ' + h.log[-1] if h.log else ''}"

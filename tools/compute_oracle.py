@@ -8,7 +8,8 @@ store marks (docs/translator-design.md, HLE).
 
 Entry directory: a DOSBox-X snapshot (tools/pc_run.py: ram.bin, regs.txt, vram.bin,
 and its trace's events.csv.gz recorded with --services), or a synthetic test record
-(ram.bin, regs.json, ems.json). All 16-bit registers, IP and FLAGS are required. The
+(ram.bin, regs.json, ems.json; with host.json a host lockstep entry, tests/host_run.py
+--entries: 1 MiB, mode 13h). All 16-bit registers, IP and FLAGS are required. The
 caller supplies the original resume CS:IP and its translator-derived live flags. No
 native implementation or expected result is stored in this module.
 
@@ -183,6 +184,21 @@ def load_entry(path):
                                   for p in pages):
             raise ValueError('ems.json: four [handle, page] or null')
         holes = frame_holes(pages)
+        if (path / 'host.json').exists():
+            # tests/host_run.py --entries: the guest's first MiB in lockstep with the
+            # reference, the machine's mode 13h as DOSBox's snapshots are
+            if len(ram) != 0x100000:
+                raise ValueError('host entry requires 1 MiB RAM')
+            ram = ram + bytes(X.RAM - len(ram))
+            host = json.loads((path / 'host.json').read_text())
+            captured = sorted(tuple(r) for r in host['captured'])
+            gaps, at = [], 0
+            for lo, hi in captured + [(0x100000, 0x100000)]:
+                if at < lo:
+                    gaps.append((at, lo, 'not vouched for by host lockstep'))
+                at = max(at, hi)
+            holes = [MODE13_HOLE] + gaps + holes + [
+                (lo, hi, 'dead stack, masked in host lockstep') for lo, hi in host['dead']]
     else:
         recorded = dict(kv.split('=') for kv in (path / 'regs.txt').read_text().split())
         regs = {r: int(recorded[r], 16) for r in X.REGS + X.SEGS + ('ip', 'flags')}

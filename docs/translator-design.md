@@ -500,6 +500,24 @@ handler reads: sync for the declared span).
   not a matched workload): to m12 5,288 s from boot, 125 s resumed; to m14 11,787 s
   from boot, 2,355 s resumed (13,449 of its 58,737 interrupts after the save); every
   check of the resumed runs equal to their boot runs'.
+- Host entries (owner decision 2026-12-04, `docs/design.md`): `host_run.py --entries TAG
+  MODULE+HEX HITS` (with `--resume`: `tools/native_entries.py --host`) writes a native's
+  oracle entries from the run in lockstep. Its triggers are the run's snapshot steps,
+  counted as the milestone's are and as `tools/pc_run.py` counts them (after the key
+  script and its releases, each after the previous); a save made after the key script's
+  end is refused, its hits before the save being uncounted. The run ends at the last,
+  its lockstep checks to there kept (no milestone compared). The format is
+  `tools/compute_oracle.py`'s synthetic one with `host.json`: the first MiB as the
+  guest sees it (frame pages from their store pages); captured only where lockstep
+  vouches, the milestone check's RAM, the mode 13h frame and the EMS frame, less the
+  dead stack it masks; the bytes stored from dead stack, which it exempts, listed;
+  FLAGS from the state block (its arithmetic flags the guest's only where live, as the
+  generated code computes them). `tools/compare_entries.py` compares two recordings of
+  the same hits. MEASURED, m17's two snapshot triggers (FLIGHT.OVL+1B7D2 #30, #50)
+  against the reference's snapshots: registers equal, every captured byte equal but 5
+  and 8 stored from dead stack; resumed 85–97 s, from boot 1,772–1,852 s (the machine
+  shared, not a matched workload); `make t-starfield`'s runs pass on starfield entries
+  recorded so at m17 (108 runs).
 - Display (D9 slice): FRONTEND and FLIGHT write video memory
   (`emit.VRAM_MODULES`). Before each of their stores through ES the
   lowering checks whether the segment's window meets the frame and calls

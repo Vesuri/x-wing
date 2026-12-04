@@ -17,6 +17,12 @@ at the last. Output: ref/dosbox/runs/native-TAG-MILESTONE/trace/snap-entryK
 past the protection screen (the column `bypass`) always run bypassed, as the Sound Blaster
 references do, and those that answer the AdLib machine's question (tools/reference.py
 SB_SKIP) are refused.
+--host: the entries from host lockstep instead (tests/host_run.py --entries --resume
+--bypass, owner decision 2026-12-04): from the milestone's save at the flight's start
+where this image may resume (else from boot, saving), the same hits counted the same way,
+the same output directory (--out: another), in tools/compute_oracle.py's host entry
+format. A milestone
+whose key script ends before its save is refused there; run without --host.
 """
 
 from __future__ import annotations
@@ -50,6 +56,14 @@ def capture(tag: str, target: str, hits: list[int], rows: dict[str, dict], name:
     return subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode
 
 
+def host_capture(tag: str, target: str, hits: list[int], name: str, timeout: str,
+                 out: Path) -> int:
+    cmd = [sys.executable, str(REPO / "tests/host_run.py"), "--milestone", name, "--bypass",
+           "--resume", "--timeout", timeout, "--entries", tag, target, ",".join(map(str, hits)),
+           "--entries-out", str(out)]
+    return subprocess.run(cmd).returncode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("tag")
@@ -57,6 +71,10 @@ def main() -> int:
     ap.add_argument("hits", help="comma-separated execution counts")
     ap.add_argument("--milestones", default="m02i-intro-played")
     ap.add_argument("--bypass", action="store_true")
+    ap.add_argument("--host", action="store_true", help="from host lockstep, resumed (see above)")
+    ap.add_argument("--timeout", default="40000", help="--host: the host run's emulated seconds")
+    ap.add_argument("--out", type=Path, default=REPO / "ref/dosbox/runs",
+                    help="--host: where native-TAG-MILESTONE/trace goes (default the DOSBox entries')")
     args = ap.parse_args()
     hits = [int(h) for h in args.hits.split(",")]
     if min(hits) < 1:
@@ -71,8 +89,11 @@ def main() -> int:
             raise SystemExit(f"no milestone {name}")
         if name in R.SB_SKIP:
             raise SystemExit(f"{name} answers the AdLib machine's question")
-        status = capture(args.tag, args.target, hits, rows, name,
-                         args.bypass or bool(rows[name]["bypass"]))
+        if args.host:
+            status = host_capture(args.tag, args.target, hits, name, args.timeout, args.out)
+        else:
+            status = capture(args.tag, args.target, hits, rows, name,
+                             args.bypass or bool(rows[name]["bypass"]))
         print(f"native-{args.tag}-{name}: {'ok' if status == 0 else f'run status {status}'}", flush=True)
         failed |= status != 0
     return failed
