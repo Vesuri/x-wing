@@ -7,8 +7,9 @@ first vertical slice (P5: `make test-amiga`, the Amiga replay and the host locks
 and the whole game (P6: host lockstep and the Amiga replay over every pinned milestone,
 gate 6) are in place, and P7's music and prerendered effects play on Paula (`make gates-audio`,
 `make test-amiga-audio`, `make t-amiga-sfx`). Host lockstep to a flight milestone resumes
-from a save at the flight's start (`make t-resume-<milestone>`). P9's 0.1 early alpha is packaged
-(`make release`, [release](release.md)) on a reduced gate (owner decision 2026-11-19).
+from a save at the flight's start (`make t-resume-<milestone>`). P9's releases are packaged
+(`make release`, [release](release.md)) on reduced gates: 0.1 on its own (owner decision
+2026-11-19), the latest, 0.5, on 0.4's (owner decision 2026-12-02).
 P10, worked ahead of P8 and P9 (owner decision 2026-11-20), is done: the Sound Blaster build
 (the default since 2026-11-27, when the owner dropped the AdLib setup) matches the Sound Blaster references' DSP commands and blocks
 in host lockstep over every pinned milestone, the exit included, with the AdLib gates
@@ -101,20 +102,29 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    overhead (DERIVED), but the translator items left (step 12) are priced at under 4% of
    m17, and the ES guard's cache hit on the main path cost m17 3.2%
    ([perf-method](perf-method.md#steps)); the film's further gains need the natives.
-2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. The CPU matrix
-   passes under WHDLoad ([WHDLoad](whdload.md#tests)). Still open:
+2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
+   archive allowlist and original-bytes scan, the version strings, the reproducible image,
+   the installer's seven modes and the Workbench start (each release's gate, [release](release.md)),
+   and save and exit (`make test-save-exit`, 2026-11-23). Still open:
+   - the CPU matrix on the final image: it passed under WHDLoad on 0.2's sources
+     (2026-11-23, [WHDLoad](whdload.md#tests)), and 0.3 to 0.5 ran the `a1200-030` preset
+     only; the start without WHDLoad has run on the 68030 only;
    - WHDLoad on 8 MB Fast: the slave reserves 8.5 MiB of ExpMem, and on 8 MiB of Zorro II
      WHDLoad refuses it with DOS error 103 ([WHDLoad](whdload.md#memory));
-   - Fast RAM in flight, where the measured low-water marks do not reach;
-   - the minimum Fast RAM without WHDLoad;
-   - the input scenarios (`KEYS` feeds `Input.cpp`, not the hardware); save and exit
-     pass (`make test-save-exit`, [release](release.md));
-   - speech in flight on the Amiga: blocks from the EMS page frame (m14) are played only
-     by hand, as the Amiga replays refuse Sound Blaster blocks;
-   - the Amiga replay of the Sound Blaster build: its image builds, but the replay stops
-     at the first DSP status read, m01's included, as it records none
-     (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
-   - a real-hardware pass.
+   - Fast RAM in flight: the low-water marks (2026-12-03, 1,423,080 bytes Fast and
+     1,321,976 Chip free at the lowest) cover the logo, the intro and the attract sequence,
+     not flight's effect prerender or `sfx.cache`;
+   - the minimum Fast RAM without WHDLoad, which the ReadMe is to state;
+   - the input scenarios (`KEYS` feeds `Input.cpp`, not the hardware) and the joystick:
+     the port reads no joystick, as the reference has none (port 201h reads FFh), and the
+     gate's real-hardware pass names analog and digital joysticks;
+   - speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
+     pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay
+     of the Sound Blaster build stops at the first DSP status read, m01's included, which
+     it records none of (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
+   - a real-hardware pass: release 0.4 ran correctly on a real A1200 with a 68040, flight
+     included (owner, 2026-12-01; step 15); the gate's mouse, analog and digital joystick
+     checks are left.
    Acceptance: the P9 gate in the port plan.
 3. The m08 key script against its references: `reference/milestones.csv` types m04's
    registration keys (`b r i g g i a enter`), but neither Sound Blaster m08 reference
