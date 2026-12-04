@@ -105,9 +105,12 @@ def walk_label(mod: str, first: int) -> str:
     return f"{TAG[mod]}_{first:05X}_walk"
 
 
-# The one cell cache's entry points and data, exported to the runtime's natives.
+# The one cell cache's entry points and data, exported to the runtime's natives: the
+# entry points in its module file's unit head (unit_aliases), the data in program.s
+# (each file one assembly unit, tools/assemble_gen.py: an alias goes where its label is).
 WALK_ALIASES = (("smc_walk", ""), ("smc_walk_wb", "_wb"), ("smc_walk_plant", "_plant"),
                 ("smc_walk_cov", "_cov"))
+WALK_CODE = ("", "_wb")
 
 
 def stop_label(mod: str, off: int) -> str:
@@ -869,7 +872,7 @@ class Program:
             # A compute native's walk calls and code-store bookkeeping (native-compute
             # "Code writes and the cell walk"), by surface name, not guest address.
             lab = self.cells[0][0]
-            data += [f"{a}\tequ\t{lab}{x}" for a, x in WALK_ALIASES]
+            data += [f"{a}\tequ\t{lab}{x}" for a, x in WALK_ALIASES if x not in WALK_CODE]
         return code, data
 
     def region(self, mod: str, off: int) -> tuple[int, int] | None:
@@ -905,9 +908,10 @@ class Program:
         return [(f"{b}+{hx(cs)}", ip, oid, far, lab)
                 for _, ip, oid, b, cs, far, lab in sorted(out)]
 
-    def program_text(self, files: list[str]) -> str:
-        """Assembly root of the Amiga/host link: equates, runtime imports, the module
-        files and the dispatch table."""
+    def program_text(self) -> str:
+        """The program's own assembly unit: runtime imports, exports, the cell caches'
+        code and data, the dispatch table (gen.py unit_head adds the imports of the
+        module files' labels)."""
         lines = ["\txref\t" + r for r in RUNTIME]
         if self.diagnostic_hooks:
             lines.append("\txref\trt_replay_point")
@@ -918,12 +922,9 @@ class Program:
                   "\txdef\toverlay_table", "\txdef\tsmc_expose", "\txdef\tsmc_lo",
                   "\txdef\tsmc_hi", "\txdef\tsmc_seg_limit", "\txdef\tsmc_seg_lo"]
         if len(self.cells) == 1:
-            lines += ["\txdef\t" + a for a, _ in WALK_ALIASES]
-        # One section per module: vasm sizes branches per section, and one
-        # section holding every module does not converge (no cross-module
-        # branches; calls between files are absolute and relocated).
-        for f in files:
-            lines += [f"\tsection\t.text.{f.split('.')[0].lower()},code", f'\tinclude\t"{f}"']
+            lines += ["\txdef\t" + a for a, x in WALK_ALIASES if x not in WALK_CODE]
+        # The module files are units of their own (gen.py unit_head), linked before
+        # this one in `files` order (tools/assemble_gen.py).
         lines += ["\tsection\t.text,code"]
         code, data = self.smc_text()
         lines += code
@@ -1434,3 +1435,11 @@ class Program:
         stats["guest instructions"] += len(u.insns)
         stats["68k lines"] += sum(1 for x in lines if x.startswith("\t"))
         return lines, stats
+
+    def unit_aliases(self, mod: str) -> list[str]:
+        """The cell cache's entry point aliases (WALK_ALIASES) if its walk is this
+        module's: they go to the module file's unit head (gen.py unit_heads)."""
+        if len(self.cells) != 1 or not any(walk_label(m, lo) == self.cells[0][0]
+                                           for m, lo, _ in self.smc_forms if m == mod):
+            return []
+        return [f"{a}\tequ\t{self.cells[0][0]}{x}" for a, x in WALK_ALIASES if x in WALK_CODE]

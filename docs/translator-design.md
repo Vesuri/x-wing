@@ -343,15 +343,26 @@ diffs directly); relocated words in instructions are emitted as
   calls through the dispatcher return from any `ret` a table row reaches
   (far calls: a far row, R14e).
 - Generated files: `build/gen/<module>.s`, `support.s` and `program.s`
-  (equates, runtime xrefs, includes, dispatch table, `load_segment`,
-  `overlay_table`), header = SHA-256 of translator sources, annotations and
+  (runtime xrefs and exports, the cell caches, dispatch table, `load_segment`,
+  `overlay_table`), each an assembly unit of its own (`gen.py` `unit_heads`: the
+  equates, a section, imports and exports of the labels the other files or the
+  runtime's natives use), header = SHA-256 of translator sources, annotations and
   input image (`make gen-fresh`; `make gen-check` also regenerates and requires
   byte-identical output). The IRQ0 proof's outputs (sync points, footprint rows) are
   kept in `build/irq-proof` by a digest of the same inputs and taken from there by a
   generation with that digest (`proved`, `make t-proof-cache` and its sabotage);
-  `python3 -m translator.gen --reprove` proves regardless. One assembly unit (`vasm -Felf`), linked with the
-  runtime: `make host` (`build/host/xwing.elf`), `make amiga`; both check only
-  `gen-fresh`. After `elf2hunk`, `tools/hunk_relocs.py` splits any RELOC32 block
+  `python3 -m translator.gen --reprove` proves regardless. `tools/assemble_gen.py`
+  assembles the units apart (`vasm -Felf`) and combines them in link order with
+  `ld -r` into the `program.o` linked with the runtime: `make host`
+  (`build/host/xwing.elf`), `make amiga`; both check only `gen-fresh`. It keeps each
+  unit's object in `build/asm-cache` by what vasm reads (the text after the G1
+  header, the flags, the vasm binary), so a change to one module reassembles that
+  module alone (`make t-assemble-gen` and its sabotage). The images are the ones the
+  single assembly of a `program.s` including the module files gave (MEASURED,
+  2026-12-05: host and Amiga loaded sections and relocations equal, symbols equal by
+  value; the hunk file's symbol order and name padding differ). FRONTEND.OVL.s is
+  most of the assembly: 39.9 to 42.8 s of about 50, FLIGHT.OVL.s 6.0 to 6.7 s
+  (MEASURED, 2026-12-05, the shared machine). After `elf2hunk`, `tools/hunk_relocs.py` splits any RELOC32 block
   of more than 65535 offsets: Kickstart 3.1's LoadSeg counts them in 16 bits and
   refuses the file as not executable (the code hunk relocates itself at 65839).
 - Overlays (D2 = a): every translated module resident in native code; the

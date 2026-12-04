@@ -35,8 +35,9 @@ CPPFLAGS = $(CCFLAGS) -fno-rtti -fno-exceptions -fno-use-cxa-atexit -fcheck-new 
 	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RUNTIME)"
 ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
-# Generated code: vasm picks branch sizes (translator/emit.py output, never edited).
-VASMGEN  = -m68020 -Felf -quiet -x -nowarn=62
+# Generated code: vasm picks branch sizes (translator/emit.py output, never edited);
+# tools/assemble_gen.py adds -m68020 -Felf -quiet -x -nowarn=62 to these.
+VASMGEN  =
 LDFLAGS  = -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT).map
 
 # start.o first: DOS enters the first hunk at offset 0, and the link check below
@@ -198,8 +199,9 @@ obj/rt_entry.o: $(RUNTIME)/rt_entry.s | obj
 obj/compute_%.o: $(RUNTIME)/compute_%.s $(GEN)/equates.i | obj
 	$(VASM) $(VASMFLAGS) -I"$(GEN)" -o $@ $<
 
-obj/program.o: $(GEN)/program.s $(wildcard $(GEN)/*.s) $(DRIVER_STAMP) | obj
-	$(VASM) $(VASMGEN) -I"$(GEN)" -o $@ $<
+# each generated file its own unit, an unchanged one from build/asm-cache (tools/assemble_gen.py)
+obj/program.o: $(GEN)/program.s $(wildcard $(GEN)/*.s) $(REPO)/tools/assemble_gen.py $(DRIVER_STAMP) | obj
+	VASM=$(VASM) $(PYTHON) $(REPO)/tools/assemble_gen.py $(GEN) $@ $(VASMGEN)
 
 obj/version.o: $(AMIGA_SRC)/version.s | obj
 	$(AS) $(ASFLAGS) -o $@ $<

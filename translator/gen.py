@@ -2,12 +2,12 @@
 
 Output per module `build/gen/<module>.ir` (decoded IR listing) and
 `build/gen/<module>.s` (68020, Motorola syntax, translator/emit.py), plus
-`build/gen/support.s` (flag/BCD helpers) and `build/gen/program.s` (assembly root:
-state equates, runtime xrefs, module includes, dispatch table); never edited by hand
-(G1). Header: generator version, SHA-256 of the inputs (translator sources,
+`build/gen/support.s` (flag/BCD helpers) and `build/gen/program.s` (runtime xrefs and
+exports, the cell caches, the dispatch table); each .s file an assembly unit of its own
+(unit_heads, tools/assemble_gen.py); never edited by hand (G1). Header: generator version, SHA-256 of the inputs (translator sources,
 tools/xwing_model.py, annotations/ with prose columns as presence only, the
 module file) and of the body.
-Alignment pads (R8, emit.align) are sized here: the program is assembled
+Alignment pads (R8, emit.align) are sized here: their files are assembled
 with vasm and pads grown in two-byte steps until every requested residue
 is verified in the assembled object. Nonconvergence fails generation.
 Prints the audit (spills, flag materializations, dispatcher exits, stop
@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -200,11 +201,12 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
     size = {(f, k): 0 for f, k, _ in marks}
     with tempfile.TemporaryDirectory() as tmp:
         for _ in range(PAD_ROUNDS):
-            for f, lines in texts.items():
-                (Path(tmp) / f).write_text("\n".join(lines) + "\n")
-            subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
-                            "program.s"], cwd=tmp, check=True)
-            at = symbols((Path(tmp) / "p.o").read_bytes())
+            at = {}
+            for f in sorted({f for f, _, _ in marks}):     # each file its own unit
+                (Path(tmp) / f).write_text("\n".join(texts[f]) + "\n")
+                subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
+                                f], cwd=tmp, check=True)
+                at.update(symbols((Path(tmp) / "p.o").read_bytes()))
             shift, off = 0, 0
             for f, k, r in sorted(marks, key=lambda m: at[label[m[:2]]]):
                 if (at[label[(f, k)]] + shift) % 4 != r:
@@ -219,6 +221,46 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
             raise RuntimeError(f"alignment did not converge after {PAD_ROUNDS} assemblies")
     stats["aligned label"] = len(marks)
     stats["alignment missed"] = off
+
+
+IDENT = re.compile(r"[A-Za-z_]\w*")
+DEFINED = re.compile(r"^([A-Za-z_]\w*)(?::|\tequ\t)", re.M)
+COMMENT = re.compile(r";[^\n\"]*$", re.M)
+
+
+def unit_heads(texts: dict[str, list[str]], files: list[str],
+               aliases: dict[str, list[str]]) -> None:
+    """Make each of `files` (the module files and support.s) an assembly unit of its own,
+    in place, as program.s is: vasm assembles them apart and the link puts them in
+    `files` order, program.s last (tools/assemble_gen.py); the image is the one
+    assembly of program.s including the files in their sections gave (MEASURED,
+    2026-12-05: equal loaded sections and symbol values). A file gets the equates, a
+    `section` of its own (vasm sizes branches per section; calls between files are
+    absolute and relocated), imports of the labels it uses that another file defines or
+    the runtime does (program.s's xref) and exports of its labels another file or the
+    runtime's natives (emit.WALK_ALIASES) use. program.s gets the imports and exports
+    the same way. `aliases`: a file's equates of its labels (emit.Program.unit_aliases),
+    after its section line."""
+    for f, lines in aliases.items():
+        texts[f][:0] = lines
+    text = {f: "\n".join(lines) for f, lines in texts.items()}
+    defs = {f: set(DEFINED.findall(t)) for f, t in text.items()}
+    uses = {f: set(IDENT.findall(COMMENT.sub("", t))) for f, t in text.items()}
+    runtime = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txref\t")}
+    exported = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txdef\t")}
+    natives = {a for a, _ in emit.WALK_ALIASES}
+    for f in (*files, "program.s"):
+        others = set().union(*(defs[o] for o in text if o != f))
+        used = set().union(*(uses[o] for o in text if o != f))
+        imports = sorted((uses[f] - defs[f]) & (others | runtime) - (runtime if f == "program.s" else set()))
+        exports = sorted(defs[f] & (used | natives) - exported)
+        head = [f"\txref\t{x}" for x in imports] + [f"\txdef\t{x}" for x in exports]
+        if f == "program.s":
+            at = next(k for k, x in enumerate(texts[f]) if x.startswith("\tsection\t"))
+            texts[f][at:at] = head
+        else:
+            texts[f][:0] = support.equates().rstrip("\n").split("\n") + head + [
+                f"\tsection\t.text.{f.split('.')[0].lower()},code"]
 
 
 def write(out: Path, file: str, module: str, body: bytes) -> None:
@@ -256,14 +298,15 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
         total.update(stats)
     files.append("support.s")
     texts["support.s"] = support.HELPERS.rstrip("\n").split("\n")
-    texts["program.s"] = (support.equates() + prog.program_text(files)).rstrip("\n").split("\n")
+    texts["program.s"] = (support.equates() + prog.program_text()).rstrip("\n").split("\n")
+    unit_heads(texts, files, {f"{m}.s": prog.unit_aliases(m) for m in per})
     pads = Counter()
     pad(texts, pads)
     total.update(pads)
-    for f in files[:-1]:
-        write(out, f, f.removesuffix(".s"), ("\n".join(texts[f]) + "\n").encode())
-    write(out, "support.s", SUPPORT, support.HELPERS.encode())
-    write(out, "program.s", PROGRAM, (support.equates() + prog.program_text(files)).encode())
+    for f in files:
+        module = SUPPORT if f == "support.s" else f.removesuffix(".s")
+        write(out, f, module, ("\n".join(texts[f]) + "\n").encode())
+    write(out, "program.s", PROGRAM, ("\n".join(texts["program.s"]) + "\n").encode())
     # the state-block equates for the native compute rows (compute_native.s)
     write(out, "equates.i", PROGRAM, support.equates().encode())
     # D8/I8 sync points for the reference tracer (XWING_POLLS): DOSBox-X takes

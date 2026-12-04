@@ -179,9 +179,10 @@ def host_image(labels):
     if not set(hooks) <= program.loop_heads:
         raise ValueError('REP metadata outside the original poll set')
     gen.generate(out / 'gen', program=program)
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import assemble_gen
     vasm = str(os.environ.get('VASM') or Path.home() / '.local/vasmm68k_mot')
-    subprocess.run([vasm, '-quiet', '-m68020', '-Felf', '-x', '-nowarn=62', '-DXWING_SYNC=1',
-                    '-o', str(out / 'program.o'), 'program.s'], cwd=out / 'gen', check=True)
+    assemble_gen.assemble(out / 'gen', out / 'program.o', ['-DXWING_SYNC=1'], vasm=vasm)
     # The host hook supplies the result in the argument slot; no guest work here.
     (out / 'rep.s').write_text(' section .text,code\n xdef rt_replay_rep\nrt_replay_rep:\n rts\n')
     subprocess.run([vasm, '-quiet', '-m68020', '-Felf', '-o', str(out / 'rep.o'),

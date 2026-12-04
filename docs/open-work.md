@@ -157,6 +157,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    (`translator/gen.py` `proved`, `make t-proof-cache`); a new compute row's host
    lockstep runs against the reference recorded before it (`tests/host_run.py`
    `row_deferrals`); a native's oracle entries come from host lockstep resumed at the
-   flight's start (`tools/native_entries.py --host`). Still open:
-   - the rest of gen by module: the translation of one module and the one assembly
-     (FRONTEND.OVL's 35.7 s under cProfile, the assembly 55.6 s; MEASURED) are still redone in full;
+   flight's start (`tools/native_entries.py --host`); each generated file is assembled
+   apart and kept by its text (`tools/assemble_gen.py`, `make t-assemble-gen`: a change
+   to FLIGHT.OVL alone reassembles it in 4.7 s, FRONTEND.OVL.s alone takes about 40 s;
+   MEASURED, 2026-12-05). With the proof cached `make gen-check` takes 20.6 s, the module
+   texts 16 s of it (FRONTEND.OVL 10 s; MEASURED unprofiled, 2026-12-05), not split by
+   module. Still open:
+   - the proof on changed inputs: any translator or annotation change, a new compute row
+     included, proves in full (a generation with it 7 min 20 s, MEASURED 2026-12-05).

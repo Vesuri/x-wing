@@ -560,8 +560,8 @@ def plant_check(base_json: Path, objdump: str, label: str, nops: int) -> int:
         shutil.rmtree(work)
     shutil.copytree(ran.parent / "gen", work / "gen")
     plant(work / "gen", label, nops)
-    subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-DXWING_SYNC=1",
-                    "-o", str(work / "program.o"), "program.s"], cwd=work / "gen", check=True)
+    import assemble_gen
+    assemble_gen.assemble(work / "gen", work / "program.o", ["-DXWING_SYNC=1"], vasm=VASM)
     # tests/rep_replay.py host_image's link, with the planted program
     host = REPO / "build/host"
     objs = [host / (c.stem + ".o") for c in sorted((REPO / "src/runtime").glob("*.c"))]
