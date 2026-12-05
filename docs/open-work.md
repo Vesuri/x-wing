@@ -57,13 +57,13 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
        decoder, sprite draw and bitmap zoomer's draw, FLIGHT's span sorts, its scaled sprite row and cell operand patcher, its vertex transform, its edge
        projection, its coverage scan and its starfield done; the scanline walk's first native in):
-       - FLIGHT's scanline walk redesigned (`span_walk`, committed as a base: m17's meter
-         −1.15%, the film no gain, the native 8.9% of its window spread evenly over its
-         instructions; MEASURED, [perf-method](perf-method.md#steps)): the line's variables
-         held in registers through the line and the span lists as host pointers behind
-         entry guards, the resolver's near path inside the native (its far call at
-         +231FF the only exit); and the line setup around it (build, filter, merge, about
-         1.7% of the film's window);
+       - FLIGHT's scanline walk (`span_walk`): its cursors, X and top surface are in
+         registers and the surface resolver runs inside the native up to its plane test
+         (the film's 60-frame window 592 -> 582 fields; MEASURED,
+         [perf-method](perf-method.md#steps) step 20). Left: the emitter's span lists and
+         the surfaces' objects as host pointers, the rest of the line's variables in
+         registers, and the line setup around it (build, filter, merge, about 1.7% of the
+         film's window);
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the

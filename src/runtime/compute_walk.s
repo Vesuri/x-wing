@@ -17,13 +17,15 @@
 ; them), the registers as the original holds them, without the generated code's
 ; per-instruction flags, guards and poll points.
 ;
-; The surface resolver (+22F2C, +22F81: from the rare plane test on, the far call
-; to FLIGHT.OVL+162A0, a compiled routine of its own) stays generated: its five
-; call sites are the row's exits (d7 = 1 +22893, 2 +22BDB, 3 +22C43, 4 +22C95,
-; 5 +22CC5) and their return sites its entries (d7 at the entry: 0 the line's
-; head, 1 +22896, 2 +22BDE, 3 +22C46, 4 +22CC8). At an exit and at the
-; continuation, the flags as the original's last flag-setting instruction leaves
-; them.
+; The surface resolver (+22F2C, +22F81) runs here too, up to its rare plane test
+; at +231B8, whose far call to FLIGHT.OVL+162A0 (a compiled routine of its own)
+; stays generated. Its five call sites are the row's run-through exits (d7 = 1
+; +22893, 2 +22BDB, 3 +22C43, 4 +22C95, 5 +22CC5): each is a checkpoint, and a
+; call that would reach the plane test is undone to it (sw_back: the logged
+; writes, the guest's stack words, the registers) and leaves there. Their
+; return sites are the entries (d7 at the entry: 0 the line's head, 1 +22896,
+; 2 +22BDE, 3 +22C46, 4 +22CC8). At an exit and at the continuation, the flags
+; as the original's last flag-setting instruction leaves them.
 ;
 ; Declined (d7 = 0) at any entry, before any write: TF or DF set; DS other than
 ; SS, or at 9000h or above (its window and a word at FFFFh stay below A0000h);
@@ -74,6 +76,41 @@ POPW	macro
 CALLE	macro
 	PUSHW	#\1-IPB
 	bsr	w22DDF
+	endm
+; a resolver call site, exit \1 (sw_back): the registers, SP, the host stack,
+; the stack's top [2F36h] and count [2F3Dh], the four guest words below SP (the
+; resolver pushes at most its two return words, DI and BX) as here, the write
+; log empty
+CKPT	macro
+	move.w	#\1,sw_ckx
+	movem.l	d0-d3/d6/a2/a4,sw_ck
+	move.l	1(a2),sw_ckst
+	move.l	5(a2),sw_ckst+4
+	move.l	sp,sw_cksp
+	move.w	($7ffe-$2f36,a3),sw_ck36
+	move.b	($7fff-$2f3d,a3),sw_ck3d
+	move.l	#sw_logbuf,sw_logp
+	endm
+; call the resolver's \2, its return word the offset \1 in FLIGHT.OVL
+CALLR	macro
+	PUSHW	#\1-IPB
+	bsr	\2
+	endm
+; \2 = the host address of ES:\1 (a surface's object, its fields at most 16h
+; bytes on: (-k, \2) the byte at k, (-k-1, \2) the word); one nearer the
+; segment's end stops loudly. d7 clobbered
+REC	macro
+	move.w	\1,d7
+	cmp.w	#$ffe0,d7
+	bhi	sw_s23117
+	eor.w	#$7fff,d7
+	lea	(0,a1,d7.w),\2
+	endm
+; d7.w = -\1 (a DS table's index: (T', a3, d7.w) its entry, T' = 7FFEh - T a word,
+; 7FFFh - T a byte; the index below 1000h, the tables below F000h)
+NIX	macro
+	move.w	\1,d7
+	neg.w	d7
 	endm
 ; d7.w = DH
 GETDH	macro
@@ -130,15 +167,30 @@ rt_hle_span_walk:
 	eori.w	#$7fff,d6
 	cmp.w	#$10,d6
 	bcs	sw_no			; SP: five pushed words without wrapping
+	cmp.w	#$fff0,($7ffe-$445e,a3)
+	bhi	sw_no			; the lists' ends: a cursor's word never wraps
+	cmp.w	#$fff0,($7ffe-$445c,a3)
+	bhi	sw_no
 	moveq	#0,d6
 	move.w	($7ffe-$4f15,a3),d6	; the background
 	cmp.w	#$9000,d6
 	bcc	sw_no
-	move.w	d6,sw_bgseg
-	lsl.l	#4,d6
-	move.l	d6,sw_bg16
 	movea.l	a6,a0			; the driver's memory block (class G, owner
 	suba.l	#(DRVSEG-1)*16,a0	; decision 2026-11-28): its MCB at DRVSEG - 1
+	; the check below passed for this background and these MCB bytes: the same
+	move.l	-4(a0),d7		; the MCB's bytes 1 to 4 (its size among them)
+	cmp.l	sw_okmcb,d7
+	bne.s	.check
+	move.b	(a0),d7
+	cmp.b	sw_oksig,d7
+	bne.s	.check
+	move.l	d6,d7
+	bset	#16,d7			; valid
+	cmp.l	sw_okbg,d7
+	beq	.apart
+.check:	move.w	d6,sw_bgseg
+	lsl.l	#4,d6
+	move.l	d6,sw_bg16		; d6: the background * 16 for the check
 	cmp.b	#'M',(a0)
 	beq	.mcb
 	cmp.b	#'Z',(a0)
@@ -148,9 +200,15 @@ rt_hle_span_walk:
 	lsl.l	#4,d7			; [g, g + size): the background's window
 	sub.l	#DRVSEG*16,d6		; [s, s + 10001h) apart from it
 	cmp.l	d7,d6			; s - g
-	bge	.apart
+	bge	.ok
 	cmp.l	#-$10001,d6
 	bgt	sw_no
+.ok:	move.l	-4(a0),sw_okmcb		; passed: the background and the MCB bytes it held
+	move.b	(a0),sw_oksig
+	moveq	#0,d6
+	move.w	sw_bgseg,d6
+	bset	#16,d6
+	move.l	d6,sw_okbg
 .apart:	movem.l	d4/a2,-(sp)
 	moveq	#0,d7			; a2: the host address of SS:SP
 	move.w	G_SS(a6),d7
@@ -161,9 +219,21 @@ rt_hle_span_walk:
 	add.l	d6,d7
 	movea.l	a6,a2
 	suba.l	d7,a2
-	move.w	a4,d4			; SI
+	move.w	a4,d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a4		; a4: SI's host address (DS:SI the byte at (a4))
 	move.w	a5,d6			; DI
-	eori.w	#$7fff,d5		; BP
+	lea	(0,a3,d5.w),a5		; a5: BP's (d5 is BP xor 7FFFh)
+	move.w	($7ffe-$445e,a3),d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0
+	move.l	a0,sw_enda		; the first list's end, host
+	move.w	($7ffe-$445c,a3),d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0
+	move.l	a0,sw_endb		; the second's
+	move.w	($7ffe-$2f22,a3),d4	; d4: X ([2F22h]) for the line
+	move.w	($7ffe-$2f38,a3),d5	; d5: the top surface ([2F38h])
 	move.w	sw_entry,d7
 	beq	w22780
 	subq.w	#1,d7
@@ -180,11 +250,19 @@ rt_hle_span_walk:
 sw_no:	moveq	#0,d7
 	rts
 
-; d7 = the resume
-sw_out:	movea.w	d4,a4
+; d7 = the resume. sw_out: SI the host address a4; sw_outs: SI in d4.w. BP the
+; host address a5 either way (d5 = a5 - a3 = BP xor 7FFFh)
+sw_out:	move.w	d4,($7ffe-$2f22,a3)	; X and the top surface back to DS
+	move.w	d5,($7ffe-$2f38,a3)
+	move.l	a4,d4
+	sub.l	a3,d4
+	eor.w	#$7fff,d4		; SI
+sw_outs:
+	move.l	a5,d5
+	sub.l	a3,d5			; BP xor 7FFFh
+	movea.w	d4,a4
 	movea.w	d6,a5
 	movem.l	(sp)+,d4/a2
-	eori.w	#$7fff,d5
 	rts
 
 ; a loud stop at the guest IP in d7
@@ -195,7 +273,7 @@ sw_stop:
 ; --- the line's head ------------------------------------------------------
 w22780:	clr.w	($7ffe-$2f36,a3)
 	clr.w	($7ffe-$2f26,a3)
-	clr.w	($7ffe-$2f38,a3)
+	clr.w	d5
 	clr.b	($7fff-$2f3d,a3)
 	move.w	($7ffe-$2f1c,a3),d3	; BX = [2F1Ch]
 	addq.w	#2,($7ffe-$2f1c,a3)
@@ -210,44 +288,40 @@ w22780:	clr.w	($7ffe-$2f36,a3)
 	IX	d3,2
 	move.b	(0,a1,d7.w),d0
 	addq.w	#1,($7ffe-$2f1c,a3)
-w227BB:	move.w	d0,($7ffe-$2f22,a3)
+w227BB:	move.w	d0,d4
 	tst.b	d2
 	bpl	w227CE
 	move.w	d0,($7ffe-$2f26,a3)
 	cmp.w	($7ffe-$4f1d,a3),d0
 	bcc	w22D32
-w227CE:	move.w	#$39dc,d5
-	move.w	#$3f1c,d4
+w227CE:	lea	($7fff-$39dc,a3),a5	; BP = 39DCh
+	lea	($7fff-$3f1c,a3),a4	; SI = 3F1Ch
 
 ; --- the event loop: the next edge of the two lists -------------------------
-w227D4:	cmp.w	($7ffe-$445e,a3),d4
-	bcs	w227E3
-	cmp.w	($7ffe-$445c,a3),d5
-	bcs	w227FF
+w227D4:	cmpa.l	sw_enda,a4
+	bhi	w227E3			; SI below the first list's end
+	cmpa.l	sw_endb,a5
+	bhi	w227FF
 	bra	w22CBD
-w227E3:	cmp.w	($7ffe-$445c,a3),d5
-	bcs	w227F1
-	IX	d4,2
-	move.w	(-1,a3,d7.w),d6		; DI = [SI+2]
+w227E3:	cmpa.l	sw_endb,a5
+	bhi	w227F1
+	move.w	(-3,a4),d6		; DI = [SI+2]
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d0		; AX = ES:[DI]
 	bra	w2280A
-w227F1:	IX	d4,2
-	move.w	(-1,a3,d7.w),d6
+w227F1:	move.w	(-3,a4),d6
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d0
-	IX	d5,1
-	move.w	(-1,a3,d7.w),d3		; BX = SS:[BP+1]
+	move.w	(-2,a5),d3		; BX = SS:[BP+1]
 	IX	d3,0
 	cmp.w	(-1,a1,d7.w),d0
 	bls	w2280A
-w227FF:	IX	d5,1
-	move.w	(-1,a3,d7.w),d6		; DI = SS:[BP+1]
+w227FF:	move.w	(-2,a5),d6		; DI = SS:[BP+1]
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d0
-	addq.w	#3,d5
+	subq.l	#3,a5			; BP + 3
 	bra	w2280D
-w2280A:	addq.w	#4,d4
+w2280A:	subq.l	#4,a4			; SI + 4
 w2280D:	move.b	d0,d3
 	and.b	#$7f,d3
 	move.b	d3,($7fff-$2f1e,a3)
@@ -259,45 +333,41 @@ w2280D:	move.b	d0,d3
 	rol.w	#1,d0
 	and.w	#$1ff,d0
 	move.w	d0,($7ffe-$2f28,a3)
-	cmp.w	($7ffe-$2f22,a3),d0
+	cmp.w	d4,d0
 	bcs	w228CE
 	move.w	d0,($7ffe-$2f24,a3)
 w22836:	neg.b	($7fff-$2f3c,a3)
 	bpl	w2288B
-	move.w	($7ffe-$2f22,a3),d0
+	move.w	d4,d0
 	move.w	d0,($7ffe-$2f28,a3)
 	CALLE	$22845
-	move.w	($7ffe-$2f22,a3),d0
+	move.w	d4,d0
 	cmp.w	($7ffe-$4f1d,a3),d0
 	bcc	w22D32
 	GETRUN
 	add.w	d0,($7ffe-$2f26,a3)
-	add.w	d0,($7ffe-$2f22,a3)
-	move.w	($7ffe-$2f22,a3),d0
+	add.w	d0,d4
+	move.w	d4,d0
 	cmp.w	($7ffe-$4f1d,a3),d0
 	bcc	w22D32
 	move.w	($7ffe-$2f24,a3),d0
-	cmp.w	($7ffe-$2f22,a3),d0
+	cmp.w	d4,d0
 	bcc	w22836
 	move.w	d0,($7ffe-$2f28,a3)
 	bra	w228CE
-w2288B:	move.w	($7ffe-$2f38,a3),d0
+w2288B:	move.w	d5,d0
 	cmp.w	#-1,d0
 	bne	w22896
-	; exit 1, the call at +22893: CMP AX,FFFFh equal
-	move.b	#4,G_FL+1(a6)
-	clr.b	G_PF(a6)
-	clr.b	G_AF(a6)
-	moveq	#1,d7
-	bra	sw_out
-w22896:	move.w	d0,($7ffe-$2f38,a3)
+w22893:	CKPT	1
+	CALLR	$22896,sw_r0
+w22896:	move.w	d0,d5
 	move.w	d0,d3
 	IX	d3,$304c
 	move.b	#$ff,(0,a3,d7.w)
 	GETRUN
-	add.w	d0,($7ffe-$2f22,a3)
+	add.w	d0,d4
 	move.w	($7ffe-$2f24,a3),d0
-	cmp.w	($7ffe-$2f22,a3),d0
+	cmp.w	d4,d0
 	bcc	w22836
 	move.w	d0,($7ffe-$2f28,a3)
 w228CE:	move.w	($7ffe-$2f20,a3),d6
@@ -398,15 +468,12 @@ w22987:	move.w	d6,d3
 w2298D:	IX	d6,1			; AL = ES:[DI+1], XCHG ES:[BX+1],AL,
 	lea	(0,a1,d7.w),a0		; ES:[DI+1] = AL
 	IX	d3,1
-	lea	(0,a1,d7.w),a4
-	move.b	(a0),d0
-	move.b	(a4),d7
-	move.b	d0,(a4)
-	move.b	d7,d0
+	move.b	(0,a1,d7.w),d0		; AL = the second's old byte
+	move.b	(a0),(0,a1,d7.w)
 	move.b	d0,(a0)
 w22999:	move.b	d2,d3
 	and.w	#$ff,d3
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w229B6
 	IX	d3,$2fcc
 	lea	(0,a3,d7.w),a0
@@ -416,7 +483,7 @@ w22999:	move.b	d2,d3
 	PUSHW	d6
 	CALLE	$229ad
 	POPW	d6
-	move.w	($7ffe-$2f38,a3),d3
+	move.w	d5,d3
 	IX	d3,$2fcc
 	ror.w	#8,d2
 	move.b	(0,a3,d7.w),d2		; DH
@@ -430,11 +497,8 @@ w229B6:	add.w	d3,d3
 	IX	d6,1			; AL = ES:[DI+1], XCHG ES:[BX+25h],AL,
 	lea	(0,a1,d7.w),a0		; ES:[DI+1] = AL
 	IX	d3,$25
-	lea	(0,a1,d7.w),a4
-	move.b	(a0),d0
-	move.b	(a4),d7
-	move.b	d0,(a4)
-	move.b	d7,d0
+	move.b	(0,a1,d7.w),d0		; AL = the second's old byte
+	move.b	(a0),(0,a1,d7.w)
 	move.b	d0,(a0)
 	bra	w227D4
 
@@ -480,7 +544,7 @@ w22A18:	cmp.b	#1,d1
 	IX	d3,$2f4c
 	clr.b	(0,a3,d7.w)		; [BX+2F4Ch] = DH, 0
 	bra	w22BA2
-w22A31:	cmp.w	($7ffe-$2f38,a3),d3
+w22A31:	cmp.w	d5,d3
 	bne	w22A49
 	tst.b	($7fff-$2f3c,a3)
 	bmi	w22A49
@@ -504,7 +568,7 @@ w22A54:	IX	d6,$17
 	GETDH
 	cmp.b	(a0),d7
 	bne	w22A7D
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w22A72
 	tst.b	($7fff-$2f3c,a3)
 	bmi	w22A72
@@ -533,7 +597,7 @@ w22A7D:	IX	d6,$18
 w22A93:	IX	d3,$2fcc
 	cmp.b	(0,a3,d7.w),d2
 	bcc	w22AB3
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w22AAF
 	tst.b	($7fff-$2f3c,a3)
 	bmi	w22AAF
@@ -560,7 +624,7 @@ w22AB6:	IX	d6,$17
 	IX	d3,$2fcc
 	cmp.b	(0,a3,d7.w),d2
 	bcc	w22AF2
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w22AEE
 	tst.b	($7fff-$2f3c,a3)
 	bmi	w22AEE
@@ -588,7 +652,7 @@ w22AFC:	IX	d6,$18
 	IX	d3,$2fcc
 	cmp.b	(0,a3,d7.w),d2
 	bne	w22AF2
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w22B2C
 	tst.b	($7fff-$2f3c,a3)
 	bmi	w22B2C
@@ -672,7 +736,7 @@ w22BA2:	clr.b	d0
 	move.b	(a0),d0			; XCHG [BX+304Ch],AL (AL 0)
 	clr.b	(a0)
 	and.w	#$ff,d0
-	cmp.w	($7ffe-$2f38,a3),d3
+	cmp.w	d5,d3
 	bne	w22BE1
 	tst.b	($7fff-$2f3d,a3)
 	beq	w22BCB
@@ -685,20 +749,14 @@ w22BA2:	clr.b	d0
 w22BCB:	tst.b	($7fff-$2f3c,a3)
 	bpl	w22BDB
 	move.w	#-1,d0
-	move.w	d0,($7ffe-$2f38,a3)
+	move.w	d0,d5
 	bra	w227D4
-w22BDB:	; exit 2, the call at +22BDB: TEST BYTE [2F3Ch],FFh, SF clear
-	move.b	($7fff-$2f3c,a3),d7
-	move.b	d7,G_PF(a6)
-	clr.b	G_AF(a6)
-	tst.b	d7
-	CCRFL
-	moveq	#2,d7
-	bra	sw_out
+w22BDB:	CKPT	2
+	CALLR	$22bde,sw_r0
 w22BDE:	bra	w22CA4
 w22BE1:	cmp.w	#$80,d3
 	bne	w22BFF
-	move.w	($7ffe-$2f38,a3),d3
+	move.w	d5,d3
 	cmp.w	#-1,d3
 	beq	w22BFF
 	tst.w	d3
@@ -727,7 +785,7 @@ w22C21:	subq.b	#1,($7fff-$2f3d,a3)
 	clr.b	($7fff-$2f3d,a3)
 w22C2C:	bra	w227D4
 ; a surface enters (BX)
-w22C2F:	move.w	($7ffe-$2f38,a3),d0
+w22C2F:	move.w	d5,d0
 	cmp.w	#-1,d0
 	beq	w22C69
 	tst.w	d0
@@ -736,19 +794,15 @@ w22C2F:	move.w	($7ffe-$2f38,a3),d0
 	IX	d3,$304c
 	clr.b	(0,a3,d7.w)
 	bra	w22CA4
-w22C43:	; exit 3, the call at +22C43: OR AX,AX, not 0
-	move.b	d0,G_PF(a6)
-	clr.b	G_AF(a6)
-	tst.w	d0
-	CCRFL
-	moveq	#3,d7
-	bra	sw_out
-w22C46:	cmp.w	($7ffe-$2f38,a3),d0
+w22C43:	CKPT	3
+w22C43c:
+	CALLR	$22c46,sw_r1
+w22C46:	cmp.w	d5,d0
 	beq	w22C69
 	addq.w	#2,($7ffe-$2f36,a3)
 	move.w	($7ffe-$2f36,a3),d3
 	addq.b	#1,($7fff-$2f3d,a3)
-	move.w	($7ffe-$2f38,a3),d2
+	move.w	d5,d2
 	IX	d3,$324c
 	move.w	d2,(-1,a3,d7.w)
 	exg	d2,d3
@@ -768,65 +822,56 @@ w22C69:	clr.b	($7fff-$2f3d,a3)
 	bra	w227D4
 w22C87:	cmp.w	#2,($7ffe-$2f36,a3)
 	beq	w227D4
-	move.w	($7ffe-$2f38,a3),d7
+	move.w	d5,d7
 	cmp.w	#-1,d7
 	beq	w227D4
-	; exit 4, the call at +22C95: CMP WORD [2F38h],-1, not equal
-	move.l	d6,-(sp)
-	move.w	d7,d6
-	addq.w	#1,d6			; the result
-	move.b	d6,G_PF(a6)
-	eor.b	d7,d6
-	eor.b	#$ff,d6
-	move.b	d6,G_AF(a6)
-	move.l	(sp)+,d6
-	cmp.w	#-1,d7
-	CCRFL
-	moveq	#4,d7
-	bra	sw_out
+w22C95:	CKPT	4
+	CALLR	$22c98,sw_r0
+	move.w	d0,d3			; BX = AX
+	move.b	#$ff,($7fff-$2f3d,a3)
+	move.w	d5,d0			; AX = [2F38h]
+	bra	w22C43c			; the call at +22C43, under this checkpoint
 w22CA4:	tst.b	($7fff-$2f3c,a3)
 	bmi	w22CB0
 	PUSHW	d0
 	CALLE	$22caf
 	POPW	d0
-w22CB0:	move.w	d0,($7ffe-$2f38,a3)
+w22CB0:	move.w	d0,d5
 	move.w	d0,d3
 	IX	d3,$304c
 	move.b	#$ff,(0,a3,d7.w)
 	bra	w227D4
 
 ; --- both lists done: the rest of the line ---------------------------------
-w22CBD:	move.w	($7ffe-$2f38,a3),d0
+w22CBD:	move.w	d5,d0
 	cmp.w	#-1,d0
 	bne	w22CCB
-	; exit 5, the call at +22CC5: CMP AX,FFFFh equal
-	move.b	#4,G_FL+1(a6)
-	clr.b	G_PF(a6)
-	clr.b	G_AF(a6)
-	moveq	#5,d7
-	bra	sw_out
-w22CC8:	move.w	d0,($7ffe-$2f38,a3)
+w22CC5:	CKPT	5
+	CALLR	$22cc8,sw_r0
+w22CC8:	move.w	d0,d5
 w22CCB:	neg.b	($7fff-$2f3c,a3)
 	bmi	w22CFB
-	move.w	($7ffe-$2f22,a3),d0
+	move.w	d4,d0
 	cmp.w	($7ffe-$4f1d,a3),d0
 	bcc	w22D32
 	GETRUN
-	add.w	d0,($7ffe-$2f22,a3)
+	add.w	d0,d4
 	bra	w22CCB
-w22CFB:	move.w	($7ffe-$2f22,a3),d0
+w22CFB:	move.w	d4,d0
 	move.w	d0,($7ffe-$2f28,a3)
 	CALLE	$22d04
-	move.w	($7ffe-$2f22,a3),d0
+	move.w	d4,d0
 	cmp.w	($7ffe-$4f1d,a3),d0
 	bcc	w22D32
 	GETRUN
-	add.w	d0,($7ffe-$2f22,a3)
+	add.w	d0,d4
 	add.w	d0,($7ffe-$2f26,a3)
 	bra	w22CCB
 
 ; --- the line's end ---------------------------------------------------------
-w22D32:	clr.w	d0
+w22D32:	move.w	d4,($7ffe-$2f22,a3)	; X and the top surface back to DS
+	move.w	d5,($7ffe-$2f38,a3)
+	clr.w	d0
 	tst.b	($7fff-$2d5f,a3)
 	beq	w22D95
 	clr.b	($7fff-$2d5f,a3)
@@ -863,11 +908,8 @@ w22D42:	move.w	d1,d3
 	IX	d6,1			; DL = ES:[DI+1], XCHG ES:[BX+25h],DL,
 	lea	(0,a1,d7.w),a0		; ES:[DI+1] = DL
 	IX	d3,$25
-	lea	(0,a1,d7.w),a4
-	move.b	(a0),d2
-	move.b	(a4),d7
-	move.b	d2,(a4)
-	move.b	d7,d2
+	move.b	(0,a1,d7.w),d2		; DL = the second's old byte
+	move.b	(a0),(0,a1,d7.w)
 	move.b	d2,(a0)
 w22D93:	subq.w	#1,d1
 	bne	w22D42
@@ -906,7 +948,7 @@ w22DCB:	addq.w	#1,($7ffe-$2f30,a3)
 	move.b	d7,G_PF(a6)
 	eor.b	d7,G_AF(a6)
 	moveq	#6,d7
-	bra	sw_out
+	bra	sw_outs			; SI the line's end left in d4
 
 ; --- +22DDF: the span from [2F26h] to [2F28h], if any, in the top surface's
 ; colour; a guest call (its return word pushed by CALLE), RET pops it --------
@@ -918,7 +960,7 @@ w22DDF:	move.w	($7ffe-$2f28,a3),d1
 	rts
 w22DEC:	move.b	($7fff-$4f14,a3),d0
 	and.w	#$ff,d0
-	move.w	($7ffe-$2f38,a3),d3
+	move.w	d5,d3
 	beq	w22E1B
 	cmp.w	#$80,d3
 	bcs	w22E09
@@ -1032,7 +1074,10 @@ w22ECC:	GETCH				; CL + CH, CH = 0
 	add.w	d2,d6
 	tst.b	d0
 	bne	w22EF7
-	move.w	d4,d3			; colour 0: the background, DS:SI from
+	move.l	d4,-(sp)		; X, while d4 is the copy's source
+	move.l	a4,d3			; colour 0: the background, DS:SI from
+	sub.l	a3,d3
+	eor.w	#$7fff,d3		; BX = SI
 	PUSHW	G_DS(a6)		; [4F15h]:[2F34h] + DX
 	move.w	($7ffe-$2f34,a3),d4
 	add.w	d2,d4
@@ -1041,8 +1086,8 @@ w22ECC:	GETCH				; CL + CH, CH = 0
 	bne	sw_s22EE7
 	bsr	sw_copy
 	subq.l	#2,a2			; POP DS: the DS pushed
-	move.w	d3,d4
-	bra	w22EFE
+	move.l	(sp)+,d4		; X
+	bra	w22EFE			; (SI = BX: a4 unchanged)
 w22EF7:	bsr	sw_fill
 w22EFE:	move.w	($7ffe-$cee0,a3),d7
 	cmp.w	G_ES(a6),d7
@@ -1126,7 +1171,7 @@ sw_copy:
 	move.w	d1,d7
 	beq	.done
 	bsr	sw_mark
-	movem.l	d2-d3,-(sp)
+	movem.l	d2-d3/a4,-(sp)
 	moveq	#0,d2
 	move.w	d6,d2			; DI
 	moveq	#0,d3
@@ -1166,7 +1211,7 @@ sw_copy:
 	addq.w	#2,d3
 .w3:	dbf	d1,.w2
 	move.l	(sp)+,d1
-.next:	movem.l	(sp)+,d2-d3
+.next:	movem.l	(sp)+,d2-d3/a4
 	add.w	d1,d6
 	add.w	d1,d4
 	clr.w	d1
@@ -1230,8 +1275,447 @@ hcopy:	move.w	d7,d3
 .b1:	dbf	d7,.b0
 	rts
 
+; --- the surface resolver -----------------------------------------------------
+; +22F2C (sw_r0) and +22F81 (sw_r1), called from the five sites above with their
+; return words on the guest's stack as the original's; each RET pops its word.
+; AX BX CX DX DI: d0 d3 d1 d2 d6; d7 a0 scratch. The surfaces (AX, BX, the
+; stack's words) below 1000h, else a loud stop. At +231B8 (the plane test and
+; its far call to FLIGHT.OVL+162A0, generated code) sw_back undoes the writes
+; since the call site's checkpoint and leaves at that site instead: the exit the
+; call is, its flags as the original's last flag-setting instruction there.
+
+; +22F2C: the active stack [2F36h] (words at 324Ch) folded by sw_r1 into AX,
+; that surface swapped to the stack's top, the stack popped
+sw_r0:	move.w	($7ffe-$2f36,a3),d6	; DI = [2F36h]
+	beq	.none
+	cmp.w	#$1000,d6
+	bcc	sw_s22F2C
+	NIX	d6
+	move.w	($7ffe-$324c,a3,d7.w),d0	; AX = [DI+324Ch]
+.next:	subq.w	#2,d6
+	beq	.done
+	NIX	d6
+	move.w	($7ffe-$324c,a3,d7.w),d3	; BX = [DI+324Ch]
+	PUSHW	d6
+	CALLR	$22f45,sw_r1
+	POPW	d6
+	bra	.next
+.done:	move.w	d0,d3			; BX = AX
+	cmp.w	#$1000,d3
+	bcc	sw_s22F2C
+	NIX	d3
+	moveq	#0,d3
+	move.b	($7fff-$304c,a3,d7.w),d3	; BX = [BX+304Ch], a byte
+	cmp.w	($7ffe-$2f36,a3),d3
+	beq	.same
+	move.w	($7ffe-$2f36,a3),d6	; DI = [2F36h]
+	NIX	d6
+	move.w	($7ffe-$324c,a3,d7.w),d2	; DX = [DI+324Ch]
+	NIX	d3
+	lea	($7ffe-$324c,a3,d7.w),a0
+	bsr	sw_log2
+	move.w	d2,(a0)			; [BX+324Ch] = DX
+	exg	d2,d3
+	cmp.w	#$1000,d3
+	bcc	sw_s22F2C
+	NIX	d3
+	lea	($7fff-$304c,a3,d7.w),a0
+	bsr	sw_log
+	move.b	d2,(a0)			; [BX+304Ch] = DL
+	move.b	#1,($7fff-$2f3d,a3)
+.same:	subq.w	#2,($7ffe-$2f36,a3)
+	subq.b	#1,($7fff-$2f3d,a3)
+	bpl	.r
+	clr.b	($7fff-$2f3d,a3)
+.r:	POPW	d7
+	rts
+.none:	clr.w	d0			; AX = 0
+	POPW	d7
+	rts
+
+; +22F81: of the surfaces AX and BX, the one in front in AX
+sw_r1:	cmp.w	#$1000,d0
+	bcc	sw_s22F81
+	cmp.w	#$1000,d3
+	bcc	sw_s22F81
+	cmp.w	#$80,d0
+	beq	r1_ffd
+	bcs	r1_306c
+	cmp.w	#$80,d3			; +22F8B: AX above 80h
+	beq	r1_ret
+	bhi	r1_fd2
+	move.w	d3,d7
+	add.w	d7,d7
+	neg.w	d7
+	move.w	($7ffe-$29c6,a3,d7.w),d6	; DI = [BX*2+29C6h]
+	IX	d6,$c
+	move.w	(-1,a1,d7.w),d1		; CX = ES:[DI+0Ch]
+	move.w	d0,d6
+	sub.w	#$80,d6
+	add.w	d6,d6			; DI = (AX - 80h) * 2
+	NIX	d6
+	cmp.w	#$8000,($7ffe-$4664,a3,d7.w)
+	beq	r1_ffd
+	tst.b	($7fff-$30cc,a3)
+	beq.s	.n
+	move.w	d1,d7
+	lsr.w	#8,d7
+	cmp.b	#$10,d7			; CH
+	beq	r1_ret
+	NIX	d6
+.n:	cmp.w	#$8001,($7ffe-$4664,a3,d7.w)
+	beq	r1_ffd
+	cmp.w	($7ffe-$47e4,a3,d7.w),d1
+	bne	r1_3000
+	lsr.w	#1,d6
+	NIX	d6
+	cmp.b	($7fff-$48e4,a3,d7.w),d3
+	bcs	r1_ffd
+	bra	r1_ret
+r1_fd2:	tst.b	($7fff-$30cc,a3)	; +22FD2: both above 80h
+	beq	r1_ff9
+	move.w	d3,d6
+	sub.w	#$80,d6
+	add.w	d6,d6
+	NIX	d6
+	cmp.w	#$1000,($7ffe-$47e4,a3,d7.w)
+	beq	r1_ret
+	move.w	d0,d6
+	sub.w	#$80,d6
+	add.w	d6,d6
+	NIX	d6
+	cmp.w	#$1000,($7ffe-$47e4,a3,d7.w)
+	beq	r1_ffd
+r1_ff9:	cmp.w	d3,d0
+	bcc	r1_ret
+r1_ffd:	move.w	d3,d0
+r1_ret:	POPW	d7
+	rts
+r1_3000:
+	PUSHW	d3			; +23000: BX's object against DI's bounds
+r1_3001:
+	move.w	d3,d2			; DX = BX
+	add.w	d3,d3
+	NIX	d3
+	move.w	($7ffe-$29c6,a3,d7.w),d3	; BX = [BX*2+29C6h]
+	REC	d3,a0
+	NIX	d6
+	move.w	(-1,a0),d1		; CX = ES:[BX]
+	cmp.w	($7ffe-$4464,a3,d7.w),d1
+	blt.s	.a
+	tst.w	d1
+	bpl.s	.pop
+.ax:	move.w	d2,d0
+.pop:	POPW	d3
+	POPW	d7
+	rts
+.a:	move.w	(-7,a0),d1		; ES:[BX+6]
+	cmp.w	($7ffe-$4464,a3,d7.w),d1
+	bgt.s	.b
+	tst.w	d1
+	bpl.s	.ax
+	bra.s	.pop
+.b:	move.w	(-3,a0),d1		; ES:[BX+2]
+	cmp.w	($7ffe-$4564,a3,d7.w),d1
+	blt.s	.c
+	tst.w	d1
+	bmi.s	.ax
+	bra.s	.pop
+.c:	move.w	(-9,a0),d1		; ES:[BX+8]
+	cmp.w	($7ffe-$4564,a3,d7.w),d1
+	bgt.s	.d
+	tst.w	d1
+	bpl.s	.ax
+	bra.s	.pop
+.d:	move.w	(-5,a0),d1		; ES:[BX+4]
+	cmp.w	($7ffe-$4664,a3,d7.w),d1
+	blt.s	.e
+	tst.w	d1
+	bmi.s	.ax
+	bra.s	.pop
+.e:	move.w	(-$b,a0),d1		; ES:[BX+0Ah]
+	cmp.w	($7ffe-$4664,a3,d7.w),d1
+	bgt.s	.pop
+	tst.w	d1
+	bpl.s	.ax
+	bra.s	.pop
+r1_306c:
+	cmp.w	#$80,d3			; +2306C: AX below 80h
+	bcs	r1_30b6
+	move.w	d0,d7
+	add.w	d7,d7
+	neg.w	d7
+	move.w	($7ffe-$29c6,a3,d7.w),d6	; DI = [AX*2+29C6h]
+	IX	d6,$c
+	move.w	(-1,a1,d7.w),d1		; CX = ES:[DI+0Ch]
+	move.w	d3,d6
+	sub.w	#$80,d6
+	add.w	d6,d6			; DI = (BX - 80h) * 2
+	NIX	d6
+	cmp.w	#$8000,($7ffe-$4664,a3,d7.w)
+	beq	r1_ret
+	tst.b	($7fff-$30cc,a3)
+	beq.s	.n
+	move.w	d1,d7
+	lsr.w	#8,d7
+	cmp.b	#$10,d7			; CH
+	beq	r1_30ae
+	NIX	d6
+.n:	cmp.w	#$8001,($7ffe-$4664,a3,d7.w)
+	beq	r1_ret
+	cmp.w	($7ffe-$47e4,a3,d7.w),d1
+	bne	r1_30b1
+	NIX	d3
+	cmp.b	($7fff-$48e4,a3,d7.w),d0	; AL against [BX+48E4h]
+	bcs	r1_ret
+r1_30ae:
+	move.w	d3,d0
+	POPW	d7
+	rts
+r1_30b1:
+	PUSHW	d3
+	exg	d3,d0
+	bra	r1_3001
+r1_30b6:
+	move.w	d3,d7			; +230B6: both below 80h
+	add.w	d7,d7
+	neg.w	d7
+	move.w	($7ffe-$29c6,a3,d7.w),d6	; DI = BX's object
+	IX	d6,$c
+	move.w	(-1,a1,d7.w),d1		; CX = its word at 0Ch
+	move.w	d6,d2			; DX = DI
+	move.w	d0,d7
+	add.w	d7,d7
+	neg.w	d7
+	move.w	($7ffe-$29c6,a3,d7.w),d6	; DI = AX's object
+	IX	d6,$c
+	cmp.w	(-1,a1,d7.w),d1
+	bne.s	r1_30d7
+	cmp.w	d3,d0
+	bcc	r1_30ae
+	bra	r1_ret
+r1_30d7:
+	exg	d2,d6			; DI = BX's object, DX = AX's
+	REC	d6,a0
+	cmp.b	(-$12,a0),d0		; AL among its five bytes at 12h
+	beq	r1_30ae
+	cmp.b	(-$13,a0),d0
+	beq	r1_30ae
+	cmp.b	(-$14,a0),d0
+	beq	r1_30ae
+	cmp.b	(-$15,a0),d0
+	beq	r1_30ae
+	cmp.b	(-$16,a0),d0
+	beq	r1_30ae
+	exg	d2,d6
+	REC	d6,a0			; AX's object: BL among its five
+	cmp.b	(-$12,a0),d3
+	beq	r1_ret
+	cmp.b	(-$13,a0),d3
+	beq	r1_ret
+	cmp.b	(-$14,a0),d3
+	beq	r1_ret
+	cmp.b	(-$15,a0),d3
+	beq	r1_ret
+	cmp.b	(-$16,a0),d3
+	beq	r1_ret
+	PUSHW	d3			; +23117: the two objects' bounds
+	move.w	d2,d3			; BX = BX's object
+	move.l	a4,-(sp)
+	REC	d3,a4
+	move.w	(-7,a4),d1		; CX = ES:[BX+6]
+	move.w	(-1,a0),d2		; DX = ES:[DI]
+	cmp.w	d2,d1
+	bgt.s	.1
+	tst.w	d2
+	bmi	r1_1a6
+	tst.w	d1
+	bpl	r1_192
+.1:	move.w	(-1,a4),d1		; [BX], [DI+6]
+	move.w	(-7,a0),d2
+	cmp.w	d2,d1
+	blt.s	.2
+	tst.w	d1
+	bmi	r1_192
+	tst.w	d2
+	bpl	r1_1a6
+.2:	move.w	(-9,a4),d1		; [BX+8], [DI+2]
+	move.w	(-3,a0),d2
+	cmp.w	d2,d1
+	bgt.s	.3
+	tst.w	d2
+	bmi	r1_1a6
+	tst.w	d1
+	bpl	r1_192
+.3:	move.w	(-3,a4),d1		; [BX+2], [DI+8]
+	move.w	(-9,a0),d2
+	cmp.w	d2,d1
+	blt.s	.4
+	tst.w	d1
+	bmi	r1_192
+	tst.w	d2
+	bpl	r1_1a6
+.4:	move.w	(-$b,a4),d1		; [BX+0Ah], [DI+4]
+	move.w	(-5,a0),d2
+	cmp.w	d2,d1
+	bgt.s	.5
+	tst.w	d2
+	bmi	r1_1a6
+	tst.w	d1
+	bpl	r1_192
+.5:	move.w	(-5,a4),d1		; [BX+4], [DI+0Ah]
+	move.w	(-$b,a0),d2
+	cmp.w	d2,d1
+	blt	sw_back			; +231B8: the plane test
+	tst.w	d1
+	bmi	r1_192
+	tst.w	d2
+	bpl	r1_1a6
+	bra	sw_back
+r1_192:	move.w	#4,d1			; +23192: AL into BX's first free byte at 12h
+.l:	tst.b	(-$12,a4)
+	beq.s	.w
+	addq.w	#1,d3
+	subq.l	#1,a4
+	subq.w	#1,d1
+	bne.s	.l
+.w:	lea	(-$12,a4),a0
+	bsr	sw_log
+	move.b	d0,(a0)
+	movea.l	(sp)+,a4
+	POPW	d3
+	move.w	d3,d0
+	POPW	d7
+	rts
+r1_1a6:	movea.l	(sp)+,a4		; +231A6: BL into DI's first free byte at 12h
+	POPW	d3
+	move.w	#4,d1
+.l:	tst.b	(-$12,a0)
+	beq.s	.w
+	addq.w	#1,d6
+	subq.l	#1,a0
+	subq.w	#1,d1
+	bne.s	.l
+.w:	lea	(-$12,a0),a0
+	bsr	sw_log
+	move.b	d3,(a0)
+	POPW	d7
+	rts
+
+; the log of the resolver's writes since the checkpoint: the byte at (a0) and
+; its address; sw_log2 the word at (a0). d7 clobbered
+sw_log2:
+	addq.l	#1,a0
+	bsr.s	sw_log
+	subq.l	#1,a0
+sw_log:	move.l	a4,-(sp)
+	movea.l	sw_logp,a4
+	cmpa.l	#sw_logend,a4
+	bcc	sw_s23192
+	move.l	a0,(a4)+
+	move.b	(a0),(a4)+
+	addq.l	#1,a4
+	move.l	a4,sw_logp
+	movea.l	(sp)+,a4
+	rts
+
+; the plane test met: the writes undone, the state at the checkpoint's call
+; site, out at that exit
+sw_back:
+	movea.l	sw_cksp,sp
+	movea.l	sw_logp,a0
+	bra.s	.t
+.u:	subq.l	#6,a0
+	movea.l	(a0),a4
+	move.b	4(a0),(a4)
+.t:	cmpa.l	#sw_logbuf,a0
+	bne.s	.u
+	movem.l	sw_ck,d0-d3/d6/a2/a4
+	move.l	sw_ckst,1(a2)
+	move.l	sw_ckst+4,5(a2)
+	move.w	sw_ck36,($7ffe-$2f36,a3)
+	move.b	sw_ck3d,($7fff-$2f3d,a3)
+	move.w	sw_ckx,d7
+	subq.w	#1,d7
+	beq.s	sw_x1
+	subq.w	#1,d7
+	beq.s	sw_x2
+	subq.w	#1,d7
+	beq.s	sw_x3
+	subq.w	#1,d7
+	beq.s	sw_x4
+sw_x5:	; exit 5, the call at +22CC5: CMP AX,FFFFh equal
+	move.b	#4,G_FL+1(a6)
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#5,d7
+	bra	sw_out
+sw_x1:	; exit 1, the call at +22893: CMP AX,FFFFh equal
+	move.b	#4,G_FL+1(a6)
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#1,d7
+	bra	sw_out
+sw_x2:	; exit 2, the call at +22BDB: TEST BYTE [2F3Ch],FFh, SF clear
+	move.b	($7fff-$2f3c,a3),d7
+	move.b	d7,G_PF(a6)
+	clr.b	G_AF(a6)
+	tst.b	d7
+	CCRFL
+	moveq	#2,d7
+	bra	sw_out
+sw_x3:	; exit 3, the call at +22C43: OR AX,AX, not 0
+	move.b	d0,G_PF(a6)
+	clr.b	G_AF(a6)
+	tst.w	d0
+	CCRFL
+	moveq	#3,d7
+	bra	sw_out
+sw_x4:	; exit 4, the call at +22C95: CMP WORD [2F38h],-1, not equal
+	move.w	d5,d7
+	move.l	d6,-(sp)
+	move.w	d7,d6
+	addq.w	#1,d6			; the result
+	move.b	d6,G_PF(a6)
+	eor.b	d7,d6
+	eor.b	#$ff,d6
+	move.b	d6,G_AF(a6)
+	move.l	(sp)+,d6
+	cmp.w	#-1,d7
+	CCRFL
+	moveq	#4,d7
+	bra	sw_out
+
+sw_s22F2C:
+	move.l	#$22f2c-IPB,d7
+	bra	sw_stop
+sw_s22F81:
+	move.l	#$22f81-IPB,d7
+	bra	sw_stop
+sw_s23117:
+	move.l	#$23117-IPB,d7
+	bra	sw_stop
+sw_s23192:
+	move.l	#$23192-IPB,d7
+	bra	sw_stop
+
 	section	.bss,bss
 
 sw_bg16:	ds.l	1		; the background segment * 16
+sw_enda:	ds.l	1		; the lists' ends, host addresses (at each entry)
+sw_endb:	ds.l	1
+sw_okbg:	ds.l	1		; the background the check passed for, bit 16 set
+sw_okmcb:	ds.l	1		; and the MCB's bytes 1 to 4 then
+sw_oksig:	ds.b	1		; and its signature
 sw_bgseg:	ds.w	1
 sw_entry:	ds.w	1
+sw_ckx:	ds.w	1		; the checkpoint: its exit
+sw_ck36:	ds.w	1		; [2F36h]
+sw_ck3d:	ds.b	1		; [2F3Dh]
+	cnop	0,4
+sw_ck:	ds.l	7		; d0-d3 d6 a2 a4
+sw_cksp:	ds.l	1		; the host stack
+sw_ckst:	ds.l	2		; the guest's 8 bytes below SP
+sw_logp:	ds.l	1		; the write log's end
+sw_logbuf:	ds.b	6*64		; address, byte, pad
+sw_logend:

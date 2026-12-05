@@ -706,7 +706,8 @@ unclipped sprite draw, the same file, `make t-sprite-draw`) and `zoom_draw` (P8 
 the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and `span_sort4` and `span_sort3` (P8 step 13: FLIGHT's span
   sorts, FLIGHT.OVL+2269C and +2274E, rows with continuations, `src/runtime/compute_spans.s`,
   `make t-span-sort`) and `span_walk` (P8 step 13: FLIGHT's scanline walk, FLIGHT.OVL+22780
-  to +22DDC with the span emitter, a row with exits at the surface resolver's five calls and
+  to +22DDC with the span emitter, a row with run-through exits at the surface resolver's
+  five calls, left only where the resolver would reach its plane test (+231B8, a stop), and
   entries after them, `src/runtime/compute_walk.s`, `make t-span-walk`) and `sprite_row` (P8 step 13:
   FLIGHT's scaled sprite row, FLIGHT.OVL+2368E to +2386D, the clipped row its exit, the cell
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
