@@ -124,7 +124,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        the first flight frame is 91 fields in FRONTEND's hangar exit and 107 in FLIGHT's
        resource reader +18856, 178 before its chunk copy went native (`chunk_copy`,
        owner decision 2026-12-05; MEASURED: FS-UAE probes of the fire scene's keys on the
-       68030 model, the first flight frame at field 9349, 9441 before). Whether P8's end
+       68030 model, the first flight frame at field 9349, 9431 before). Whether P8's end
        waits for this step is the owner's call.
 
    The census puts about 28% of the film's generated model cycles in translation
