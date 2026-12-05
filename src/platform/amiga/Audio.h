@@ -13,9 +13,12 @@ public:
     // without the Chip RAM.
     static bool begin();
     static void end();
-    // The prerendered effects of the runtime's capture (fx_play.c), at
-    // plat_sfx_captured.
-    static void loadEffects();
+    // The prerendered effects (fx_play.c), at the music driver's init: the
+    // effects for the runtime's capture (plat_sfx_effects; 0 for none: the
+    // samples from the cache, or digital effects on), then their render and
+    // cache at plat_sfx_captured (captured false: the capture was refused).
+    static const uint8_t* effectSources(uint32_t* bytes, uint8_t* count, uint16_t* size);
+    static void renderEffects(bool captured);
 
     // DMA on for the four channels on a silent loop; off again, volume 0.
     static void takeOver();

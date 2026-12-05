@@ -118,9 +118,13 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        and parts of 1 and 2 are natives already, and a native that transcribes the
        original saves at most about a fifth of its routine without moving the frame time
        ([perf-method](perf-method.md#steps)), so their gains need other algorithms. Beside
-       the frame: entering the flight, the effects' prerender held the screen for at least
-       739 fields (15 s) at full emulator speed, about 87% of that window's samples in the
-       FM effect render. Whether P8's end waits for this step is the owner's call.
+       the frame: entering the flight. The effects' prerender is at the game's first start
+       (210 fields of capture and 682 of render on the 68030 model, then `sfx.cache`,
+       loaded in 10 fields after; none with digital effects on), and the hold left before
+       the first flight frame is 92 fields in FRONTEND's hangar exit and 178 in FLIGHT's
+       resource reader +18856, 65% of that stretch's profile (MEASURED: FS-UAE probes of
+       the fire scene's keys, the first flight frame at field 9441). Whether P8's end
+       waits for this step is the owner's call.
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
@@ -138,7 +142,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      WHDLoad refuses it with DOS error 103 ([WHDLoad](whdload.md#memory));
    - Fast RAM in flight: the low-water marks (2026-12-03, 1,423,080 bytes Fast and
      1,321,976 Chip free at the lowest) cover the logo, the intro and the attract sequence,
-     not flight's effect prerender or `sfx.cache`;
+     not the effect prerender at the start (since 2026-12-05) or `sfx.cache`;
    - the minimum Fast RAM without WHDLoad, which the ReadMe is to state;
    - the input scenarios (`KEYS` feeds `Input.cpp`, not the hardware) and the joystick:
      the port reads no joystick, as the reference has none (port 201h reads FFh), and the

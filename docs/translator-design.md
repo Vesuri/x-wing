@@ -697,7 +697,7 @@ handler reads: sync for the declared span).
 - HLE (`annotations/hle.csv`, G3): at a range's first instruction
   `jsr rt_hle_<service>`; NE skips to the instruction after `last`, EQ runs
   the guest code. X-Wing's entries are `copy_protection` ([port plan](port-plan.md),
-  P6) and the effects' `sfx_prerender` and `sfx_start` (Sound), and the compute row
+  P6) and the effects' `sfx_startup` and `sfx_start` (Sound), and the compute row
   `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's full-width compare-and-copy,
   `src/runtime/compute_screen.s`, `make t-screen-compare`) and `sprite_decode` (P8 step 13:
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
@@ -879,19 +879,33 @@ fields after the start, all 0).
 
 Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Luftwaffe's
 (its `docs/sound-plan.md`). In place:
-- Capture (`src/runtime/sfx.c`, HLE `sfx_prerender`, observe only): at the return of
-  FLIGHT's sound loader (`FLIGHT.OVL+19977`, AX the effects registered from id 4), the
-  runtime saves the driver's memory (its image and minimum allocation: 7760h bytes for
-  `ADLIB.IMS`, 87D0h for `ADLIB_W.IMS`), holds the tick, and per effect runs the
-  driver's own commands and timer handler as `tools/sfx_capture.py` describes. The
-  driver's layout (its handler, DS, sound table, queue, players, voices and OPL shadow)
-  is the build's driver's, read from its own code by the translator
+- Capture (`src/runtime/sfx.c`, HLE `sfx_startup`, observe only), at the game's start
+  (owner decision 2026-12-05): at the return of XWING.EXE's call of the music driver's
+  init (command 0, `XWING.EXE+00A3E`; DX:AX FFFF:FFFF when it failed), before anything
+  has played, when the platform hands over the effects (`plat_sfx_effects`; none when
+  its cache holds the samples or digital effects are on, below). They are
+  `SFXADL.LFD`'s ADLB payloads, which the runtime lays out as FLIGHT's sound loader
+  (`FLIGHT.OVL+197A0`) does: MEASURED in the m12, m13, m14 and m17 Sound Blaster
+  reference snapshots, from id 4 the sound table points at the payloads, in the file's
+  order, back to back. Here they go to B000:0000, below the private stack, with a sound
+  table after them that the driver's table pointer is set to while the capture runs.
+  The runtime saves the driver's memory (its image and minimum allocation: 7760h bytes
+  for `ADLIB.IMS`, 87D0h for `ADLIB_W.IMS`) and the payload area, holds the tick, and per
+  effect runs the driver's own commands and timer handler as `tools/sfx_capture.py`
+  describes. The driver's layout (its handler, DS, sound table, queue, players, voices
+  and OPL shadow) is the build's driver's, read from its own code by the translator
   (`translator/driver.py` `CAPTURE`, each value at an instruction the two drivers share,
   emitted as `driver_layout`), for the runtime and the oracle alike. Its
   writes go to `rt_sfx_capture` (`rt_out8` while `rt_sfx_capturing`), not the chip;
-  then the driver's memory and the OPL index are restored. MEASURED (the m13 reference
-  snapshot under Unicorn): 34 effects, ids 4–37, from 13 to 696 writes; 32 end within
-  0.07–2.8 s, ids 31 and 32 loop until stopped.
+  then the driver's memory, the payload area and the OPL index are restored. MEASURED
+  (the m13 reference snapshot under Unicorn): 34 effects, ids 4–37, from 13 to 696
+  writes; 32 end within 0.07–2.8 s, ids 31 and 32 loop until stopped. The writes depend
+  on what played before: the driver puts an effect on the OPL channels the music left
+  free and skips a register its shadow already holds, so the same effect captured in
+  the m12, m13, m14 and m17 flights renders differently for most ids (MEASURED,
+  `fm_effect` on each snapshot's captures). A capture from the freshly initialised
+  driver is one such state; every prerendered play approximates the driver's state at
+  the time.
 - Render (`fm_effect`, `src/platform/amiga/fm_paula.c`; its inner loop
   `fm_effect_run.s` on the Amiga): changed from Secret Weapons of the Luftwaffe's for
   `ADLIB.IMS`: writes at its 291.3 Hz tick (512/9 samples); each channel's output shifted
@@ -910,26 +924,35 @@ Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Lu
   68020 core against the C loop on every capture and 12 synthetic variants (feedback,
   connection, shift): every byte equal; its plants alter the phase mask, the feedback,
   its history, the shift and the chip-rate steps. `make t-sfx-capture` runs the host
-  lockstep to m12 with the capture on and compares every capture with
-  `tools/sfx_capture.py` run from the guest RAM at the hook, and the guest's RAM (the
-  private stack aside), state block, registers and OPL index at the capture's return
-  equal to the hook's; the run ends there. The harness's own replays (interrupts,
-  polls, REP slices, ports, EMS stores) are suspended while the capture runs, and the
-  model answers DSP status reads. Of the Sound Blaster's, DMA's and the PIC mask's
-  ports the capture may touch only the DSP: `ADLIB_W.IMS`'s stop all turns the speaker
-  off (D3h, one per id), which `rt_sfx_prerender` restores; the check turns the speaker
-  on at the capture's start and requires it on at the return. The capture is saved, and `t-sab-sfx-capture` plants a tick, a value, an end and a guest
-  byte left changed on it, without a host run. MEASURED: 34 ids, 6,394 writes, ids 31
-  and 32 without an end, all equal; a run with the capture on to m12 matched the
-  reference (40,066,706 services, 31,703 interrupts and 20,651 OPL writes equal).
+  lockstep from the start to the capture's return with the capture on (the host's
+  `plat_sfx_effects` hands over `SFXADL.LFD`'s payloads as `Audio.cpp` reads them) and
+  compares every capture with `tools/sfx_capture.py` run from the guest RAM the capture
+  started from, which must hold effects, and the guest's RAM (the private stack aside),
+  state block, registers and OPL index at the capture's return equal to the hook's; the
+  run ends there. The harness's own replays (interrupts, polls, REP slices, ports, EMS
+  stores) are suspended while the capture runs, and the model answers DSP status
+  reads. Of the Sound Blaster's, DMA's and the PIC mask's ports the capture may touch
+  only the DSP: `ADLIB_W.IMS`'s stop all turns the speaker off (D3h, one per id), which
+  `rt_sfx_startup` restores; the check turns the speaker on at the capture's start and
+  requires it on at the return. The capture is saved, and `t-sab-sfx-capture` plants a
+  tick, a value, an end, a guest byte left changed and a capture of nothing from a
+  table without effects on it, without a host run. MEASURED: 34 ids, 5,928 writes, ids
+  31 and 32 without an end, all equal, the host run 24 s.
 
 Play (`src/platform/amiga/fx_play.c`, the effect half of Secret Weapons of the
 Luftwaffe's `tfh_paula.c`, its fixed slots replaced by the driver's players):
-- The capture now runs every flight; `Audio.cpp` renders the one-shot effects (ids with
-  an end; 31 and 32 stay on FM) at the capture's end, game time still paused, keeps them
-  when the next capture's key is the same, and caches them in the game drawer
-  (`sfx.cache`, keyed by `fm_effect`'s version, PAL/NTSC and the captures). An effect
-  that does not fit in Chip stays on FM.
+- `Audio.cpp` decides at the driver's init. It reads `OPTIONS.CFG` (FRONTEND.OVL+02BD2
+  reads its 26 bytes to DS:BE2Eh; the byte at offset 12 is digital sound effects, FASTNO.CFG 0 and
+  FASTYES.CFG 1): with digital effects on nothing is captured or rendered, and the FM
+  effects the game still starts play on the re-hoster (MEASURED, the fire scene's keys
+  to field 11,900 on the 68030 model: id 4 started 6 times with digital effects on, 39
+  without). Else it loads the samples from `sfx.cache` (game drawer) when the cache's
+  key matches: `fm_effect`'s version, PAL/NTSC, the cache's format, the driver's file
+  and `SFXADL.LFD`'s effects, the capture's sources (INFERRED: the init leaves the
+  driver in the same state at every start). Without them the runtime captures, and
+  `Audio.cpp` renders the one-shot effects (ids with an end; 31 and 32 stay on FM), game
+  time still paused, and writes the cache. An effect that does not fit in Chip stays on
+  FM. A flight's start does neither.
 - Once a field, under the masked tick, `rt_sfx_read` (`sfx.c`) reads the driver's 8
   players and 9 voices ([external surface](external-surface.md#music-driver-interface)),
   and HLE `sfx_start` (observe only, `FLIGHT.OVL+18A53` after FLIGHT's start call) counts

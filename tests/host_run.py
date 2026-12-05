@@ -513,7 +513,7 @@ class Host:
                                                 "plat_calendar_date", "plat_file_stamp", "plat_close", "plat_dir_names", "plat_file_info", "plat_timer_rate", "plat_mouse", "plat_present", "plat_palette",
                                                 "plat_service", "plat_vga_status", "plat_dsp_status", "plat_sb_block",
                                                 "plat_sb_pause", "plat_sb_irq", "plat_log", "plat_console",
-                                                "plat_sfx_wanted", "plat_sfx_captured", "plat_exit")}
+                                                "plat_sfx_effects", "plat_sfx_wanted", "plat_sfx_captured", "plat_exit")}
         # --sfx-capture: the effect captures (src/runtime/sfx.c), each with the
         # guest RAM it started from; sfx_cap while one runs (out of the game's
         # flow: no poll, service, OPL, IRQ or memory check sees it)
@@ -522,6 +522,8 @@ class Host:
         self.sfx_speaker = None     # rt_sb_speaker at the capture's return, 1 at its start
         self.sfx_captures: list[dict] = []
         self.sfx_before = self.sfx_after = None
+        self.sfx_on = False         # sfx_enable
+        self.sfx_payload = 0        # plat_sfx_effects: the effects handed over, in the host's heap
         # VGA status replay: (service events, value, reads) runs of trace/retrace.csv
         self.retrace = list(retrace or [])
         self.retrace_i = self.retrace_used = 0
@@ -948,6 +950,26 @@ class Host:
         regs["vector"] = vector
         return regs
 
+    def platform_alloc(self, size: int) -> int:
+        size = (size + 3) & ~3
+        for i, (address, length) in enumerate(self.free_spans):
+            if length >= size:
+                self.allocations[address] = size
+                self.free_spans[i:i+1] = [(address+size, length-size)] if length > size else []
+                return address
+        return 0
+
+    def platform_free(self, address: int) -> None:
+        size = self.allocations.pop(address)
+        spans = sorted(self.free_spans + [(address, size)])
+        self.free_spans = []
+        for address, length in spans:
+            if self.free_spans and sum(self.free_spans[-1]) == address:
+                previous, size = self.free_spans.pop()
+                self.free_spans.append((previous, size+length))
+            else:
+                self.free_spans.append((address, length))
+
     def platform(self, n: str) -> None:
         sp = self.r("a7")
         args = struct.unpack(">IIII", self.mem(sp + 4, 16))
@@ -961,24 +983,9 @@ class Host:
             on_disk = path.is_file() and name not in self.deleted
             is_dir = path.is_dir() and path != self.root / "\0"
         if n == "plat_alloc":
-            size = (args[0] + 3) & ~3
-            for i, (address, length) in enumerate(self.free_spans):
-                if length >= size:
-                    self.allocations[address] = size
-                    self.free_spans[i:i+1] = [(address+size, length-size)] if length > size else []
-                    res = address
-                    break
+            res = self.platform_alloc(args[0])
         elif n == "plat_free":
-            address = args[0]
-            size = self.allocations.pop(address)
-            spans = sorted(self.free_spans + [(address, size)])
-            self.free_spans = []
-            for address, length in spans:
-                if self.free_spans and sum(self.free_spans[-1]) == address:
-                    previous, size = self.free_spans.pop()
-                    self.free_spans.append((previous, size+length))
-                else:
-                    self.free_spans.append((address, length))
+            self.platform_free(args[0])
         elif n == "plat_dir_names":
             prefix = name + "/" if name else ""
             disk = {p.name for p in path.iterdir()
@@ -1104,25 +1111,55 @@ class Host:
             print(self.log[-1])
         elif n == "plat_console":
             self.console += self.mem(args[0], args[1])
+        elif n == "plat_sfx_effects":
+            res = self.sfx_effects(*args[:3])
         elif n == "plat_sfx_wanted":
             res = 1
         elif n == "plat_sfx_captured":
-            self.sfx_captures.append(self.sfx_state())
+            if args[0]:
+                self.sfx_captures.append(self.sfx_state())
+            if self.sfx_payload:
+                self.platform_free(self.sfx_payload)
+                self.sfx_payload = 0
         elif n == "plat_exit":
             self.exit = args[0]
             self.halted = True
             self.e.stop()
         self.e.reg_write(U.M68K["d0"], res & 0xFFFFFFFF)
 
+    def sfx_effects(self, bytes_p: int, count_p: int, size_p: int) -> int:
+        """plat_sfx_effects while the capture is on (sfx_enable): SFXADL.LFD's ADLB
+        payloads from the installation, as the Amiga platform reads them (Audio.cpp
+        readSources: in file order, its RMAP skipped); else none."""
+        if not self.sfx_on:
+            return 0
+        lfd = next(p for p in (self.root / "RESOURCE").iterdir() if p.name.upper() == "SFXADL.LFD").read_bytes()
+        sizes, data, at = [], b"", 0
+        while at < len(lfd):
+            kind, n = lfd[at:at + 4], struct.unpack_from("<I", lfd, at + 12)[0]
+            if kind == b"ADLB":
+                sizes.append(n)
+                data += lfd[at + 16:at + 16 + n]
+            elif kind != b"RMAP":
+                raise SystemExit(f"SFXADL.LFD: entry {kind!r} is neither RMAP nor ADLB")
+            at += 16 + n
+        self.sfx_payload = self.platform_alloc(len(data))
+        self.e.write(self.sfx_payload, data)
+        self.e.write(bytes_p, struct.pack(">I", len(data)))
+        self.e.write(count_p, bytes([len(sizes)]))
+        self.e.write(size_p, b"".join(struct.pack(">H", n) for n in sizes))
+        return self.sfx_payload
+
     def sfx_enable(self) -> None:
         """Turn the effect capture on (rt_sfx_prerender_on), mark its window, and end
         the run at its return: the guest's RAM, state block and registers then must
         equal the hook's (sfx_after), which is what the game sees of the capture."""
         self.e.write(self.syms["rt_sfx_prerender_on"], b"\1")
+        self.sfx_on = True
 
         @U.CODE_CB
         def cap(h, addr, size, user):
-            self.sfx_cap = addr == self.syms["rt_hle_sfx_prerender"]
+            self.sfx_cap = addr == self.syms["rt_hle_sfx_startup"]
             if self.sfx_cap:
                 self.sfx_before = self.sfx_guest()
                 # the speaker on, so the capture's D3h would leave it off unless restored
@@ -1132,7 +1169,7 @@ class Host:
                 self.sfx_speaker = self.mem(self.syms["rt_sb_speaker"], 1)[0]
                 self.e.stop()
 
-        for n in ("rt_hle_sfx_prerender", "rt_hle_sfx_prerender_done"):
+        for n in ("rt_hle_sfx_startup", "rt_hle_sfx_startup_done"):
             self.e.hook_range(U.HOOK_CODE, cap, self.syms[n], self.syms[n])
 
     def sfx_guest(self) -> dict:
@@ -2199,8 +2236,9 @@ def check_capture(tag, regs, state, ram, dac, ref_regs, ref, snap, h, exempt=Non
 
 # --sfx-plants: each must fail sfx_problems on a saved capture (SFX_SAVE):
 # "restore" a guest byte the capture changed (the driver's OPL shadow of register 0,
-# which it never writes); "tick", "value" and "end" one id's capture altered.
-SFX_SABOTAGE = ("restore", "tick", "value", "end")
+# which it never writes); "tick", "value" and "end" one id's capture altered; "empty"
+# a capture of nothing from a sound table without effects.
+SFX_SABOTAGE = ("restore", "tick", "value", "end", "empty")
 SFX_SAVE = REPO / "tmp/test/sfx-capture.pkl.gz"
 SFX_STACK = (0xB8000 - 0x400, 0xB8000)     # runtime.h RT_IRQ_SS:RT_IRQ_SP: the private stack
 
@@ -2216,7 +2254,7 @@ def sfx_problems(saved: dict, plant: str | None = None) -> list[str]:
     import sfx_capture as X
     caps, before, after = saved["captures"], saved["before"], saved["after"]
     if not caps or before is None or after is None:
-        return ["effect capture: the sound loader's hook (FLIGHT.OVL+19977) was not reached"]
+        return ["effect capture: the driver init's hook (XWING.EXE+00A3E) was not reached"]
     problems = []
     if plant == "restore":
         seg = struct.unpack_from("<H", after["ram"], 8 * 4 + 2)[0]
@@ -2230,8 +2268,14 @@ def sfx_problems(saved: dict, plant: str | None = None) -> list[str]:
         if before[k] != after[k]:
             problems.append(f"effect capture: the guest's {k} changed ({before[k].hex()} -> {after[k].hex()})")
     for n, c in enumerate(caps):
+        if plant == "empty":
+            seg = X.driver_segment(c["ram"])
+            a = (seg + X.DATA_PARA) * 16 + X.SOUNDS
+            c = dict(c, ids={}, ram=c["ram"][:a] + bytes(4) + c["ram"][a + 4:])
         seg = X.driver_segment(c["ram"])
         ids = X.effect_ids(c["ram"], seg, c["ds"], c["es"])
+        if not ids:
+            problems.append(f"effect capture {n}: the sound table it started from holds no effect")
         if sorted(c["ids"]) != ids:
             problems.append(f"effect capture {n}: ids {sorted(c['ids'])}, the sound table's {ids}")
         got = dict(c["ids"])
@@ -2945,7 +2989,7 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
         saved = sfx_result(h)
         # The capture restores the guest's memory, not the runtime's device state: of the
         # Sound Blaster's (DSP, DMA, the PIC's mask) only ADLIB_W.IMS's stop all's speaker
-        # off (D3h, after its ready poll) is expected, and rt_sfx_prerender restores it.
+        # off (D3h, after its ready poll) is expected, and rt_sfx_startup restores it.
         sb = [a for a in h.sfx_ports if a[1] == 0x21 or a[1] < 0x10 or 0x80 <= a[1] < 0x90
               or 0x220 <= a[1] < 0x230]
         other = [a for a in sb if a[1] != 0x22C or (a[0] == "out" and a[2] != 0xD3)]

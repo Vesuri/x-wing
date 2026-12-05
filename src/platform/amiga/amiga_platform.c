@@ -665,11 +665,17 @@ static void key_script_step(void)
     key_up_reads = amiga_mouse_reads + (code >= SCRIPT_LMB ? 2 : 0);
 }
 
-/* Effect capture (runtime.h rt_sfx_*): every effect when Audio has its
- * Chip; the prerender follows in Audio (docs/translator-design.md Sound:
- * effects). */
+/* Effect capture (runtime.h rt_sfx_*), at the music driver's init: the
+ * effects and every id when Audio has its Chip; the prerender follows in Audio
+ * (docs/translator-design.md Sound: effects). */
+extern const uint8_t *amiga_audio_effect_sources(uint32_t *bytes, uint8_t *count, uint16_t *size);
 extern int amiga_audio_effect_wanted(uint8_t id);
-extern void amiga_audio_effects(void);
+extern void amiga_audio_effects(int captured);
+const uint8_t *plat_sfx_effects(uint32_t *bytes, uint8_t *count, uint16_t *size)
+{
+    return amiga_audio_effect_sources(bytes, count, size);
+}
+
 __attribute__((aligned(4))) volatile uint32_t amiga_sfx_capture_fields;  /* the capture's fields (diagnostics) */
 int plat_sfx_wanted(uint8_t id)
 {
@@ -679,10 +685,10 @@ int plat_sfx_wanted(uint8_t id)
     return amiga_audio_effect_wanted(id);
 }
 
-void plat_sfx_captured(void)
+void plat_sfx_captured(int ok)
 {
     amiga_sfx_capture_fields = amiga_frames - amiga_sfx_capture_fields;
-    amiga_audio_effects();
+    amiga_audio_effects(ok);
 }
 
 void plat_service(void)
@@ -932,7 +938,7 @@ int amiga_guest_open(void)
         return 0;
     }
     key_script_check();
-    rt_sfx_prerender_on = 1;    /* effects prerendered at FLIGHT's sound loader (runtime.h) */
+    rt_sfx_prerender_on = 1;    /* effects prerendered at the music driver's init (runtime.h) */
 #ifndef XWING_SYNC
     rt_mickeys_y = 1;       /* vertical counts 1:1, as a real PC mouse (runtime.h) */
 #endif

@@ -1,19 +1,26 @@
 /* Effect capture for prerendering (docs/translator-design.md, Sound: effects
  * R1), adapted from Secret Weapons of the Luftwaffe's src/runtime/sfx.c
- * (manifest/references.tsv). At the return of FLIGHT's sound loader (HLE
- * sfx_prerender, observe only), when every effect of SFXADL.LFD is in the
- * music driver's sound table, each effect's OPL writes are captured by
- * running ADLIB.IMS's own commands and INT 08h handler with the timer stepped
- * by hand: its request queue emptied, stop all (0Bh), start (08h), its group
- * (10h, as FLIGHT.OVL+18A3C), then a tick at a time until status (0Dh) reads
- * 0. Before each tick the handler's game-timer accumulator and BIOS countdown
- * are reset, so it runs only driver code (tools/sfx_capture.py checks that it
- * does). The driver's
- * memory is saved before and restored before each id and after the last, the
- * CIA tick held meanwhile (game time pauses). The writes go to
- * rt_sfx_capture, not rt_opl. tools/sfx_capture.py is the oracle.
- * ADLIB_W.IMS's stop all also turns the DSP's speaker off (D3h, MEASURED: one per
- * id at m12), device state the guest's memory does not hold: it is restored too.
+ * (manifest/references.tsv), which captures at its sound driver's init. Here at
+ * the return of XWING.EXE's call of the music driver's init (HLE sfx_startup,
+ * XWING.EXE+00A3E, observe only), before anything has played: when the platform
+ * wants a capture (plat_sfx_effects: none when its cache holds the samples or
+ * digital effects are on), it hands over SFXADL.LFD's ADLB payloads, which the
+ * runtime lays out as FLIGHT's sound loader does (MEASURED in every flight
+ * reference snapshot: from id 4 the sound table points at the payloads, in the
+ * file's order, back to back): at B000:0000, below the private stack, with a
+ * sound table after them that the driver's table pointer is set to while the
+ * capture runs. Each effect's OPL writes are captured by running ADLIB.IMS's
+ * own commands and INT 08h handler with the timer stepped by hand: its request
+ * queue emptied, stop all (0Bh), start (08h), its group (10h, as
+ * FLIGHT.OVL+18A3C), then a tick at a time until status (0Dh) reads 0. Before
+ * each tick the handler's game-timer accumulator and BIOS countdown are reset,
+ * so it runs only driver code (tools/sfx_capture.py checks that it does). The
+ * driver's memory is saved before and restored before each id and after the
+ * last, the payload area too, the CIA tick held meanwhile (game time pauses).
+ * The writes go to rt_sfx_capture, not rt_opl. tools/sfx_capture.py is the
+ * oracle. ADLIB_W.IMS's stop all also turns the DSP's speaker off (D3h, MEASURED:
+ * one per id at m12), device state the guest's memory does not hold: it is
+ * restored too.
  *
  * In play, rt_sfx_read gives the effect player (fx_play.c) the driver's
  * players and which of them each OPL channel's voice plays, and HLE
@@ -52,6 +59,8 @@
 #define TICKS_MAX 2330              /* 8 s at 291.3 Hz */
 #define SENTINEL_CS RT_IRQ_SS
 #define SENTINEL_IP RT_IRQ_SP
+#define PAYLOAD_SEG RT_IRQ_SS       /* the effects and their table at B000:0000 */
+#define PAYLOAD_TOP 0x4000          /* below this offset: the private stack is at B000:8000 down */
 
 uint8_t rt_sfx_prerender_on;
 volatile uint8_t rt_sfx_capturing;
@@ -126,28 +135,11 @@ static void memory(uint16_t cs, uint8_t *save, int restore)
     }
 }
 
-/* HLE sfx_prerender (rt_entry.s saves and restores the guest's registers and
- * state block around it). IVT 08h is the driver's handler. */
-void rt_sfx_prerender(void)
+/* Each effect id's capture from the driver at cs (its DS ds), the sound table at
+ * linear table with effects ids from FIRST_EFFECT; the driver's memory saved in
+ * save (its state before each id). */
+static void capture_ids(uint16_t cs, uint16_t ds, uint32_t table, uint32_t effects, uint8_t *save)
 {
-    if (!rt_sfx_prerender_on) {
-        return;
-    }
-    uint16_t cs = rd16(8 * 4 + 2), ds = (uint16_t)(cs + DRV_DATA);
-    if (rd16(8 * 4) != DRV_TIMER || rd16(lin(cs, DRV_DS_SLOT)) != ds) {
-        rt_stop("effect capture: IVT 08h is not the music driver's handler", cs, rd16(8 * 4));
-    }
-    uint8_t *save = plat_alloc(DRV_BYTES);
-    if (!save) {
-        rt_log("effect capture: no memory for the driver's state; effects stay live");
-        return;
-    }
-    uint32_t table = lin(rd16(lin(ds, DRV_SOUNDS + 2)), rd16(lin(ds, DRV_SOUNDS)));
-    uint32_t effects = rt_r.ax;    /* the loader's return: effects registered from id 4 */
-    uint8_t index = rt_opl_index, pair = rt_opl_pair, speaker = rt_sb_speaker;
-    memory(cs, save, 0);
-    rt_irq0_running = 1;            /* no tick delivered; the CIA's held */
-    rt_sfx_capturing = 1;
     capture_n = 0;
     for (uint8_t id = 0; id < RT_SFX_IDS; ++id) {
         rt_sfx_first[id] = capture_n;
@@ -184,14 +176,92 @@ void rt_sfx_prerender(void)
         rt_sfx_writes[id] = (uint16_t)(capture_n - first);
         rt_sfx_ticks[id] = end;     /* 0: it did not end (a loop the game stops) */
     }
-    memory(cs, save, 1);
+}
+
+/* HLE sfx_startup (rt_entry.s saves and restores the guest's registers and
+ * state block around it): the return of XWING.EXE's far call of the driver's
+ * init (command 0, XWING.EXE+00A39), DX:AX FFFF:FFFF when it failed. */
+void rt_sfx_startup(void)
+{
+    if (!rt_sfx_prerender_on || (rt_r.ax == 0xffff && rt_r.dx == 0xffff)) {
+        return;
+    }
+    uint16_t cs = rd16(8 * 4 + 2), ds = (uint16_t)(cs + DRV_DATA);
+    if (rd16(8 * 4) != DRV_TIMER || rd16(lin(cs, DRV_DS_SLOT)) != ds) {
+        rt_log("effect capture: IVT 08h is not the music driver's handler; effects stay live");
+        return;
+    }
+    driver_cs = cs;
+    uint16_t size[RT_SFX_IDS];
+    uint8_t count = 0;
+    uint32_t bytes = 0;
+    const uint8_t *data = plat_sfx_effects(&bytes, &count, size);
+    if (!data) {
+        return;                     /* samples from the platform's cache, or none wanted */
+    }
+    uint32_t at = (bytes + 15) & ~15u, used = at + 4u * RT_SFX_IDS, sum = 0;
+    for (uint8_t k = 0; k < count && k < RT_SFX_IDS; ++k) {
+        sum += size[k];
+    }
+    uint8_t *save = 0, *area = 0;
+    if (!count || count > RT_SFX_IDS - FIRST_EFFECT || sum != bytes || used > PAYLOAD_TOP) {
+        rt_log("effect capture: the effects do not fit the payload area; effects stay live");
+    } else if (!(save = plat_alloc(DRV_BYTES)) || !(area = plat_alloc(used))) {
+        rt_log("effect capture: no memory for the driver's state; effects stay live");
+    }
+    if (!area) {
+        if (save) {
+            plat_free(save);
+        }
+        plat_sfx_captured(0);
+        return;
+    }
+    uint8_t index = rt_opl_index, pair = rt_opl_pair, speaker = rt_sb_speaker;
+    uint32_t base = lin(PAYLOAD_SEG, 0);
+    for (uint32_t i = 0; i < used; ++i) {
+        area[i] = rd8(base + i);
+    }
+    for (uint32_t i = 0; i < bytes; ++i) {
+        wr8(base + i, data[i]);
+    }
+    for (uint32_t id = 0, off = 0; id < RT_SFX_IDS; ++id) {
+        uint32_t far = 0;
+        if (id >= FIRST_EFFECT && id < FIRST_EFFECT + (uint32_t)count) {
+            far = (uint32_t)PAYLOAD_SEG << 16 | off;
+            off += size[id - FIRST_EFFECT];
+        }
+        wr16(base + at + 4 * id, (uint16_t)far);
+        wr16(base + at + 4 * id + 2, (uint16_t)(far >> 16));
+    }
+    memory(cs, save, 0);
+    /* the driver's table pointer at the payloads' table in the saved image (in
+     * rt_span's order: the guest byte at offset g is save[DRV_BYTES - 1 - g]):
+     * every restore below carries it, until the last */
+    uint8_t *sounds = save + DRV_BYTES - 1 - ((uint32_t)DRV_DATA * 16 + DRV_SOUNDS);
+    const uint8_t table_is[4] = {(uint8_t)at, (uint8_t)(at >> 8), (uint8_t)PAYLOAD_SEG, (uint8_t)(PAYLOAD_SEG >> 8)};
+    uint8_t table_was[4];
+    for (int k = 0; k < 4; ++k) {
+        table_was[k] = sounds[-k];
+        sounds[-k] = table_is[k];
+    }
+    rt_irq0_running = 1;            /* no tick delivered; the CIA's held */
+    rt_sfx_capturing = 1;
+    capture_ids(cs, ds, base + at, count, save);
+    memory(cs, save, 1);            /* the state every capture started from */
     rt_opl_index = index;
     rt_opl_pair = pair;
     rt_sb_speaker = speaker;
-    plat_free(save);
-    driver_cs = cs;
     ++rt_sfx_captures;
-    plat_sfx_captured();            /* the prerender, game time still paused */
+    plat_sfx_captured(1);           /* the prerender, game time still paused */
+    for (int k = 0; k < 4; ++k) {
+        sounds[-k] = table_was[k];
+    }
+    memory(cs, save, 1);
+    for (uint32_t i = 0; i < used; ++i) {
+        wr8(base + i, area[i]);
+    }
+    plat_free(area);
+    plat_free(save);
     rt_sfx_capturing = 0;
     rt_irq0_running = 0;
 }

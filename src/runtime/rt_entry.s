@@ -40,8 +40,8 @@ G_DS	equ	1
 	xdef	rt_stop_unknown
 	xdef	rt_hle_copy_protection
 	xref	rt_hle_copy_protection_c
-	xdef	rt_hle_sfx_prerender,rt_hle_sfx_prerender_done
-	xref	rt_sfx_prerender
+	xdef	rt_hle_sfx_startup,rt_hle_sfx_startup_done
+	xref	rt_sfx_startup
 	xref	rt_sfx_capturing
 	xref	rt_sfx_write
 	xdef	rt_hle_sfx_start
@@ -360,11 +360,11 @@ rt_hle_copy_protection:
 	moveq	#1,d7
 	rts
 
-; HLE sfx_prerender (annotations/hle.csv, sfx.c): the return of FLIGHT's
-; sound loader. The effect capture runs guest code: the 68k registers, the
+; HLE sfx_startup (annotations/hle.csv, sfx.c): the return of XWING.EXE's
+; call of the music driver's init. The effect capture runs guest code: the 68k registers, the
 ; state block and rt_r are saved around it and restored (copied from Secret
 ; Weapons of the Luftwaffe's). Observe only: EQ.
-rt_hle_sfx_prerender:
+rt_hle_sfx_startup:
 	movem.l	d0-d7/a0-a6,-(a7)
 	bsr	save_regs
 	lea	-32(a7),a7
@@ -378,7 +378,7 @@ rt_hle_sfx_prerender:
 	move.l	(a1)+,(a0)+
 	move.l	(a1)+,(a0)+
 	move.l	(a1)+,(a0)+
-	jsr	rt_sfx_prerender
+	jsr	rt_sfx_startup
 	movea.l	rt_guest,a6
 	movea.l	a7,a0
 	move.l	(a0)+,1(a6)
@@ -392,7 +392,7 @@ rt_hle_sfx_prerender:
 	move.l	(a0)+,(a1)+
 	lea	32(a7),a7
 	movem.l	(a7)+,d0-d7/a0-a6
-rt_hle_sfx_prerender_done:		; tests/host_run.py: the capture's window ends
+rt_hle_sfx_startup_done:		; tests/host_run.py: the capture's window ends
 	cmp.w	d7,d7
 	rts
 

@@ -36,9 +36,10 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
     Fast, Kickstart 40.68, 3,000 fields.
   - The lowest largest free chunk was 1,423,080 bytes Fast and 1,321,976 bytes Chip, with
     the Sound Blaster block cache's 512 KiB of Chip held.
-  - Without input, that run covers the logo, the intro and the attract sequence. Flight's
-    temporaries are not in it: the effect prerender's 256 KiB render buffer and the
-    `sfx.cache` image.
+  - Without input, that run covers the logo, the intro and the attract sequence. It
+    predates the effect prerender's move to the start (2026-12-05), so its temporaries
+    are not in it: the 256 KiB render buffer, `SFXADL.LFD` and the driver's file read
+    for the cache key, and the `sfx.cache` image.
   - The file read-ahead buffers (8 KiB per open handle) come from the top of memory
     (`MEMF_REVERSE`), so freeing them leaves no hole below those large allocations.
     Taking them from the top changed neither mark in this run (MEASURED, the same

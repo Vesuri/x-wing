@@ -41,6 +41,7 @@ struct Channel {
 static int8_t* effectChip[RT_SFX_IDS];
 static uint32_t effectBytes[RT_SFX_IDS];
 static uint8_t effectVolume[RT_SFX_IDS];
+static uint16_t effectTicks[RT_SFX_IDS];
 static uint32_t effectKey = 0;
 static volatile bool effects = false;
 static int8_t* pool = 0;
@@ -64,7 +65,7 @@ extern "C" {
 volatile uint32_t amiga_audio_restarts = 0;   // channel restarts (diagnostics)
 volatile uint32_t amiga_audio_effect_fields = 0;  // fields the prerender took (diagnostics)
 volatile uint32_t amiga_audio_effect_bytes = 0;   // its Chip bytes (diagnostics)
-volatile uint8_t amiga_audio_effect_cached = 0;   // 1 loaded from the cache, 2 written to it (diagnostics)
+volatile uint8_t amiga_audio_effect_cached = 0;   // 1 loaded from the cache, 2 written to it, 3 digital effects on (diagnostics)
 }
 
 static_assert(sizeof(struct rt_sfx_write) == sizeof(struct fm_write), "capture and fm_effect write layouts");
@@ -97,39 +98,32 @@ static bool wanted(uint8_t id)
     return rt_sfx_writes[id] && rt_sfx_ticks[id];
 }
 
-// The effect cache: the rendered samples in the game drawer, keyed by
-// everything they come from (fm_effect's version, PAL/NTSC, the wanted ids,
-// the capture). Big-endian: "XWFX", version, key, count; count entries (id,
-// volume, 2 bytes 0, bytes); the samples in that order.
+// The effect cache: the rendered samples in the game drawer, keyed by what they
+// come from: fm_effect's version, PAL/NTSC, the cache's format, the music
+// driver's file and SFXADL.LFD's effects (the capture runs the driver as its
+// init leaves it, docs/translator-design.md Sound: effects). Big-endian:
+// "XWF2", version, key, count; count entries (id, volume, its capture's end
+// tick, bytes); the samples in that order.
 #define CACHE_NAME "sfx.cache"
-#define CACHE_MAGIC 0x58574658u     // "XWFX"
+#define CACHE_MAGIC 0x58574632u     // "XWF2"
+#define EFFECTS_NAME "RESOURCE/SFXADL.LFD"
+#define OPTIONS_NAME "OPTIONS.CFG"
+#define OPTIONS_DIGITAL 12          // OPTIONS.CFG's byte: digital sound effects (FASTNO.CFG 0, FASTYES.CFG 1; DS:BE3Ah)
 struct CacheEntry {
-    uint8_t id, volume, pad[2];
+    uint8_t id, volume;
+    uint16_t ticks;
     uint32_t bytes;
 };
+// The capture's effects (plat_sfx_effects) until it ends: SFXADL.LFD's ADLB
+// payloads back to back, and their key
+static uint8_t* payload = 0;
+static uint32_t payloadAlloc = 0, sourceKey = 0;
 
 static uint32_t fnv(uint32_t h, const void* data, uint32_t n)
 {
     const uint8_t* p = (const uint8_t*)data;
     while (n--) h = (h ^ *p++) * 16777619u;
     return h;
-}
-
-static uint32_t effectsKey()
-{
-    uint32_t h = 2166136261u, v = FM_EFFECT_VERSION;
-    h = fnv(h, &v, sizeof v);
-    h = fnv(h, &fm_ntsc, 1);
-    h = fnv(h, rt_sfx_opl, 256);
-    for (uint8_t id = 0; id < RT_SFX_IDS; ++id) {
-        uint8_t w = wanted(id);
-        h = fnv(h, &w, 1);
-        if (!w) continue;
-        h = fnv(h, &rt_sfx_writes[id], sizeof rt_sfx_writes[id]);
-        h = fnv(h, &rt_sfx_ticks[id], sizeof rt_sfx_ticks[id]);
-        h = fnv(h, &rt_sfx_capture[rt_sfx_first[id]], rt_sfx_writes[id] * sizeof(struct rt_sfx_write));
-    }
-    return h | 1;   // 0: none loaded
 }
 
 // Stops every play first: the field task may be reading the samples.
@@ -147,39 +141,134 @@ static void freeEffects()
     amiga_audio_effect_bytes = 0;
 }
 
+static void freePayload()
+{
+    amiga_io_begin();
+    if (payload) FreeMem(payload, payloadAlloc);
+    amiga_io_end();
+    payload = 0;
+    payloadAlloc = 0;
+}
+
 static void registerEffects(uint32_t key)
 {
     for (uint8_t id = 0; id < RT_SFX_IDS; ++id) {
         if (!effectChip[id]) continue;
         amiga_audio_effect_bytes += effectBytes[id];
-        fx_effect(id, effectChip[id], effectBytes[id], effectVolume[id], rt_sfx_ticks[id] * 512u / 9u, silence);
+        fx_effect(id, effectChip[id], effectBytes[id], effectVolume[id], effectTicks[id] * 512u / 9u, silence);
     }
     effectKey = key;
     effects = true;
 }
 
+// A whole file into Fast RAM (MEMF_ANY), inside an I/O window; 0 if it cannot be
+// read. *bytes its length, *alloc what to free.
+static uint8_t* readFile(const char* name, uint32_t* bytes, uint32_t* alloc)
+{
+    uint8_t* data = 0;
+    BPTR f = Open((CONST_STRPTR)name, MODE_OLDFILE);
+    if (!f) return 0;
+    LONG n = -1;
+    if (Seek(f, 0, OFFSET_END) >= 0) n = Seek(f, 0, OFFSET_BEGINNING);
+    if (n > 0 && (data = (uint8_t*)AllocMem((ULONG)n, MEMF_ANY)) != 0 && Read(f, data, n) != n) {
+        FreeMem(data, (ULONG)n);
+        data = 0;
+    }
+    Close(f);
+    *bytes = *alloc = data ? (uint32_t)n : 0;
+    return data;
+}
+
+// Digital sound effects on in OPTIONS.CFG, the file the game reads its options
+// from (FRONTEND.OVL+02BD2: 26 bytes at DS:BE2Eh, the byte at offset 12 digital effects); off
+// when it cannot be read (the game's default, FRONTEND.OVL+02C1D)
+static bool digitalEffects()
+{
+    uint8_t options[26];
+    bool on = false;
+    amiga_io_begin();
+    BPTR f = Open((CONST_STRPTR)OPTIONS_NAME, MODE_OLDFILE);
+    if (f) {
+        on = Read(f, options, sizeof options) > OPTIONS_DIGITAL && options[OPTIONS_DIGITAL];
+        Close(f);
+    }
+    amiga_io_end();
+    return on;
+}
+
+// The capture's sources: SFXADL.LFD's ADLB payloads into payload (in file
+// order; its RMAP skipped, any other entry refused), their sizes and count, and
+// the cache key over them, the driver's file and the render's version.
+static bool readSources(uint32_t* key, uint32_t* bytes, uint8_t* count, uint16_t* size)
+{
+    uint32_t lfdBytes, lfdAlloc, drvBytes, drvAlloc;
+    bool ok = false;
+    amiga_io_begin();
+    uint8_t* lfd = readFile(EFFECTS_NAME, &lfdBytes, &lfdAlloc);
+    uint8_t* drv = readFile(driver_name, &drvBytes, &drvAlloc);
+    if (lfd && drv && (payload = (uint8_t*)AllocMem(lfdBytes, MEMF_ANY)) != 0) {
+        payloadAlloc = lfdBytes;
+        uint32_t at = 0, out = 0;
+        uint8_t n = 0;
+        ok = true;
+        while (ok && at < lfdBytes) {
+            const uint8_t* h = lfd + at;
+            uint32_t len = at + 16 > lfdBytes ? 0 : h[12] | h[13] << 8 | h[14] << 16 | (uint32_t)h[15] << 24;
+            ok = at + 16 <= lfdBytes && len <= lfdBytes - at - 16;
+            if (!ok) break;
+            if (h[0] == 'A' && h[1] == 'D' && h[2] == 'L' && h[3] == 'B') {
+                ok = n < RT_SFX_IDS - 4 && len && len < 0x10000u;
+                if (ok) {
+                    CopyMem((APTR)(h + 16), payload + out, len);
+                    size[n++] = (uint16_t)len;
+                    out += len;
+                }
+            } else {
+                ok = h[0] == 'R' && h[1] == 'M' && h[2] == 'A' && h[3] == 'P';
+            }
+            at += 16 + len;
+        }
+        ok = ok && n;
+        if (ok) {
+            uint32_t h = 2166136261u, v[3] = {FM_EFFECT_VERSION, CACHE_MAGIC, fm_ntsc};
+            h = fnv(h, v, sizeof v);
+            h = fnv(h, drv, drvBytes);
+            h = fnv(h, size, n * sizeof size[0]);
+            h = fnv(h, payload, out);
+            *key = h | 1;   // 0: none loaded
+            *bytes = out;
+            *count = n;
+        }
+    }
+    if (lfd) FreeMem(lfd, lfdAlloc);
+    if (drv) FreeMem(drv, drvAlloc);
+    amiga_io_end();
+    if (!ok) freePayload();
+    return ok;
+}
+
 // The cache's samples straight into Chip, in one I/O window; false (nothing
-// kept) unless every wanted id comes back whole under this key.
+// kept) unless every entry comes back whole under this key.
 static bool loadCache(uint32_t key)
 {
-    uint32_t head[4], count = 0;
+    uint32_t head[4];
     struct CacheEntry entry[RT_SFX_IDS];
     bool ok = false;
-    for (uint8_t id = 0; id < RT_SFX_IDS; ++id) count += wanted(id);
     amiga_io_begin();
     BPTR f = Open((CONST_STRPTR)CACHE_NAME, MODE_OLDFILE);
     if (f) {
         ok = Read(f, head, sizeof head) == sizeof head && head[0] == CACHE_MAGIC &&
-             head[1] == FM_EFFECT_VERSION && head[2] == key && head[3] == count &&
-             Read(f, entry, count * sizeof entry[0]) == (LONG)(count * sizeof entry[0]);
-        for (uint32_t k = 0; ok && k < count; ++k) {
+             head[1] == FM_EFFECT_VERSION && head[2] == key && head[3] && head[3] <= RT_SFX_IDS &&
+             Read(f, entry, head[3] * sizeof entry[0]) == (LONG)(head[3] * sizeof entry[0]);
+        for (uint32_t k = 0; ok && k < head[3]; ++k) {
             const struct CacheEntry& e = entry[k];
-            ok = e.id < RT_SFX_IDS && !effectChip[e.id] && wanted(e.id) && e.bytes >= 2 &&
+            ok = e.id < RT_SFX_IDS && !effectChip[e.id] && e.ticks && e.bytes >= 2 &&
                  e.bytes <= FX_EFFECT_BYTES && !(e.bytes & 1) &&
                  (effectChip[e.id] = (int8_t*)AllocMem(e.bytes, MEMF_CHIP)) != 0;
             if (!ok) break;
             effectBytes[e.id] = e.bytes;
             effectVolume[e.id] = e.volume;
+            effectTicks[e.id] = e.ticks;
             ok = Read(f, effectChip[e.id], e.bytes) == (LONG)e.bytes;
         }
         Close(f);
@@ -202,7 +291,7 @@ static void saveCache(uint32_t key)
         struct CacheEntry& e = entry[head[3]++];
         e.id = id;
         e.volume = effectVolume[id];
-        e.pad[0] = e.pad[1] = 0;
+        e.ticks = effectTicks[id];
         e.bytes = effectBytes[id];
         total += sizeof e + e.bytes;
     }
@@ -233,24 +322,41 @@ static void saveCache(uint32_t key)
     amiga_io_end();
 }
 
-// Prerendered effects, from the runtime's capture at FLIGHT's sound loader
-// (plat_sfx_captured, game time paused): kept when the samples loaded hold
-// this capture's, else from the cache when it holds them, else each id
-// through fm_effect in Fast, then its own Chip block, and the cache written.
-// Every wanted id or none: all render or none is kept (those effects then
-// stay on FM).
-void Audio::loadEffects()
+// At the music driver's init (plat_sfx_effects, game time paused): none with
+// digital effects on in OPTIONS.CFG (the game plays its digital effects; FM
+// effects it still starts stay on the re-hoster); the samples from the cache
+// when it holds this installation's; else the effects for the runtime's
+// capture, which renderEffects then renders and caches.
+const uint8_t* Audio::effectSources(uint32_t* bytes, uint8_t* count, uint16_t* size)
 {
-    if (!pool) return;
-    uint32_t start = amiga_frames, key = effectsKey();
-    if (effects && key == effectKey) return;
-    freeEffects();
+    if (!pool || effects || payload) return 0;
+    uint32_t start = amiga_frames, key;
+    if (digitalEffects()) {
+        amiga_audio_effect_cached = 3;
+        return 0;
+    }
+    if (!readSources(&key, bytes, count, size)) return 0;
     if (loadCache(key)) {
+        freePayload();
         amiga_audio_effect_cached = 1;
         registerEffects(key);
         amiga_audio_effect_fields = amiga_frames - start;
-        return;
+        return 0;
     }
+    sourceKey = key;
+    return payload;
+}
+
+// Prerendered effects, from the runtime's capture (plat_sfx_captured, game time
+// paused): each wanted id through fm_effect in Fast, then its own Chip block,
+// and the cache written. Every wanted id or none: all render or none is kept
+// (those effects then stay on FM).
+void Audio::renderEffects(bool captured)
+{
+    uint32_t start = amiga_frames;
+    freePayload();
+    if (!pool || !captured) return;
+    freeEffects();
     amiga_io_begin();
     int16_t* render = (int16_t*)AllocMem(FX_EFFECT_BYTES * 2, MEMF_ANY);
     amiga_io_end();
@@ -275,6 +381,7 @@ void Audio::loadEffects()
         effectChip[id] = chip;
         effectBytes[id] = bytes;
         effectVolume[id] = fx_effect_volume(level);
+        effectTicks[id] = rt_sfx_ticks[id];
     }
     amiga_io_begin();
     FreeMem(render, FX_EFFECT_BYTES * 2);
@@ -283,8 +390,8 @@ void Audio::loadEffects()
         freeEffects();
         return;
     }
-    registerEffects(key);
-    saveCache(key);
+    registerEffects(sourceKey);
+    saveCache(sourceKey);
     amiga_audio_effect_fields = amiga_frames - start;
 }
 
@@ -293,9 +400,14 @@ extern "C" int amiga_audio_effect_wanted(uint8_t)
     return pool != 0;
 }
 
-extern "C" void amiga_audio_effects(void)
+extern "C" const uint8_t* amiga_audio_effect_sources(uint32_t* bytes, uint8_t* count, uint16_t* size)
 {
-    Audio::loadEffects();
+    return Audio::effectSources(bytes, count, size);
+}
+
+extern "C" void amiga_audio_effects(int captured)
+{
+    Audio::renderEffects(captured != 0);
 }
 
 void Audio::end()

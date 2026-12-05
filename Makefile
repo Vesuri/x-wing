@@ -341,13 +341,14 @@ t-sab-poll-sets:
 # the screen only through the fallback; caught when the fallback is planted off.
 t-vram-ds-plant: host
 	$(call RUN,vram-ds-plant,XWING_VRAM_PLANT=es python3 tests/host_run.py --milestone m01-logo --vram-ds-plant)
-# The effect capture (src/runtime/sfx.c): host lockstep to its return in the m12
-# flight, compared with tools/sfx_capture.py and the guest as before it; saved for
-# its plants, which run on the saved capture in seconds.
+# The effect capture (src/runtime/sfx.c): host lockstep from the start to its return
+# at the music driver's init (before m01's logo), compared with tools/sfx_capture.py
+# and the guest as before it; saved for its plants, which run on the saved capture in
+# seconds.
 SFX_MILESTONE = m12-training-flight
 SFX_TIMEOUT   = 10000
 t-sfx-capture: host
-	$(call RUN,sfx-capture,python3 tests/host_run.py --milestone $(SFX_MILESTONE) --bypass --sfx-capture --resume --timeout $(SFX_TIMEOUT))
+	$(call RUN,sfx-capture,python3 tests/host_run.py --milestone m01-logo --sfx-capture --timeout $(SFX_TIMEOUT))
 t-sab-sfx-capture:
 	$(call RUN,sabotage-sfx-capture,python3 tests/host_run.py --sfx-plants)
 # Host lockstep resume (tests/host_resume.py, docs/translator-design.md Resume): a
@@ -517,8 +518,9 @@ t-file-buffer:
 	$(call RUN,file-buffer,python3 tests/test_file_buffer.py)
 t-sab-file-buffer:
 	$(call RUN,sabotage-file-buffer,python3 tests/test_file_buffer.py --sabotage)
-# The effects in flight on the 68030 model: the Amiga replay to m12 with the capture,
-# the prerender and the player running; no host check (tests/amiga_replay.py --sfx).
+# The effects in flight on the 68030 model: the Amiga replay to m12 with the capture
+# and prerender at the driver's init and the player running; no host check
+# (tests/amiga_replay.py --sfx).
 t-amiga-sfx: host
 	$(ENV) AMIGA_CPU=$(AMIGA_CPU) python3 tests/amiga_replay.py --milestone $(SFX_MILESTONE) --screen --sfx
 # Isolated audio changes: the sound checks and their plants.

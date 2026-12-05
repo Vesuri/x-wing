@@ -30,6 +30,7 @@
 	xdef	plat_log
 	xdef	plat_console
 	xdef	plat_exit
+	xdef	plat_sfx_effects
 	xdef	plat_sfx_wanted
 	xdef	plat_sfx_captured
 	xdef	host_stubs
@@ -92,6 +93,8 @@ plat_sb_irq:	nop
 plat_log:	nop
 	rts
 plat_console:	nop
+	rts
+plat_sfx_effects:	nop
 	rts
 plat_sfx_wanted:	nop
 	rts

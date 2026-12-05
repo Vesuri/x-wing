@@ -75,10 +75,15 @@ uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate);
 void plat_sb_pause(uint32_t paused);
 /* DSP F2h: the platform posts IRQ 7 (runtime.h rt_irq7_tail). */
 void plat_sb_irq(void);
-/* Effect capture (runtime.h rt_sfx_*): whether to capture effect id; the
- * capture is complete (called once after the last id, the guest state restored). */
+/* Effect capture (runtime.h rt_sfx_*), at the music driver's init: the effects
+ * to capture, SFXADL.LFD's ADLB payloads back to back (bytes in all, count of
+ * them, size[k] the k-th's, which becomes id 4 + k), or 0 for no capture (the
+ * platform's samples already held, or none wanted); whether to capture effect
+ * id; the capture is complete (ok 1; called once after the last id, the driver
+ * as every capture started from) or refused (ok 0: the payloads are not used). */
+const uint8_t *plat_sfx_effects(uint32_t *bytes, uint8_t *count, uint16_t *size);
 int plat_sfx_wanted(uint8_t id);
-void plat_sfx_captured(void);
+void plat_sfx_captured(int ok);
 /* The platform's own work from the main program at a vertical blank. */
 void plat_service(void);
 void plat_log(const char *line);

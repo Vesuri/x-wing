@@ -287,7 +287,8 @@ extern uint8_t rt_sb_speaker;       /* ports.c: DSP D1h on, D3h off (Paula speec
 uint8_t rt_pic_masked(uint8_t irq); /* ports.c: the PIC's mask bit of an IRQ */
 
 /* Effect capture (sfx.c, docs/translator-design.md Sound: effects R1): at the
- * return of FLIGHT's sound loader, with rt_sfx_prerender_on, each effect id's
+ * return of the music driver's init, with rt_sfx_prerender_on and the effects
+ * the platform hands over (plat_sfx_effects), each effect id's
  * OPL writes in rt_sfx_capture[rt_sfx_first[id]..+rt_sfx_writes[id]), ticks of
  * the music driver's 291.3 Hz timer from its start (0); rt_sfx_ticks[id] the
  * tick its status read 0 (0: not within the capture's 8 s, a loop the game
@@ -303,7 +304,7 @@ extern uint16_t rt_sfx_first[RT_SFX_IDS], rt_sfx_writes[RT_SFX_IDS], rt_sfx_tick
 extern uint8_t rt_sfx_opl[256];
 extern uint32_t rt_sfx_captures;    /* completed captures */
 void rt_sfx_write(uint32_t reg, uint32_t value);
-void rt_sfx_prerender(void);
+void rt_sfx_startup(void);
 /* In play (fx_play.c): rt_sfx_starts[id] counts the starts the driver took
  * (HLE sfx_start), wrapping; rt_sfx_read the driver's RT_SFX_PLAYERS players
  * and each OPL channel's player (sfx.c). */
