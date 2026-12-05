@@ -740,7 +740,11 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   block, shifted when DI is not 0; the exit +30FF7 run through, getc's refill
   XWING.EXE+02686 a stop left to the generated code and its INT 21h read; a destination
   at ES D001h and above through the EMS guard, `src/runtime/compute_getc.s`,
-  `make t-getc-loop`); the SWOTL entries below
+  `make t-getc-loop`) and `chunk_copy` (P8 step 18: the hold entering the flight,
+  FLIGHT's resource reader +18856's copy of each 40h-byte chunk from its stack buffer
+  SS:[BP-48h] to the far destination, FLIGHT.OVL+188A2 to +188C3, the bytes from
+  [BP-2] to the chunk's count at once; a destination at ES D001h and above through
+  the EMS guard, `src/runtime/compute_chunk.s`, `make t-chunk-copy`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
