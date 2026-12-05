@@ -67,6 +67,16 @@ Copied from Secret Weapons of the Luftwaffe's standing rules at the commit pinne
   implements (DOS service, port, interrupt, device), never by guest address. Replacing a
   guest routine natively, the copy-protection bypass included, needs an
   `annotations/hle.csv` entry with its reason and oracle.
+- A native routine is native 68k code (owner rule 2026-12-05, AmigaXDev's
+  new-port-playbook.md, "x86 translated or recovered"). One that replicates 8086-isms
+  is a transliteration: working values in a few 16-bit registers or memory
+  temporaries, register-pair or segment:offset arithmetic, working data in the guest's
+  byte order, flags computed for no reader, string loops copied step by step. Hold the
+  working set in data and address registers at its natural width and native byte
+  order, pointers in address registers, and convert at the guest-RAM boundary only.
+- "It did not get faster, and we do not know why" is not a result. Profile the native
+  against the code it replaces on the same workload, name where the cycles go, then fix
+  it or record the measured cause.
 - Phase gates in `docs/phases.md` are hard. A milestone counts only if its pixels come
   from generated code.
 - Unknown control flow, code writes, ports and interrupts fail loudly.
