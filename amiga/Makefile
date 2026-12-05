@@ -96,9 +96,10 @@ obj/replay_s.o: $(REPO)/tests/amiga_replay.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 endif
 
-# Release image: no diagnostic arguments or tool types (amiga_platform.c), and no
-# disassembly listing.
-LISTING = 1
+# Release image: no diagnostic arguments or tool types (amiga_platform.c).
+# The source-annotated listing out/XWing.s only on request (LISTING=1): nothing
+# reads it, and objdump -S takes minutes on every link.
+LISTING ?=
 ifneq ($(RELEASE),)
 CCFLAGS += -DXWING_RELEASE
 LISTING =
