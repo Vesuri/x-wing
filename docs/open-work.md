@@ -126,10 +126,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        the frame: entering the flight. The effects' prerender is at the game's first start
        (210 fields of capture and 682 of render on the 68030 model, then `sfx.cache`,
        loaded in 10 fields after; none with digital effects on), and the hold left before
-       the first flight frame is 91 fields in FRONTEND's hangar exit and 107 in FLIGHT's
-       resource reader +18856, 178 before its chunk copy went native (`chunk_copy`,
-       owner decision 2026-12-05; MEASURED: FS-UAE probes of the fire scene's keys on the
-       68030 model, the first flight frame at field 9349, 9431 before). Whether P8's end
+       the first flight frame is 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
+       resource reader +18856, 178 before its chunk copies went native (`chunk_copy`,
+       `chunk_copy_4a`, owner decision 2026-12-05; MEASURED: FS-UAE probes of the fire
+       scene's keys on the 68030 model, the first flight frame at field 9357, 9431
+       before). Whether P8's end
        waits for this step is the owner's call.
 
    The census puts about 28% of the film's generated model cycles in translation

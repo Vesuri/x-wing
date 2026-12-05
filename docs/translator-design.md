@@ -744,7 +744,9 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   FLIGHT's resource reader +18856's copy of each 40h-byte chunk from its stack buffer
   SS:[BP-48h] to the far destination, FLIGHT.OVL+188A2 to +188C3, the bytes from
   [BP-2] to the chunk's count at once; a destination at ES D001h and above through
-  the EMS guard, `src/runtime/compute_chunk.s`, `make t-chunk-copy`); the SWOTL entries below
+  the EMS guard; and `chunk_copy_4a`, the same loop in the reader +03F8E, +03FE2 to
+  +04003, its buffer at SS:[BP-4Ah], one macro over both frames,
+  `src/runtime/compute_chunk.s`, `make t-chunk-copy`); the SWOTL entries below
   are not used. `args`: up to two guest word registers (not SP, BP), in d7
   and d6. Both ends are leaders, the first's live-in includes the
   resume's, and a hook where the CCR holds live flags fails `make gen`. The
