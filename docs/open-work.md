@@ -151,17 +151,3 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      included (owner, 2026-12-01; step 15); the gate's mouse, analog and digital joystick
      checks are left.
    Acceptance: the P9 gate in the port plan.
-3. Iteration speed (owner, 2026-12-04: a small change takes too long to get in). In place:
-   `make gen` takes the IRQ0 footprint proof, about 820 of its 975 s on the loaded machine
-   (MEASURED, 2026-12-04), from `build/irq-proof` when its inputs are unchanged
-   (`translator/gen.py` `proved`, `make t-proof-cache`); a new compute row's host
-   lockstep runs against the reference recorded before it (`tests/host_run.py`
-   `row_deferrals`); a native's oracle entries come from host lockstep resumed at the
-   flight's start (`tools/native_entries.py --host`); each generated file is assembled
-   apart and kept by its text (`tools/assemble_gen.py`, `make t-assemble-gen`: a change
-   to FLIGHT.OVL alone reassembles it in 4.7 s, FRONTEND.OVL.s alone takes about 40 s;
-   MEASURED, 2026-12-05). With the proof cached `make gen-check` takes 20.6 s, the module
-   texts 16 s of it (FRONTEND.OVL 10 s; MEASURED unprofiled, 2026-12-05), not split by
-   module. Still open:
-   - the proof on changed inputs: any translator or annotation change, a new compute row
-     included, proves in full (a generation with it 7 min 20 s, MEASURED 2026-12-05).

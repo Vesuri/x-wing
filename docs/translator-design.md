@@ -351,7 +351,16 @@ diffs directly); relocated words in instructions are emitted as
   byte-identical output). The IRQ0 proof's outputs (sync points, footprint rows) are
   kept in `build/irq-proof` by a digest of the same inputs and taken from there by a
   generation with that digest (`proved`, `make t-proof-cache` and its sabotage);
-  `python3 -m translator.gen --reprove` proves regardless. `tools/assemble_gen.py`
+  `python3 -m translator.gen --reprove` proves regardless. The handler's footprint
+  (`irq.Handler.run`, 321 of the proof's 342 s, MEASURED 2026-12-05) is kept apart in
+  `build/irq-proof/handler` by what it reads (`footprint_key`): the translator sources,
+  `tools/xwing_model.py`, the modules, the driver, the annotations but `hle.csv`, and a
+  digest of the program's graph (instructions, CS, far targets, successors, return
+  sites, dispatch and indirect rows); the HLE hooks it passes are taken from the
+  program's rows apart (`irq.with_hooks`). A compute row's change proves the main code
+  against the kept footprint: with the getc_loop row removed the proof's outputs equal a
+  fresh proof's, and a generation after the change took 30.7 s, its `build/gen` equal to
+  the full proof's (MEASURED, 2026-12-05). `tools/assemble_gen.py`
   assembles the units apart (`vasm -Felf`) and combines them in link order with
   `ld -r` into the `program.o` linked with the runtime: `make host`
   (`build/host/xwing.elf`), `make amiga`; both check only `gen-fresh`. It keeps each

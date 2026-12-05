@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 
 from . import driver, image
 from .decode import Far, Imm, Mem, Reg
@@ -365,6 +365,28 @@ class Footprint:
     nodes: set = field(default_factory=set)
     errors: list = field(default_factory=list)
 
+def with_hooks(fp: Footprint, hle: dict) -> Footprint:
+    """The footprint with the HLE hooks (annotations/hle.csv rows, service by first
+    instruction) at its nodes; `fp` is left as it was (it may be kept for a later
+    program's rows)."""
+    out = replace(fp, hooks=defaultdict(set, {k: set(v) for k, v in fp.hooks.items()}))
+    for n in out.nodes:
+        if n in hle:
+            out.hooks[hle[n][1]].add(site(n))
+    return out
+
+
+def footprint_data(fp: Footprint) -> dict:
+    """A footprint as plain data (gen.py keeps it): its defaultdicts as dicts."""
+    return {f.name: dict(getattr(fp, f.name)) if isinstance(getattr(fp, f.name), dict)
+            else getattr(fp, f.name) for f in fields(fp)}
+
+
+def footprint_of(data: dict) -> Footprint:
+    return Footprint(**{k: defaultdict(set, v) if isinstance(v, dict) else v
+                        for k, v in data.items()})
+
+
 def site(n) -> str:
     return f"{n[0]}+{n[1]:05X}"
 
@@ -507,8 +529,6 @@ class Handler:
             self.err(n, "flow outside decoded code")
             return []
         self.fp.nodes.add(n)
-        if n in prog.hle:
-            self.fp.hooks[prog.hle[n][1]].add(site(n))
         fall = (mod, off + i.size)
         p = thaw(st)
         if i.op == "iret":
@@ -1608,10 +1628,14 @@ RANK = ("sync", "monitored", "disjoint")
 
 
 class Proof:
-    def __init__(self, prog, compute_rows=None):
+    def __init__(self, prog, compute_rows=None, footprint=None):
+        """`footprint`: the handler's (Handler.run) of an earlier proof whose handler
+        inputs are this one's (gen.py footprint_key); it holds no HLE hooks, which
+        come from this program's hle.csv rows at the handler's nodes."""
         self.prog = prog
         self.handler = Handler(prog)
-        self.fp = self.handler.run()
+        self.handler_fp = footprint if footprint is not None else self.handler.run()
+        self.fp = with_hooks(self.handler_fp, prog.hle)
         self.main = Main(prog, self.handler.entry).run()
         self.compute_rows = prog.compute_rows if compute_rows is None else compute_rows
         self.errors = list(self.fp.errors)
@@ -1960,7 +1984,7 @@ class Proof:
                 + "main accesses " + ", ".join(f"{k} {v}" for k, v in sorted(c.items())))
 
 
-def prove(prog) -> Proof:
-    p = Proof(prog)
+def prove(prog, footprint=None) -> Proof:
+    p = Proof(prog, footprint=footprint)
     p.raise_errors()
     return p

@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import pickle
 import re
 import struct
 import subprocess
@@ -125,7 +126,8 @@ class CachedProof:
 
 
 def proved(units, cache: Path | None = PROOF_CACHE):
-    """irq.prove on the program with loop heads only. The outputs of a passed proof are
+    """irq.prove on the program with loop heads only, with the handler footprint kept
+    by footprint_key() if there is one. The outputs of a passed proof are
     kept by proof_key(), the one entry of `cache`; the same key gives them back unproved
     (a pure function of the keyed inputs). A violation stores nothing and fails."""
     import json
@@ -133,17 +135,67 @@ def proved(units, cache: Path | None = PROOF_CACHE):
     f = cache / f"{key}.json" if cache else None
     if f and f.exists():
         return CachedProof(json.loads(f.read_text()))
-    p = irq.prove(emit.Program(units, sync={}))
+    prog = emit.Program(units, sync={})
+    fkey = footprint_key(prog)
+    held = cache / "handler" / f"{fkey}.pkl" if cache else None
+    fp = irq.footprint_of(pickle.loads(held.read_bytes())) if held and held.exists() else None
+    p = irq.prove(prog, footprint=fp)
+    if held and fp is None:
+        keep(held, pickle.dumps(irq.footprint_data(p.handler_fp)))
     if f:
         data = {"sync": [[m, o, k] for (m, o), k in p.sync_points().items()],
                 "rows": p.rows(), "summary": p.summary()}
-        cache.mkdir(parents=True, exist_ok=True)
-        for old in cache.glob("*.json"):
-            old.unlink()
-        tmp = f.with_suffix(".part")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(f)
+        keep(f, json.dumps(data).encode())
     return p
+
+
+def keep(f: Path, data: bytes) -> None:
+    """`f` the one entry of its directory."""
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for old in f.parent.glob(f"*{f.suffix}"):
+        old.unlink()
+    tmp = f.with_suffix(".part")
+    tmp.write_bytes(data)
+    tmp.replace(f)
+
+
+# What the handler's footprint (irq.Handler.run, about 320 of the proof's 340 s,
+# MEASURED 2026-12-05) reads from outside: the annotations but hle.csv (the HLE hooks it
+# passes are taken from the program's rows apart, irq.Proof), the translator sources,
+# tools/xwing_model.py, the modules and the build's driver; from the program, its graph
+# (graph_digest).
+HANDLER_SKIPS = {"hle.csv"}
+
+
+def footprint_key(prog) -> str:
+    from .lower import VRAM_PLANT
+    h = hashlib.sha256(f"driver {image.DRIVER}\0vram plant {VRAM_PLANT}\0".encode())
+    files = sorted((image.REPO / "translator").glob("*.py")) + [image.REPO / "tools/xwing_model.py"]
+    files += [f for f in sorted(image.ANNOTATIONS.glob("*.csv")) if f.name not in HANDLER_SKIPS]
+    files += [M.REF / m for m in image.SCOPE]
+    for f in files:
+        h.update(f.relative_to(image.REPO).as_posix().encode() + b"\0" if f.is_relative_to(image.REPO)
+                 else f.name.encode() + b"\0")
+        h.update(digest_bytes(f))
+    h.update(graph_digest(prog).encode())
+    return h.hexdigest()
+
+
+def graph_digest(prog) -> str:
+    """The program's graph as the handler reads it: each unit's instructions, their CS
+    and far targets, the successors, return sites, dispatch rows and indirect rows."""
+    h = hashlib.sha256()
+    for mod in sorted(prog.units):
+        u = prog.units[mod]
+        h.update(f"{mod}\0".encode())
+        h.update(b"".join(struct.pack(">I", o) + u.insns[o].raw for o in sorted(u.insns)))
+        h.update(repr(sorted(u.cs.items())).encode())
+        h.update(repr(sorted(u.far_targets.items())).encode())
+    h.update(repr(sorted(prog.succ.items())).encode())
+    h.update(repr(sorted((k, sorted(v)) for k, v in prog.ret_of.items())).encode())
+    h.update(repr(sorted(prog.dispatch)).encode())
+    h.update(repr(sorted(prog.indirect.items())).encode())
+    return h.hexdigest()
 
 
 def header(module: str, body: bytes) -> bytes:
