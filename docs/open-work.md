@@ -71,7 +71,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the
-         per-orientation step routines;
+         per-orientation step routines. Storing a span from the cell cache in the native
+         did not pay ([perf-method](perf-method.md#steps) step 22: about 40% of spans miss
+         the cache, which the cell patcher drops each sprite; MEASURED): the lever is the
+         patcher keeping the cache's records valid as it writes the operands, a change
+         to the cell cache's contract (`translator/smc.py`);
        - the costs of a historical mission's flight (owner decision 2026-12-03), found by
          PC samples of the owner's play and priced by `tools/perf_film.py --scene fire`'s
          100-field profile at `2672703` (median 100 ms; MEASURED): the object scan of the
@@ -80,8 +84,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          per-entry cost outweighs the passes' gain).
        - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
          each to be redone as 68k code or its measured cause recorded: `span_walk`,
-         `edge_project` and `sprite_row` run the original's instructions in its order (their
-         sources say so), and `getc_loop` and `proximity` keep their working values in
+         `edge_project` and `sprite_row`'s walk loop run the original's instructions in its
+         order (their sources say so; `sprite_row`'s packet loop is in registers), and `getc_loop` and `proximity` keep their working values in
          memory temporaries (10 and 13 words; DERIVED from the sources).
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a

@@ -20,8 +20,10 @@
 ; row. A span of colour [497Ch] is skipped. The clipped row (+237CF) stays
 ; generated: the exit (d7 = 1).
 ;
-; Here: the same instructions in the original's order. The packet bytes are read
-; through the EMS guard (rt_ems_es) once for the row's CX bytes. The walk loop:
+; Here: the packet bytes are read through the EMS guard (rt_ems_es) once for the
+; row's CX bytes and walked by a host pointer; the span end's fraction ([4987h]) and
+; the packet count ([499Ah]) are held in registers and stored once after the loop
+; (packet bytes meeting them are declined). The walk loop:
 ; per span the RET plant and restore through the cell cache's store bookkeeping
 ; (lower.code_store, inline; smc_walk_wb otherwise), the row's segment popped as
 ; lower.putseg loads it (smc_expose for a window reaching the cells, rt_vram_ds
@@ -34,9 +36,10 @@
 ; Declined (d7 = 0) before any guard call or write: DS above 9000h or below
 ; CS + 1000h (its window reaches no code: no store meets the cells or the RET
 ; the walk executes), CX above 2D89h (the span list ends below 10000h), and, for
-; a row the packet loop reads (CX not 0), DI stepping other than by 1 or -1, or
-; the packet bytes wrapping at FFFFh. A decline after the guard call changes no
-; guest state (the guard only brings frame pages up to date): none follows it.
+; a row the packet loop reads (CX not 0), DI stepping other than by 1 or -1, the
+; packet bytes wrapping at FFFFh, or, outside the EMS frame, meeting DS:4987h..499Bh.
+; A decline after the guard call changes no guest state (the guard only brings frame
+; pages up to date): none follows it.
 ;
 ; ABI (docs/native-compute.md): d0-d3 AX CX DX BX, d4/d5 SP/BP xor 7FFFh,
 ; a4/a5 SI/DI, a1/a2/a3 ES/SS/DS bases, a6 TOP (guest byte L at TOP - L);
@@ -99,7 +102,27 @@ rt_hle_sprite_row:
 	bcs	.plain
 	jsr	rt_ems_es		; a1: the base for these bytes
 	bra	.read
-.plain:	moveq	#0,d7
+.plain:	movea.l	d7,a0			; the packet bytes meeting [4987]..[499B], which
+	moveq	#0,d7			; the loop holds in registers: declined
+	move.w	G_ES(a6),d7
+	lsl.l	#4,d7
+	adda.l	d7,a0			; their first byte, linear
+	moveq	#0,d6
+	move.w	G_DS(a6),d6
+	lsl.l	#4,d6
+	add.l	#$4987,d6
+	cmpa.l	d6,a0
+	bcs.s	.below
+	add.l	#$499c-$4987,d6
+	cmpa.l	d6,a0
+	bcs	sr_decline4
+	bra.s	.apart
+.below:	moveq	#0,d7
+	move.w	d1,d7
+	add.l	a0,d7
+	cmp.l	d6,d7
+	bhi	sr_decline4
+.apart:	moveq	#0,d7
 	move.w	G_ES(a6),d7
 	lsl.l	#4,d7
 	lea	-$7fff(a6),a1
@@ -108,7 +131,7 @@ rt_hle_sprite_row:
 	tst.w	($7ffe-$4adc,a3)	; TEST [4ADC],FFFF; JNS
 	bmi	sr_tail4
 	move.w	($7ffe-$4985,a3),d2	; MOV DX,[4985]
-	clr.w	($7ffe-$4987,a3)	; MOV [4987],0
+	moveq	#0,d5			; [4987]: the span end's fraction, in d5
 	tst.w	d0			; OR AX,AX; JE
 	beq	sr_spans
 	subq.w	#1,d0			; DEC AX; MOV SI,AX; SHL SI,1
@@ -120,41 +143,47 @@ rt_hle_sprite_row:
 	move.w	-1(a3,d7.w),d0
 	move.w	#$7fff-$585e,d7
 	sub.w	a4,d7
-	add.w	d0,($7ffe-$4987,a3)	; ADD [4987],AX
+	add.w	d0,d5			; ADD [4987],AX
 	move.w	-1(a3,d7.w),d6		; ADC DX,[SI+585E]
 	addx.w	d6,d2
 sr_spans:
 	move.w	d2,($7ffe-$49da,a3)	; MOV SI,49DA; MOV [SI],DX; ADD SI,2
-	movea.w	#$49dc,a4
-	move.w	($7ffe-$4998,a3),d0	; MOV AX,[4998]; MOV [499A],AX
-	move.w	d0,($7ffe-$499a,a3)
+	move.w	($7ffe-$4998,a3),d7	; MOV AX,[4998]; MOV [499A],AX: d7 counts
 	addq.w	#2,d4			; PUSH BX
 	move.w	d3,-1(a2,d4.w)
+	move.w	#$7fff,d6		; a4: ES:DI, stepped by a5 (DI's step negated:
+	sub.w	a5,d6			; host bytes descend)
+	lea	(a1,d6.w),a4
+	movea.w	($7ffe-$4978,a3),a5
 	lea	($7fff-$49dc,a3),a0	; DS:SI
 sr_packet:
-	move.w	#$7fff,d7		; MOV CL,ES:[DI]; MOV BL,CL
-	sub.w	a5,d7
-	move.b	(0,a1,d7.w),d1
+	move.b	(a4),d1			; MOV CL,ES:[DI]; MOV BL,CL
+	suba.l	a5,a4			; ADD DI,[4978]
 	move.b	d1,d3
-	and.w	#$f,d1			; AND CX,0Fh
-	move.w	d1,d5			; MOV BP,CX; SHL BP,1
-	add.w	d5,d5
-	eori.w	#$7fff,d5
+	and.w	#$f,d1			; AND CX,0Fh; MOV BP,CX; SHL BP,1 (BP's form)
+	add.w	d1,d1
+	eori.w	#$7fff,d1
 	lsr.b	#3,d3			; SHR BL,1 (x3); AND BL,1Eh
 	and.b	#$1e,d3
 	move.b	d3,-1(a0)		; MOV [SI+1],BL
 	lsr.b	#1,d3			; SHR BL,1; MOV [SI],BL
 	move.b	d3,(a0)
-	move.w	(-$575f,a3,d5.w),d0	; MOV AX,[BP+575E]
-	add.w	d0,($7ffe-$4987,a3)	; ADD [4987],AX
-	move.w	(-$585f,a3,d5.w),d6	; ADC DX,[BP+585E]
+	move.w	(-$575f,a3,d1.w),d0	; MOV AX,[BP+575E]
+	add.w	d0,d5			; ADD [4987],AX
+	move.w	(-$585f,a3,d1.w),d6	; ADC DX,[BP+585E]
 	addx.w	d6,d2
 	move.w	d2,-3(a0)		; MOV [SI+2],DX
-	addq.w	#4,a4			; ADD SI,4
-	subq.l	#4,a0
-	adda.w	($7ffe-$4978,a3),a5	; ADD DI,[4978]
-	subq.w	#1,($7ffe-$499a,a3)	; DEC [499A]; JNE
+	subq.l	#4,a0			; ADD SI,4
+	subq.w	#1,d7			; DEC [499A]; JNE
 	bne	sr_packet
+	move.w	d5,($7ffe-$4987,a3)	; [4987] and [499A] (0) to guest RAM
+	clr.w	($7ffe-$499a,a3)
+	move.w	d1,d5			; BP: the last packet's
+	move.l	a4,d6			; DI past the last packet
+	sub.l	a1,d6
+	move.w	#$7fff,d7
+	sub.w	d6,d7
+	movea.w	d7,a5
 	move.w	-1(a2,d4.w),d3		; POP BX
 	subq.w	#2,d4
 	move.w	1(a0),d0		; MOV AX,[SI-2]; MOV [4AE0],AX

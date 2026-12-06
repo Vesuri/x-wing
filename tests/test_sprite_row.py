@@ -88,6 +88,13 @@ PLANTS = {
     'skip-push': ('move.w\t($7ffe-$b036,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b038,a0),d3\n.index:',
                   'move.w\t($7ffe-$b032,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b038,a0),d3\n.index:'),
     'skip-near': ('bne\t.index\n\tcmp.w\t($7ffe-$570a,a3),d6', 'beq\t.index\n\tcmp.w\t($7ffe-$570a,a3),d6'),
+    'fraction': ('move.w\td5,($7ffe-$4987,a3)', 'nop'),
+    'count': ('clr.w\t($7ffe-$499a,a3)', 'nop'),
+    'bp-last': ("move.w\td1,d5\t\t\t; BP: the last packet's", 'nop'),
+    'di-last': ('sub.w\td6,d7\n\tmovea.w\td7,a5\n\tmove.w\t-1(a2,d4.w),d3',
+                'sub.w\td6,d7\n\tmove.w\t-1(a2,d4.w),d3'),
+    'overlap': ('bcs\tsr_decline4\n\tbra.s\t.apart', 'nop\n\tbra.s\t.apart'),
+    'overlap-below': ('cmp.l\td6,d7\n\tbhi\tsr_decline4', 'nop'),
     'tail-pop': ('move.w\t-1(a2,d4.w),d0\t\t; POP AX; JMP 803D', 'move.w\t-3(a2,d4.w),d0\t\t; POP AX; JMP 803D'),
 }
 
@@ -136,7 +143,13 @@ def admitted(regs, ram):
     if cx == 0:
         return True
     step = wordat(ram, regs['ds'] * 16 + 0x4978)
-    return step == 1 and di + cx <= 0x10000 or step == 0xffff and di + 1 >= cx
+    if not (step == 1 and di + cx <= 0x10000 or step == 0xffff and di + 1 >= cx):
+        return False
+    if regs['es'] >= 0xd001:        # the EMS frame: apart from DS's window
+        return True
+    first = regs['es'] * 16 + (di if step == 1 else di + 1 - cx)
+    held = regs['ds'] * 16 + 0x4987     # [4987]..[499B], in the loop's registers
+    return first + cx <= held or first >= held + 0x15
 
 
 def word(ram, at, value):
@@ -155,7 +168,7 @@ def cells(ram, cs, rng, fill, low=None):
         # there runs only in the original (the generated dispatch)
         ram[base + CELLS[1] + 1:base + CELLS[1] + 3] = b'\x90\xc3'
         return [CELLS[0] + k for k in range(0, CELLS[1] - CELLS[0], 37)]
-    starts, at = [], CELLS[0]
+    starts, at, operand_at = [], CELLS[0], 0
     while at + 10 <= CELLS[1]:
         starts.append(at)
         if fill == 'reload' and rng.randrange(12) == 0:     # MOV BX,CS:[B038]; MOV DS,CS:[B036]
@@ -165,7 +178,12 @@ def cells(ram, cs, rng, fill, low=None):
         # under a low DS the stores stay below the row's code (+2368E): only cell 5's
         # reaches the cells
         span = 0x8000 if low is None else BASE + 0x2368e - low * 16 - 0x2222
-        ram[base + at:base + at + 4] = b'\x88\x87' + rng.randrange(span).to_bytes(2, 'little')
+        operand = rng.randrange(span)
+        if fill in ('run', 'run-wrap'):     # runs of consecutive destinations
+            operand = (operand_at + 1) & 0xffff if starts[1:] and rng.randrange(24) else (
+                0xddde - 12 + rng.randrange(8) if fill == 'run-wrap' else operand)
+            operand_at = operand
+        ram[base + at:base + at + 4] = b'\x88\x87' + operand.to_bytes(2, 'little')
         at += 4
     ram[base + at] = 0xc3
     if fill == 'chain':     # under `low` (BX 2222h) each cell's store rewrites the operand
@@ -209,9 +227,16 @@ def synthetic_cases():
     settings += [('tail', 5, 3, 1, {}), ('vga', 64, 3, 1, {}), ('vga', 0x150, 3, 1, {}),
                  ('vga', 0x1c0, 9, 1, {}), ('vga', 3, 3, 1, {'sp': 0}), ('vga', 3, 3, 1, {'sp': 1})]
     for kind in ('walk', 'walk-near', 'walk-skip', 'walk-reload', 'walk-low', 'walk-outside',
-                 'walk-df', 'walk-vram', 'walk-vram2', 'walk-ems', 'walk-frame', 'walk-switch'):
+                 'walk-df', 'walk-vram', 'walk-vram2', 'walk-ems', 'walk-frame', 'walk-switch',
+                 'walk-run', 'walk-wrap'):
         for cx in (1, 2, 9, 40, 200):
             settings.append((kind, cx, 3, 1, {}))
+    # the packet bytes meeting [4987]..[499B] (the loop's registers): declined, and
+    # their neighbours on both sides (last: the cases before keep their draws)
+    settings += [('vga', cx, 3, 1, extra) for cx, extra in (
+        (0x17, {'es': 0x5000, 'di': 0x4980}), (5, {'es': 0x5000, 'di': 0x4982}),
+        (5, {'es': 0x5000, 'di': 0x499b}), (5, {'es': 0x5000, 'di': 0x499c}),
+        (5, {'es': 0x5001, 'di': 0x4977}))]
     for index, (kind, cx, ax, direction, extra) in enumerate(settings):
         ram = bytearray(B.X.RAM)
         ram[BASE:BASE + len(raw)] = raw
@@ -235,7 +260,8 @@ def synthetic_cases():
             word(ram, regs['cs'] * 16 + 0xb032 + 2 * k, pairs[k])
         walk = kind.startswith('walk')
         fill = {'walk-reload': 'reload', 'walk-outside': 'ret', 'walk-df': 'ret',
-                'walk-switch': 'chain'}.get(kind, 'mov' if walk else 'ret')
+                'walk-switch': 'chain', 'walk-run': 'run', 'walk-wrap': 'run-wrap'}.get(
+                    kind, 'mov' if walk else 'ret')
         starts = cells(ram, regs['cs'], rng, fill, low if kind in ('walk-low', 'walk-switch') else None)
         ds = regs['ds'] * 16
         word(ram, ds + 0x4978, direction)
