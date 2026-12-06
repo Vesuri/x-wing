@@ -65,7 +65,7 @@ def program_image(p: emit.Program, cache: Path, extra: tuple = ()) -> tuple[byte
         if not p.units[mod].insns:
             continue
         lines, _ = p.module_text(mod)
-        body += lines
+        body += p.unit_aliases(mod) + lines     # the walk's entry aliases (gen.py unit_heads)
         order += [emit.label(mod, o) for o in sorted(p.units[mod].insns)]
         order += [emit.walk_label(m, lo) for m, lo, _ in sorted(p.smc_forms) if m == mod]
         for _ws, starts, nodes, _rng in p.comps:   # R6 guarded copies and their guards
