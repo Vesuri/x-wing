@@ -76,6 +76,11 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          the cache, which the cell patcher drops each sprite; MEASURED): the lever is the
          patcher keeping the cache's records valid as it writes the operands, a change
          to the cell cache's contract (`translator/smc.py`);
+       - in-game windows as the measure (owner decision 2026-12-06, `docs/design.md`):
+         `tools/perf_film.py` windows of a mission's flight with the seed at DS:[59B6h]
+         fixed by the harness after FLIGHT.OVL+28578 (the backdrops then repeat from run to
+         run and build to build) and the window anchored to published frames: a nebula in
+         view (the owner's play: the sprite draw 26% there) and a large ship close;
        - the costs of a historical mission's flight (owner decision 2026-12-03), found by
          PC samples of the owner's play and priced by `tools/perf_film.py --scene fire`'s
          100-field profile at `2672703` (median 100 ms; MEASURED): the object scan of the
