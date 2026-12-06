@@ -55,15 +55,19 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
       milestone: the owner's choice).
    13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
-       decoder, sprite draw and bitmap zoomer's draw, FLIGHT's span sorts, its scaled sprite row and cell operand patcher, its vertex transform, its edge
-       projection, its coverage scan and its starfield done; the scanline walk's first native in):
-       - FLIGHT's scanline walk (`span_walk`): its cursors, X and top surface are in
-         registers and the surface resolver runs inside the native up to its plane test
-         (the film's 60-frame window 592 -> 582 fields; MEASURED,
-         [perf-method](perf-method.md#steps) step 20). Left: the emitter's span lists and
-         the surfaces' objects as host pointers, the rest of the line's variables in
-         registers, and the line setup around it (build, filter, merge, about 1.7% of the
-         film's window);
+       decoder, sprite draw and bitmap zoomer's draw, its scaled sprite row and cell operand patcher, its vertex transform, its edge
+       projection, its coverage scan and its starfield done; the line loop and scanline walk's
+       native in, the span sorts inside it):
+       - FLIGHT's scanline walk (`span_walk`): the native runs the frame's line loop
+         (each line's edge lists built, filtered, merged and sorted, then the walk), its
+         cursors, X and top surface in registers and the surface resolver inside it up to
+         its plane test (the film's 60-frame window 592 -> 582 -> 570 fields; MEASURED,
+         [perf-method](perf-method.md#steps) steps 20 and 21). Left: the surfaces' objects
+         as host pointers in the walk's edge and depth paths, and the sort (`span_sort`,
+         1.6% of the film's capture: the keys gathered and the records moved). Not
+         worth it: the emitter's span-list cursor as a host pointer (its labels 1.64% ->
+         1.71%, the window 580 -> 581 fields: a call walks one or two entries, fewer than
+         its setup pays for; MEASURED);
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the

@@ -144,7 +144,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-sort t-sab-span-sort t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 # The IRQ0 proof's cache (translator/gen.py proved): its key and store, with a stand-in
@@ -204,14 +204,9 @@ t-sprite-decode:
 	$(call RUN,sprite-decode,python3 tests/test_sprite_decode.py)
 t-sab-sprite-decode:
 	$(call RUN,sabotage-sprite-decode,python3 tests/test_sprite_decode.py --sabotage)
-# FLIGHT's span sorts (span_sort4, span_sort3, src/runtime/compute_spans.s) likewise:
-# the original x86 against the native on the recorded m17 entries and synthetic lists.
-t-span-sort:
-	$(call RUN,span-sort,python3 tests/test_span_sort.py)
-t-sab-span-sort:
-	$(call RUN,sabotage-span-sort,python3 tests/test_span_sort.py --sabotage)
-# FLIGHT's scanline walk (span_walk, src/runtime/compute_walk.s, a row with exits and
-# entries) likewise: steps chained over the recorded m12 and m17 lines, synthetic declines.
+# FLIGHT's line loop and scanline walk (span_walk, src/runtime/compute_walk.s with the
+# span sorts of compute_spans.s, a row with exits and entries) likewise: steps chained
+# to the frame's end from the recorded m12 and m17 lines, synthetic cases, declines.
 t-span-walk:
 	$(call RUN,span-walk,python3 tests/test_span_walk.py)
 t-sab-span-walk:

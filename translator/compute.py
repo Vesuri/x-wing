@@ -186,8 +186,10 @@ def resume_dispatch(dispatch, resumes, ip):
     root loop heads); any other value stops loudly."""
     if len(resumes) >= 5:
         # PC-relative long offsets: constant time for any resume id.
+        # bhi.s reaches past the table while it is under 30 entries (4 bytes each)
+        bhi = 'bhi.s' if len(resumes) < 30 else 'bhi'
         out = [f'{dispatch}:', '\tsubq.l #1,d7', f'\tcmp.l #{len(resumes)-1},d7',
-               f'\tbhi.s {dispatch}u', f'\tmove.l ({dispatch}t,pc,d7.w*4),d7',
+               f'\t{bhi} {dispatch}u', f'\tmove.l ({dispatch}t,pc,d7.w*4),d7',
                f'\tjmp ({dispatch}t,pc,d7.l)',
                f'{dispatch}t:'] + [f'\tdc.l {t}-{dispatch}t' for t in resumes] + [f'{dispatch}u:']
         return out + [f'\tmove.l #{ip},d7', '\tjmp rt_stop_unknown']

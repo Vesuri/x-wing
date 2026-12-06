@@ -703,12 +703,13 @@ handler reads: sync for the declared span).
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
   `make t-sprite-decode`) and `sprite_draw` (P8 step 13: FRONTEND 1B58:000D, the intro's
 unclipped sprite draw, the same file, `make t-sprite-draw`) and `zoom_draw` (P8 step 13: FRONTEND 1A9F:0172,
-the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and `span_sort4` and `span_sort3` (P8 step 13: FLIGHT's span
-  sorts, FLIGHT.OVL+2269C and +2274E, rows with continuations, `src/runtime/compute_spans.s`,
-  `make t-span-sort`) and `span_walk` (P8 step 13: FLIGHT's scanline walk, FLIGHT.OVL+22780
-  to +22DDC with the span emitter, a row with run-through exits at the surface resolver's
-  five calls, left only where the resolver would reach its plane test (+231B8, a stop), and
-  entries after them, `src/runtime/compute_walk.s`, `make t-span-walk`) and `sprite_row` (P8 step 13:
+the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and `span_walk` (P8 step 13: FLIGHT's line loop and scanline walk,
+  FLIGHT.OVL+2259F over the frame's lines to its end at +225A9: each line's edge lists
+  built, filtered, merged and sorted (+2269C and +2274E, `src/runtime/compute_spans.s`), then
+  the walk with the span emitter; a row with run-through exits at the surface resolver's
+  five calls, left only where the resolver would reach its plane test (+231B8, a stop), an
+  exit at the INT 3 at +22614, and entries at the line's head and after the calls,
+  `src/runtime/compute_walk.s`, `make t-span-walk`) and `sprite_row` (P8 step 13:
   FLIGHT's scaled sprite row, FLIGHT.OVL+2368E to +2386D, the clipped row its exit, the cell
   walk called with RET plants as SWOTL's `sprite_row`, `src/runtime/compute_sprite_row.s`,
   `make t-sprite-row`) and `cell_patch` (P8 step 13: FLIGHT's cell operand patcher,

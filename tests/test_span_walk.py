@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""FLIGHT's scanline walk (annotations/hle.csv service span_walk, FLIGHT.OVL+22780..
-+22DD8 with its exits and entries, src/runtime/compute_walk.s) against the original x86.
+"""FLIGHT's line loop and scanline walk (annotations/hle.csv service span_walk,
+FLIGHT.OVL+2259F over the frame's lines to +225A9 with its exits and entries,
+src/runtime/compute_walk.s and the span sorts of compute_spans.s) against the original
+x86.
 
-Each step: the original under tools/compute_oracle.py from an entry (the line's head
-or a re-entry after a resolver call) to the first of the row's endpoints it reaches
-(the five resolver calls, the line's continuation +22DDC), and the native in the 68k
-harness under both EMS harness modes, entered with the entry's d7; it must return the
-endpoint's resume (d7 = 1 + its index) with compute_oracle.compare over all RAM,
-every register, the status flags, the code and VRAM write-address sets and the video
-marks' coverage. A declined case must leave every register, flag and byte untouched
-(d7 = 0) and call no runtime.
+Each step: the original under tools/compute_oracle.py from an entry (the line loop's
+head, the line's head or a re-entry after a resolver call) to the first of the row's
+endpoints it reaches (the frame's end, the INT 3 at +22614, the five resolver calls
+unless run through), and the native in the 68k harness under both EMS harness modes,
+entered with the entry's d7; it must return the endpoint's resume (d7 = 1 + its
+index) with compute_oracle.compare over all RAM, every register, the status flags,
+the code and VRAM write-address sets and the video marks' coverage. A declined case
+must leave every register, flag and byte untouched (d7 = 0) and call no runtime.
 
-Chains: from each recorded entry (tools/native_entries.py spanwalk FLIGHT.OVL+22780
-1,40,400,3000 --milestones m17-combat-film; missing ones fail) the original runs on
-between the steps, the resolver call from an exit to its entry and the next line's
-setup from the continuation to the next line's head, for LINES lines or the frame's
-end; every step is a case. Declines on the first entry: TF, DF, DS not SS, DS or ES
-at 9000h, ES not DS:[CEE0h], the screen segment not A000h, SP below 10h, the
+Chains: from each recorded line head (tools/native_entries.py spanwalk FLIGHT.OVL+22780
+1,40,400,3000 --milestones m12-training-flight,m17-combat-film; missing ones fail)
+and from the line loop's head after it, to the frame's end, the original running the
+resolver call from an exit to its return site between the steps; every step is a
+case (the oracle's runs memoized: the plants rerun them). Synthetic cases on the
+heads after them (each recorded frame cut to LINES lines past its entry by its line
+count [4F29h], `cut`): the span lists at their end, the call at +22C95, overlapping
+surfaces whose resolver meets its plane test (each of the five exits), a chunk ending
+inside a record (the INT 3), a chunk linking to the next. Declines on the first entry: TF, DF, DS not SS, DS or ES
+at 9000h, ES not DS:[CEE0h], the screen segment not A000h, SP below 10h, the edge
+list's end below 3F1Ch, past 445Ch or not whole records, the surfaces' records' end
+past 3F1Ch, the
 background segment at 9000h, its window meeting the music driver's DOS memory block
 (owner decision 2026-11-28), the block without its MCB.
 
@@ -40,19 +48,23 @@ from translator.lower import LOADSEG  # noqa: E402
 from translator.support import equates  # noqa: E402
 
 SOURCE = ROOT / 'src/runtime/compute_walk.s'
+SORT_SOURCE = ROOT / 'src/runtime/compute_spans.s'    # span_sort, called at +2269C, +2274E
 TAG = 'spanwalk'
 HITS = 4
-LINES = 12                          # lines chained from each recorded entry
+STEPS = 4                           # steps chained from a synthetic case
+LINES = 12                          # each recorded frame cut to the next LINES lines
 CS = LOADSEG + 0x200E
 IPB = 0x1B830                       # FLIGHT.OVL offset of CS:0000
-HEAD = (CS, 0x22780 - IPB)
-RESUMES = [(CS, o - IPB) for o in (0x22893, 0x22BDB, 0x22C43, 0x22C95, 0x22CC5, 0x22DDC)]
-CONTINUATION = RESUMES[-1]
-ENTRIES = [HEAD] + [(CS, o - IPB) for o in (0x22896, 0x22BDE, 0x22C46, 0x22CC8)]
-FRAME_END = (CS, 0x225B1 - IPB)     # FLIGHT.OVL+22541's RETF
+LOOP = (CS, 0x2259F - IPB)          # the line loop's head: the row's first
+HEAD = (CS, 0x22780 - IPB)          # the line's head (the walk): entry 1
+RESUMES = [(CS, o - IPB) for o in (0x225A9, 0x22614, 0x22893, 0x22BDB, 0x22C43, 0x22C95, 0x22CC5)]
+FRAME_END = RESUMES[0]              # the frame's end (CMP BX,[4F29h] not below)
+INT3 = RESUMES[1]
+EXITS = RESUMES[2:]                 # the resolver's five calls
+ENTRIES = [LOOP, HEAD] + [(CS, o - IPB) for o in (0x22896, 0x22BDE, 0x22C46, 0x22CC8)]
 PLANE = (CS, 0x231B8 - IPB)         # the resolver's plane test: the native leaves
 # each exit's call returns to (the call at +22C95's path goes on to the call at +22C43)
-RETURNS = dict(zip(RESUMES[:5], [(CS, o - IPB) for o in (0x22896, 0x22BDE, 0x22C46, 0x22C46, 0x22CC8)]))
+RETURNS = dict(zip(EXITS, [(CS, o - IPB) for o in (0x22896, 0x22BDE, 0x22C46, 0x22C46, 0x22CC8)]))
 MILESTONES = ('m12-training-flight', 'm17-combat-film')
 
 # plants: (name, the source line, its replacement); each must be caught
@@ -71,7 +83,24 @@ PLANTS = (
     ('the input span list not wrapped', '''w22EBA:\tmove.w\t($7ffe-$2f4a,a3),d6''',
      '''w22EBA:\tmove.w\t($7ffe-$2f48,a3),d6'''),
     ('a depth not lowered', '\tbcc\tw22AB3\n', '\tbra\tw22AB3\n'),
-    ('the continuation\'s AF not set', '\teor.b\td7,G_AF(a6)\n', '\n'),
+    ('the edge list\'s end past 445Ch not declined', '\tcmp.w\t#$445c-$3f1c,d6\t\t; words never wrap)\n\tbhi\tsw_no\n', '\n'),
+    ('the edge list\'s odd end not declined', '\tand.w\t#3,d6\n\tbne\tsw_no\n', '\n'),
+    ('a sort\'s key read one byte off', '\tmove.w\t-1(a0),(a3)+\t\t; its key\n', '\tmove.w\t-2(a0),(a3)+\n'),
+    ('the filter\'s kept record one word short', '\tmove.w\td0,(-3,a5)\t\t; SS:[BP+2] = AX\n', '\n'),
+    ('the aging not counted down', '\tsubq.b\t#1,(a4)\t\t\t; DEC BYTE [SI]\n', '\ttst.b\t(a4)\n'),
+    ('the frame end\'s flags not of its compare', '\tcmp.w\t($7ffe-$4f29,a3),d3\t; (CCRFL uses d7)\n', '\tcmp.w\t($7ffe-$4f29,a3),d0\n'),
+    ('the INT 3\'s ZF not set', '\tmove.b\t#4,G_FL+1(a6)\t\t; the INT 3', '\tmove.b\t#0,G_FL+1(a6)\t\t; the INT 3'),
+    ('the chunk link not taken', '\tmove.w\td1,d4\t\t\t; above 7Eh: the next chunk\n', '\tclr.w\td4\n'),
+    ('a new edge\'s pointer not listed', '\tmove.w\td3,(-1,a3,d7.w)\t\t; DS:[DI] = BX\n', '\n'),
+    ('the filter keeps every edge', '\tbcc.s\tls22669\n', '\n'),
+    ('one new edge appended', '\tcmp.w\td1,d6\n\tbcs.s\tls22686\n', '\tbra.s\tls22698\n'),
+    ('equal keys moved (unstable)', '\tbcc.s\t.s2\t\t\t; key j - 1 not above key i',
+     '\tbhi.s\t.s2\t\t\t; key j - 1 not above key i'),
+    ('a short record\'s byte not moved', '.m3:\tmove.b\t(a0),-3(a0)\n', '.m3:\n'),
+    ('DH not cleared after a sort', '\tand.w\t#$00ff,d2\t\t; DH 0\n', '\n'),
+    ('an aged record kept at 0', '\tbeq.s\tls22738\n', '\tnop\n'),
+    ('a new record\'s surface byte from its word', '\tmove.b\t(-2,a5),d0\n\tmove.b\td0,(a4)\n\tsubq.l\t#3,a4\n\tsubq.l\t#3,a5\n\tcmpa.l\td2,a5\n\tbhi.s\tls22707',
+     '\tmove.b\t(-1,a5),d0\n\tmove.b\td0,(a4)\n\tsubq.l\t#3,a4\n\tsubq.l\t#3,a5\n\tcmpa.l\td2,a5\n\tbhi.s\tls22707'),
     ('exit 3\'s PF not set', '\tmove.b\td0,G_PF(a6)\n', '\n'),
     ('DH not restored after the call', '\tmove.b\t(0,a3,d7.w),d2\t\t; DH\n', '\n'),
     ('the background against the driver\'s block not declined', '\tcmp.l\t#-$10001,d6\n\tbgt\tsw_no\n', '\n'),
@@ -86,8 +115,9 @@ PLANTS = (
 
 
 def native_binary(work: Path, text: str, entry: int) -> bytes:
-    """The native's source as the build assembles it, on the test equates and the
-    harness's stubs (rt_stop_unknown a halt), after the hook's three lines."""
+    """The native's source (the walk's and the sort's, `sources()`) as the build
+    assembles it, on the test equates and the harness's stubs (rt_stop_unknown a
+    halt), after the hook's three lines."""
     body = [line for line in text.split('\n')
             if not line.strip().startswith(('include', 'xdef', 'xref', 'section'))]
     src = [equates()] + [f'{n}\tequ\t${a:x}' for n, a in D.STUB_AT.items()]
@@ -120,11 +150,32 @@ def first_difference(a: bytes, b: bytes):
     return None
 
 
-def oracle(ram, regs, ends, limit=2_000_000):
-    """The original from (ram, regs) to the first of `ends`: (the end, its ram, regs)."""
-    out = O.run(ram, regs, ends[0], limit=limit, returns=ends[1:])
+MEMO = {}          # (ram, registers, ends, skip) -> the oracle's run: the plants rerun them
+
+
+def memo_run(ram, regs, ends, limit, skip=None):
+    key = (ram, tuple(sorted(regs.items())), tuple(ends), tuple(sorted((skip or {}).items())))
+    if key not in MEMO:
+        try:
+            out = O.run(ram, regs, ends[0], limit=limit, returns=ends[1:], skip=skip)
+        except ValueError as e:
+            out = e
+        MEMO[key] = out
+    if isinstance(MEMO[key], ValueError):
+        raise MEMO[key]
+    out = MEMO[key]
     after = O.CapturedRAM(out['ram'], ram.captured_bytes, ram.holes)
     return out, after, dict(out['registers'], flags=out['flags'])
+
+
+def oracle(ram, regs, ends, limit=2_000_000):
+    """The original from (ram, regs) to the first of `ends`: (the end, its ram, regs)."""
+    return memo_run(ram, regs, ends, limit)
+
+
+def sources() -> str:
+    """The walk's source and the sort's: the text the plants change."""
+    return SOURCE.read_text() + '\n' + SORT_SOURCE.read_text()
 
 
 def expected_run(ram, regs):
@@ -133,28 +184,27 @@ def expected_run(ram, regs):
     returning to the call's return site, reaches the plane test at +231B8."""
     skip = {}
     while True:
-        out, after, r = oracle(ram, regs, RESUMES, limit=1_000_000) if not skip else \
+        out, after, r = oracle(ram, regs, RESUMES, limit=LIMIT) if not skip else \
             run_skipping(ram, regs, skip)
         at = tuple(out['at'])
-        if at == CONTINUATION:
+        if at in (FRAME_END, INT3):
             return out, after, r
         back = oracle(after, r, [PLANE, RETURNS[at]])
         if tuple(back[0]['at']) == PLANE:
             return out, after, r
-        if at == RESUMES[2] and len(AT_22C46) < 64:
+        if at == EXITS[2] and len(AT_22C46) < 64:
             AT_22C46.append(back[1:])
         skip[at] = skip.get(at, 0) + 1
-        if at == RESUMES[3]:            # its path's call at +22C43, under the same call
-            skip[RESUMES[2]] = skip.get(RESUMES[2], 0) + 1
+        if at == EXITS[3]:              # its path's call at +22C43, under the same call
+            skip[EXITS[2]] = skip.get(EXITS[2], 0) + 1
 
 
 AT_22C46 = []      # the original's states at +22C46 (the call at +22C43 returned)
+LIMIT = 40_000_000  # x86 instructions to a frame's end
 
 
 def run_skipping(ram, regs, skip):
-    out = O.run(ram, regs, RESUMES[0], limit=1_000_000, returns=RESUMES[1:], skip=skip)
-    after = O.CapturedRAM(out['ram'], ram.captured_bytes, ram.holes)
-    return out, after, dict(out['registers'], flags=out['flags'])
+    return memo_run(ram, regs, RESUMES, LIMIT, skip)
 
 
 def case(binaries, ram, regs: dict, entry: int, handled: bool, label, seen: Counter):
@@ -195,32 +245,42 @@ def case(binaries, ram, regs: dict, entry: int, handled: bool, label, seen: Coun
     return count
 
 
-def chain(binaries, name, ram, regs, seen: Counter, states: dict, limit=LINES, entry=0) -> int:
-    """The steps of up to LINES lines from a line's head (or from `entry`); states:
-    the first 64 states met at each entry."""
-    count, lines = 0, 0
+def chain(binaries, name, ram, regs, seen: Counter, states: dict, limit=None, entry=1) -> int:
+    """The steps from `entry` to the frame's end (or `limit` steps): the native from
+    each entry to the endpoint it stops at, the original running the resolver's call
+    from an exit to its return site between them; states: the first 64 states met at
+    each entry."""
+    count, steps = 0, 0
     while True:
         if len(states.setdefault(entry, [])) < 64:
             states[entry].append((ram, regs))
-        count += case(binaries, ram, regs, entry, True, (name, lines), seen)
+        count += case(binaries, ram, regs, entry, True, (name, steps), seen)
+        steps += 1
         out, ram, regs = expected_run(ram, regs)
-        if tuple(out['at']) == CONTINUATION:
-            lines += 1
-            if lines == limit:
-                return count
-            out, ram, regs = oracle(ram, regs, [HEAD, FRAME_END])
-            if out['at'] == FRAME_END:
-                return count
-            entry = 0
-        else:
-            try:
-                out, ram, regs = oracle(ram, regs, ENTRIES[1:])
-            except ValueError as e:     # the far call past the plane test maps EMS
-                if 'external effect' not in str(e) or tuple(out['at']) not in (RESUMES[:5]):
-                    raise
-                seen[('ended', 'at the far call')] += 1
-                return count
-            entry = ENTRIES.index(out['at'])
+        if tuple(out['at']) in (FRAME_END, INT3) or steps == limit:
+            return count
+        try:
+            out, ram, regs = oracle(ram, regs, ENTRIES[2:])
+        except ValueError as e:     # the far call past the plane test maps EMS
+            if 'external effect' not in str(e) or tuple(out['at']) not in EXITS:
+                raise
+            seen[('ended', 'at the far call')] += 1
+            return count
+        entry = ENTRIES.index(out['at'])
+
+
+def heads(ram, regs, n):
+    """The original's states at the next n line heads (+22780, the first the given
+    state, a head) and at the line loop's head (+2259F) after the first:
+    (heads, the loop's state or None)."""
+    out, first = [(ram, regs)], (ram, regs)
+    for _ in range(n - 1):
+        o, ram, regs = memo_run(ram, regs, [HEAD, FRAME_END], LIMIT, {HEAD: 1})
+        if tuple(o['at']) == FRAME_END:
+            break
+        out.append((ram, regs))
+    o, ram, regs = oracle(*first, [LOOP, FRAME_END], limit=LIMIT)
+    return out, (ram, regs) if tuple(o['at']) == LOOP else None
 
 
 def put(ram, linear, value):
@@ -247,6 +307,10 @@ def declines(ram, regs):
     with_('ES at 9000h', words=((0xCEE0, 0x9000),), es=0x9000)
     with_('the screen not A000h', words=((0x22F2, 0xA001),))
     with_('SP below 10h', sp=0x000F)
+    with_('the edge list\'s end below 3F1Ch', words=((0x445E, 0x3F18),))
+    with_('the edge list\'s end past 445Ch', words=((0x445E, 0x4460),))
+    with_('the edge list\'s end not whole records', words=((0x445E, 0x3F1E),))
+    with_('the surfaces\' records\' end past 3F1Ch', words=((0x445C, 0x3F1D),))
     with_('the background at 9000h', words=((0x4F15, 0x9000),))
     mcb = (DRVSEG - 1) * 16
     size = ram[mcb + 3] | ram[mcb + 4] << 8
@@ -260,7 +324,7 @@ def declines(ram, regs):
     return out
 
 
-def synthetic(states):
+def synthetic(hs, loops):
     """Handled cases on recorded states: the first line with either span
     list's pointer ([2F46h], [2F44h]) at the buffer's end [2F48h] (the wraps to
     [2F4Ah], in no recorded run) and with the background row [2F34h] 10h on (its
@@ -275,30 +339,30 @@ def synthetic(states):
     counted (+22BDB), with BX the background (+22C95), and uncounted with the run's
     phase turned (+22893, +22CC5)."""
     out = []
-    ram, regs = states[0][0]            # the span lists at their buffer's end
+    ram, regs = hs[0]                   # the span lists at their buffer's end
     ds = regs['ds'] * 16
     end = ram[ds + 0x2F48] | ram[ds + 0x2F49] << 8
     for off, label in ((0x2F46, 'the output span list at its end'),
                        (0x2F44, 'the input span list at its end')):
         b = bytearray(ram)
         put(b, ds + off, end)
-        out.append((label, 0, O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+        out.append((label, 1, O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
     b = bytearray(ram)                  # the background row 10h bytes on: the
     row = ram[ds + 0x2F34] | ram[ds + 0x2F35] << 8    # continuation's ADD sets AF
     put(b, ds + 0x2F34, row + 0x10)
-    out.append(('the background row offset by 10h', 0,
+    out.append(('the background row offset by 10h', 1,
                 O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
     for ram, regs in AT_22C46:
         ds = regs['ds'] * 16
         top = ram[ds + 0x2F38] | ram[ds + 0x2F39] << 8
         depth = ram[ds + 0x2F36] | ram[ds + 0x2F37] << 8
         if top != 0xFFFF and depth != 0:
-            out.append(('the call at +22C95', 3, ram, dict(regs, bx=0x80, ax=top)))
+            out.append(('the call at +22C95', 4, ram, dict(regs, bx=0x80, ax=top)))
             break
     else:
         raise AssertionError('no state at +22C46 can reach +22C95')
-    for k, (ram, regs) in enumerate(states[0][::8]):
-        out.append((f'the plane test, line {k}', 0, overlapping(ram, regs), dict(regs)))
+    for k, (ram, regs) in enumerate(hs[::8]):
+        out.append((f'the plane test, line {k}', -1, overlapping(ram, regs), dict(regs)))
     # the stack resolver's loop meeting the plane test: two surfaces below 80h
     # stacked under the top at +22C46, the line chained on from there; and with BX
     # the background, the call at +22C95
@@ -313,14 +377,14 @@ def synthetic(states):
         put(b, ds + 0x3250, 2)
         b[ds + 0x2F3D] = 2
         stacked = O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes)
-        out.append((f'two surfaces stacked, line {k}', -3, stacked, dict(regs)))
+        out.append((f'two surfaces stacked, line {k}', -4, stacked, dict(regs)))
         es = regs['es'] * 16                # surface 1's object names 2 in its fifth
         obj = es + (b[ds + 0x29C8] | b[ds + 0x29C9] << 8)   # byte: no plane test
         named = bytearray(b)
         named[obj + 0x16] = 2
-        out.append((f'two surfaces stacked, one named in the other\'s fifth byte, line {k}', -3,
+        out.append((f'two surfaces stacked, one named in the other\'s fifth byte, line {k}', -4,
                     O.CapturedRAM(bytes(named), ram.captured_bytes, ram.holes), dict(regs)))
-        out.append((f'two surfaces stacked, the call at +22C95, line {k}', -3, stacked,
+        out.append((f'two surfaces stacked, the call at +22C95, line {k}', -4, stacked,
                     dict(regs, bx=0x80, ax=top)))
         # one surface stacked, BX the background: the stack resolver ends normally
         # (its swap, [2F36h] and [2F3Dh] written), then the call at +22C43 meets the
@@ -329,7 +393,7 @@ def synthetic(states):
         put(b, ds + 0x2F36, 2)
         put(b, ds + 0x324E, 1)
         b[ds + 0x2F3D] = 1
-        out.append((f'one surface stacked, the call at +22C95, line {k}', -3,
+        out.append((f'one surface stacked, the call at +22C95, line {k}', -4,
                     O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes),
                     dict(regs, bx=0x80, ax=top)))
         # none counted, only the two overlapping: the top leaving leaves FFFFh, and
@@ -339,11 +403,69 @@ def synthetic(states):
         put(b, ds + 0x324E, 1)
         put(b, ds + 0x3250, 2)
         b[ds + 0x2F3D] = 0
-        out.append((f'two surfaces stacked uncounted, line {k}', -3,
+        out.append((f'two surfaces stacked uncounted, line {k}', -4,
                     O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
         b[ds + 0x2F3C] = -b[ds + 0x2F3C] & 0xff      # the run's phase turned: the top
-        out.append((f'two surfaces stacked uncounted, the phase turned, line {k}', -3,
+        out.append((f'two surfaces stacked uncounted, the phase turned, line {k}', -4,
                     O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+    # the merge meeting equal keys as the line's last events: the smaller of the
+    # two lists' last keys set to the larger (both lists stay sorted), the frame
+    # cut to end after the line, so DI there is the pointer the merge took last
+    for k, (ram, regs) in enumerate(hs):
+        ds, es = regs['ds'] * 16, regs['es'] * 16
+        word = lambda a: ram[a] | ram[a + 1] << 8
+        end_a, end_b = word(ds + 0x445E), word(ds + 0x445C)
+        if end_a < 0x3F1C + 4 or end_b < 0x39DC + 3:
+            continue
+        ptr_a, ptr_b = word(ds + end_a - 2), word(ds + end_b - 2)
+        key_a, key_b = word(es + ptr_a), word(es + ptr_b)
+        if key_a == key_b or (max(key_a, key_b) >> 7 & 0x1FF) >= word(ds + 0x4F1D):
+            continue            # equal already, or past the line's width
+        b = bytearray(ram)
+        put(b, es + (ptr_a if key_a < key_b else ptr_b), max(key_a, key_b))
+        put(b, ds + 0x4F29, (word(ds + 0x2F30) + 1) & 0xFFFF)
+        out.append((f'the merge meeting equal keys last, line {k}', -1,
+                    O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+    if not any(o[0].startswith('the merge meeting equal keys') for o in out):
+        raise AssertionError('no head with both edge lists')
+    # a chunk ending inside a record (FFFFh, then its surface byte) with no next
+    # chunk: the INT 3 at +22614
+    ram, regs = loops[0]
+    ds, es = regs['ds'] * 16, regs['es'] * 16
+    line = ram[ds + 0x2F30] | ram[ds + 0x2F31] << 8
+    b = bytearray(ram)
+    put(b, ds + ((0xD016 + 2 * line) & 0xFFFF), 0xFFF0)
+    put(b, es + 0xFFF0, 3)
+    put(b, es + 0xFFF2, 0xFFFF)
+    b[es + 0xFFF4] = 5
+    out.append(('a chunk ending inside a record: the INT 3', 0,
+                O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+    # DH as a sort leaves it, seen at the frame's end: a line with new edges (so
+    # +2269C runs) whose walk writes no DX: its first run (80h, then 1FFh) past
+    # the width and no edge to reset ([2D5Fh] 0), the frame cut after it
+    for lram, lregs in loops:
+        lds, les = lregs['ds'] * 16, lregs['es'] * 16
+        word = lambda a: lram[a] | lram[a + 1] << 8
+        lline = word(lds + 0x2F30)
+        if not word(lds + ((0xD016 + 2 * lline) & 0xFFFF)):
+            continue
+        c = bytearray(lram)
+        run = les + word(lds + 0x2F1C)
+        c[run:run + 3] = b'\x80\x00\xff'
+        c[lds + 0x2D5F] = 0
+        put(c, lds + 0x4F29, (lline + 1) & 0xFFFF)
+        out.append(('a line with new edges whose walk writes no DX', 0,
+                    O.CapturedRAM(bytes(c), lram.captured_bytes, lram.holes), dict(lregs)))
+        break
+    else:
+        raise AssertionError('no line loop head with new edges')
+    # a chunk of 7Eh bytes (42 records of 0) whose header above 7Eh links to the
+    # one above: its records listed, then the INT 3 there
+    put(b, ds + ((0xD016 + 2 * line) & 0xFFFF), 0xFE00)
+    put(b, es + 0xFE00, 0xFFF0)
+    b[es + 0xFE02:es + 0xFE80] = bytes(0x7E)
+    out.append(('a chunk linking to the next: its records, then the INT 3', 0,
+                O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
     return out
 
 
@@ -386,37 +508,66 @@ def recorded():
         ram, regs = O.load_entry(p)
         if (regs['cs'], regs['ip']) != HEAD:
             raise SystemExit(f'{p}: not at {HEAD[0]:04X}:{HEAD[1]:04X}')
-        out.append((f'{p.parts[-3]}/{p.name}', ram, regs))
+        out.append((f'{p.parts[-3]}/{p.name}', cut(ram, regs), regs))
     return out
 
 
-def check(text: str, entries, report=False) -> int:
+def cut(ram, regs):
+    """The frame's line count [4F29h] at most LINES past the line [2F30h]: the
+    original and the native both end the frame there (a state like any other)."""
+    ds = regs['ds'] * 16
+    line = ram[ds + 0x2F30] | ram[ds + 0x2F31] << 8
+    count = ram[ds + 0x4F29] | ram[ds + 0x4F2A] << 8
+    b = bytearray(ram)
+    put(b, ds + 0x4F29, min(count, line + LINES))
+    return O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes)
+
+
+def check(text: str, entries, prepared, report=False) -> int:
+    hs, loops = prepared
     count, seen = 0, Counter()
     with tempfile.TemporaryDirectory(prefix='span-walk-') as d:
         binaries = [native_binary(Path(d), text, k) for k in range(len(ENTRIES))]
         states = {}
         for name, ram, regs in entries:
-            count += chain(binaries, name, ram, regs, seen, states)
-        for label, entry, ram, regs in synthetic(states):
-            if entry <= 0:      # a whole line, its steps chained (from entry -k: k)
-                count += chain(binaries, label, ram, regs, seen, {}, limit=1, entry=-entry)
+            count += chain(binaries, name, ram, regs, seen, states, entry=1)
+        for k, (ram, regs) in enumerate(loops):
+            count += chain(binaries, f'the line loop after {entries[k][0]}', ram, regs, seen, states, entry=0)
+        for label, entry, ram, regs in synthetic(hs, loops):
+            if entry < 0:       # its steps chained (from entry -k: k)
+                count += chain(binaries, label, ram, regs, seen, {}, limit=STEPS, entry=-entry)
             else:
                 count += case(binaries, ram, regs, entry, True, label, seen)
         for label, ram, regs in declines(entries[0][1], entries[0][2]):
             count += case(binaries, ram, regs, 0, False, label, seen)
-    left = sorted(set(range(5)) - {k[1] for k in seen if k[0] == 'resume'})
-    assert not left, f'exits never left at: {[hex(RESUMES[k][1] + IPB) for k in left]}'
+    left = sorted(set(range(len(RESUMES))) - {k[1] for k in seen if k[0] == 'resume'})
+    assert not left, f'endpoints never reached: {[hex(RESUMES[k][1] + IPB) for k in left]}'
     if report:
         print('steps by entry:', {k[1]: v for k, v in sorted(seen.items()) if k[0] == 'entry'},
-              'by resume:', {k[1] + 1: v for k, v in sorted(seen.items()) if k[0] == 'resume'})
+              'by resume:', {k[1] + 1: v for k, v in sorted(seen.items()) if k[0] == 'resume'},
+              'ended:', seen[('ended', 'at the far call')])
     return count
+
+
+def prepare(entries):
+    """The line heads after each recorded entry (the first 12) and the line loop's
+    head after it."""
+    hs, loops = [], []
+    for name, ram, regs in entries:
+        h, loop = heads(ram, regs, 12)
+        hs += h
+        if loop is None:
+            raise AssertionError(f'{name}: no line loop head after it')
+        loops.append(loop)
+    return hs, loops
 
 
 def main() -> int:
     setup()
     entries = recorded()
-    text = SOURCE.read_text()
-    print('span walk:', check(text, entries, report=True), 'runs pass', flush=True)
+    prepared = prepare(entries)
+    text = sources()
+    print('span walk:', check(text, entries, prepared, report=True), 'runs pass', flush=True)
     if '--sabotage' in sys.argv:
         only = [a for a in sys.argv[1:] if not a.startswith('--')]
         for name, old, new in PLANTS:
@@ -424,7 +575,7 @@ def main() -> int:
                 continue
             assert text.count(old) == 1, f'plant {name}: its line is not in the source once'
             try:
-                check(text.replace(old, new), entries)
+                check(text.replace(old, new), entries, prepared)
             except AssertionError as e:
                 print(f'plant {name} caught: {str(e)[:160]}', flush=True)
             else:

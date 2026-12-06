@@ -1,10 +1,14 @@
 ; Native compute row (annotations/hle.csv kind compute, resume continue, with exits
 ; and entries; Secret Weapons of the Luftwaffe's docs/native-compute.md contract,
 ; tools/compute_oracle.py), on the generated state-block equates. Owner decision
-; 2026-11-25 (docs/design.md, "P8 hand natives"): FLIGHT's scanline walk.
+; 2026-11-25 (docs/design.md, "P8 hand natives"): FLIGHT's line loop and scanline walk.
 ;
-; rt_hle_span_walk: FLIGHT.OVL+22780..+22DD8, one scanline of FLIGHT.OVL+22541's
-; span buffer, to its continuation at +22DDC (d7 = 6). The walk merges the line's
+; rt_hle_span_walk: FLIGHT.OVL+2259F (in +22541), the frame's line loop, over its
+; lines to the frame's end at +225A9 (d7 = 1). Per line (ls2259F..): the edges
+; starting on it listed, the line's edge list filtered and sorted (+2269C), the
+; surfaces' records aged, merged and sorted (+2274E; span_sort,
+; src/runtime/compute_spans.s), in the guest's registers and memory; then the
+; walk, +22780..+22DD8, one scanline of the span buffer: it merges the line's
 ; two sorted edge lists (DS:3F1Ch.. by the word at ES:pointer, DS:39DCh.. the
 ; same), reads the line's run stream (DS:[2F1Ch]), keeps the surfaces' edge
 ; counts, depths and the active stack (DS:2F4Ch, 2FCCh, 304Ch, 324Ch, the
@@ -15,17 +19,21 @@
 ; [2F32h]. Here the same instructions in the same order, on the guest's memory
 ; and stack (the calls' return words and the pushes, as the original leaves
 ; them), the registers as the original holds them, without the generated code's
-; per-instruction flags, guards and poll points.
+; per-instruction flags, guards and poll points. Its continuation, +22DDC's JMP,
+; is the next line's loop head here.
 ;
 ; The surface resolver (+22F2C, +22F81) runs here too, up to its rare plane test
 ; at +231B8, whose far call to FLIGHT.OVL+162A0 (a compiled routine of its own)
-; stays generated. Its five call sites are the row's run-through exits (d7 = 1
-; +22893, 2 +22BDB, 3 +22C43, 4 +22C95, 5 +22CC5): each is a checkpoint, and a
+; stays generated. Its five call sites are the row's run-through exits (d7 = 3
+; +22893, 4 +22BDB, 5 +22C43, 6 +22C95, 7 +22CC5): each is a checkpoint, and a
 ; call that would reach the plane test is undone to it (sw_back: the logged
-; writes, the guest's stack words, the registers) and leaves there. Their
-; return sites are the entries (d7 at the entry: 0 the line's head, 1 +22896,
-; 2 +22BDE, 3 +22C46, 4 +22CC8). At an exit and at the continuation, the flags
-; as the original's last flag-setting instruction leaves them.
+; writes, the guest's stack words, the registers) and leaves there. The INT 3 at
+; +22614 (a chunk ending inside a record, no next chunk) is an exit (d7 = 2).
+; The entries (d7 at the entry): 0 the line loop's head, 1 the line's head
+; +22780, 2 +22896, 3 +22BDE, 4 +22C46, 5 +22CC8 (the calls' return sites). At an
+; exit and at the frame's end, the flags as the original's last flag-setting
+; instruction leaves them. A list a sort declines, or a list's end above FFF0h
+; at a line's head, stops loudly.
 ;
 ; Declined (d7 = 0) at any entry, before any write: TF or DF set; DS other than
 ; SS, or at 9000h or above (its window and a word at FFFFh stay below A0000h);
@@ -49,6 +57,7 @@
 	xdef	rt_hle_span_walk
 	xref	rt_vram_mark
 	xref	rt_stop_unknown
+	xref	span_sort
 
 CSW	equ	LOADSEG+$200e		; FLIGHT.OVL's code segment here
 IPB	equ	$1b830			; FLIGHT.OVL offset of CSW:0000
@@ -81,6 +90,24 @@ CALLE	macro
 ; the stack's top [2F36h] and count [2F3Dh], the four guest words below SP (the
 ; resolver pushes at most its two return words, DI and BX) as here, the write
 ; log empty
+; +2269C, +2274E: the records from \1 to \2 (\3 bytes, the pointer at \4) sorted
+; (span_sort, src/runtime/compute_spans.s): AX BX DI as the original's last pass
+; leaves them, DH 0; a list it declines stops loudly at \5
+SORT	macro
+	movem.l	d1/d2/d4-d6/a2,-(sp)
+	move.w	\2,d2
+	move.w	#\1,d1
+	moveq	#\3,d3
+	moveq	#\4,d4
+	jsr	span_sort		; (another object: an absolute call)
+	tst.l	d7
+	beq	\5
+	move.w	d1,d3			; BX
+	move.w	d2,d7			; DI
+	movem.l	(sp)+,d1/d2/d4-d6/a2
+	move.w	d7,d6
+	and.w	#$00ff,d2		; DH 0
+	endm
 CKPT	macro
 	move.w	#\1,sw_ckx
 	movem.l	d0-d3/d6/a2/a4,sw_ck
@@ -167,9 +194,14 @@ rt_hle_span_walk:
 	eori.w	#$7fff,d6
 	cmp.w	#$10,d6
 	bcs	sw_no			; SP: five pushed words without wrapping
-	cmp.w	#$fff0,($7ffe-$445e,a3)
-	bhi	sw_no			; the lists' ends: a cursor's word never wraps
-	cmp.w	#$fff0,($7ffe-$445c,a3)
+	move.w	($7ffe-$445e,a3),d6	; the lists' ends: [445Eh] 3F1Ch + 4k up to
+	sub.w	#$3f1c,d6		; 445Ch, [445Ch] up to 3F1Ch (the line loop's
+	bcs	sw_no			; writes stay below them; the walk's cursors'
+	cmp.w	#$445c-$3f1c,d6		; words never wrap)
+	bhi	sw_no
+	and.w	#3,d6
+	bne	sw_no
+	cmp.w	#$3f1c,($7ffe-$445c,a3)
 	bhi	sw_no
 	moveq	#0,d6
 	move.w	($7ffe-$4f15,a3),d6	; the background
@@ -223,7 +255,12 @@ rt_hle_span_walk:
 	eor.w	#$7fff,d7
 	lea	(0,a3,d7.w),a4		; a4: SI's host address (DS:SI the byte at (a4))
 	move.w	a5,d6			; DI
-	lea	(0,a3,d5.w),a5		; a5: BP's (d5 is BP xor 7FFFh)
+	tst.w	sw_entry
+	bne.s	.walk
+	move.w	a4,d4			; the line loop: SI, BP and DI as the guest's
+	eor.w	#$7fff,d5
+	bra	ls2259F
+.walk:	lea	(0,a3,d5.w),a5		; a5: BP's (d5 is BP xor 7FFFh)
 	move.w	($7ffe-$445e,a3),d7
 	eor.w	#$7fff,d7
 	lea	(0,a3,d7.w),a0
@@ -235,6 +272,7 @@ rt_hle_span_walk:
 	move.w	($7ffe-$2f22,a3),d4	; d4: X ([2F22h]) for the line
 	move.w	($7ffe-$2f38,a3),d5	; d5: the top surface ([2F38h])
 	move.w	sw_entry,d7
+	subq.w	#1,d7
 	beq	w22780
 	subq.w	#1,d7
 	beq	w22896
@@ -269,6 +307,282 @@ sw_outs:
 sw_stop:
 	move.l	#CSW,d6
 	jmp	rt_stop_unknown
+
+; --- the frame's line loop (+2259F..+2277F) -----------------------------------
+; Per line: the edges starting on it (the chain of chunks from DS:[D016h + 2 *
+; line], ES records of three bytes, a word FFFFh before an edge's surface byte)
+; listed at DS:334Ch (their pointers) and SS:35ECh (their surfaces); the line's
+; edges DS:3F1Ch.. kept while their pointers stay below the new list's end, the
+; new ones appended, sorted (+2269C); the surfaces' records DS:39DCh.. aged (a
+; count byte each) and the new ones merged in, sorted (+2274E); then the walk.
+; Here the registers as the guest's: d0-d3 AX CX DX BX, d4 SI, d5 BP, d6 DI, the
+; memory through IX (each offset 16 bits, as the original's); d7 a0 scratch.
+ls2259F:
+	move.w	($7ffe-$2f30,a3),d3	; BX = [2F30h], the line
+	cmp.w	($7ffe-$4f29,a3),d3
+	bcs	ls225B2
+	; the frame's end, +225A9: the flags of CMP BX,[4F29h]
+	move.w	($7ffe-$4f29,a3),d7
+	move.b	d3,G_AF(a6)
+	eor.b	d7,G_AF(a6)
+	neg.w	d7
+	add.w	d3,d7			; the result
+	move.b	d7,G_PF(a6)
+	eor.b	d7,G_AF(a6)
+	cmp.w	($7ffe-$4f29,a3),d3	; (CCRFL uses d7)
+	CCRFL
+	moveq	#1,d7
+	bra	ls_out
+ls225B2:
+	add.w	d3,d3
+	IX	d3,$d016
+	move.w	(-1,a3,d7.w),d3		; BX = [BX+D016h]
+	move.w	d3,d4			; SI = BX
+	bne	ls225D0
+	move.w	#$3f1c,d0
+	move.w	d0,($7ffe-$445e,a3)
+	move.w	#$35ec,d0
+	move.w	d0,($7ffe-$4460,a3)
+	move.w	#$39dc,d4
+	bra	ls_age
+ls225D0:
+	move.w	#$35ec,d5		; BP
+	move.w	#$334c,d6		; DI
+ls225D6:
+	clr.w	d4			; SI = 0
+	IX	d3,0
+	move.w	(-1,a1,d7.w),d1		; CX = ES:[BX], the chunk's bytes
+	addq.w	#2,d3
+	cmp.w	#$7e,d1
+	bls	ls225E8
+	move.w	d1,d4			; above 7Eh: the next chunk
+	move.w	#$7e,d1
+ls225E8:
+	IX	d3,0
+	cmpi.w	#$ffff,(-1,a1,d7.w)
+	beq	ls22604
+	IX	d6,0
+	move.w	d3,(-1,a3,d7.w)		; DS:[DI] = BX
+	addq.w	#3,d3
+	addq.w	#2,d6
+	subq.w	#3,d1
+	bne	ls225E8
+	move.w	d4,d3			; BX = SI
+	tst.w	d4
+	bne	ls225D6
+	bra	ls22640
+ls22604:
+	IX	d3,2
+	move.b	(0,a1,d7.w),d0		; AL = ES:[BX+2]
+	addq.w	#3,d3
+	subq.w	#3,d1
+	bne	ls22629
+	tst.w	d4
+	bne	ls22615
+	move.b	#4,G_FL+1(a6)		; the INT 3 at +22614: OR SI,SI, ZF
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#2,d7
+	bra	ls_out
+ls22615:
+	move.w	d4,d3			; BX = SI
+	clr.w	d4
+	IX	d3,0
+	move.w	(-1,a1,d7.w),d1
+	addq.w	#2,d3
+	cmp.w	#$7e,d1
+	bls	ls22629
+	move.w	d1,d4
+	move.w	#$7e,d1
+ls22629:
+	IX	d5,0
+	move.w	d3,(-1,a3,d7.w)		; SS:[BP] = BX
+	IX	d5,2
+	move.b	d0,(0,a3,d7.w)		; SS:[BP+2] = AL
+	addq.w	#3,d5
+	addq.w	#3,d3
+	subq.w	#3,d1
+	bne	ls225E8
+	move.w	d4,d3
+	tst.w	d4
+	bne	ls225D6
+ls22640:
+	move.w	d5,($7ffe-$4460,a3)
+	move.w	d6,($7ffe-$4462,a3)
+	cmp.w	#$39dc,d5
+	bhi	sw_s22640		; the surfaces' new records past 39DCh
+	move.w	#$334c,d4		; SI
+	; the filter: the records DS:3F1Ch..[445Eh] (BX, a4) kept in place (BP, a5)
+	; while their pointer (DI) is below [4462h] (d2; DX dead until the walk sets
+	; DL and the sort clears DH); [445Eh] = 3F1Ch + 4k <= 445Ch (declined at the
+	; entry, kept by the stop at +22698), so the writes stay below 445Ch
+	lea	($7fff-$3f1c,a3),a4
+	movea.l	a4,a5
+	move.w	($7ffe-$445e,a3),d3	; BX at the loop's end: [445Eh]
+	move.w	d3,d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0		; its host address
+	move.w	($7ffe-$4462,a3),d2
+	cmpa.l	a0,a4
+	beq.s	ls22672
+ls22656:
+	move.w	(-1,a4),d6		; DI = [BX]
+	cmp.w	d2,d6
+	bcc.s	ls22669
+	IX	d6,0
+	move.w	(-1,a3,d7.w),d0		; AX = [DI]
+	move.w	d6,(-1,a5)		; SS:[BP] = DI
+	move.w	d0,(-3,a5)		; SS:[BP+2] = AX
+	subq.l	#4,a5
+ls22669:
+	subq.l	#4,a4
+	cmpa.l	a0,a4
+	bne.s	ls22656
+ls22672:
+	move.l	a5,d6			; DI = (BP - 3F1Ch) / 2 + 334Ch
+	sub.l	a3,d6
+	eor.w	#$7fff,d6
+	sub.w	#$3f1c,d6
+	lsr.w	#1,d6
+	add.w	#$334c,d6
+	move.w	d2,d1			; CX = [4462h]
+	cmp.w	d1,d6
+	bcc.s	ls22698
+	move.w	d6,d7			; the edges' pointers DS:DI.. (a4) appended
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a4
+ls22686:
+	move.w	(-1,a4),d0
+	move.w	d6,(-1,a5)
+	move.w	d0,(-3,a5)
+	subq.l	#4,a5
+	subq.l	#2,a4
+	addq.w	#2,d6
+	cmp.w	d1,d6
+	bcs.s	ls22686
+ls22698:
+	move.l	a5,d5			; BP
+	sub.l	a3,d5
+	eor.w	#$7fff,d5
+	cmp.w	#$445c,d5
+	bhi	sw_s22698		; the edge list past 445Ch
+	move.w	d5,($7ffe-$445e,a3)
+	SORT	$3f1c,d5,4,2,sw_s2269C	; +2269C: DS:3F1Ch..BP
+	move.w	#$39dc,d4		; +226CE: SI
+	move.w	#$35ec,d6		; DI
+	bsr	ls_ends
+	lea	($7fff-$35ec,a3),a5	; DI
+	cmpa.l	d2,a5
+	bls.s	ls2271F			; DI not below [4460h]
+	; the aging and the merge: SI (a4) and DI (a5) host pointers, [445Ch] (a0)
+	; and [4460h] (d2) theirs; the writes stay below both ([445Ch] at 3F1Ch at
+	; most, declined at the entry and kept by the stop at +22741, [4460h] at
+	; 39DCh, kept by the stop at +22640: SI's records grow by 336 at most, to
+	; 430Ch)
+ls226DA:
+	cmpa.l	a0,a4
+	bls.s	ls22707			; SI not below [445Ch]
+ls226E0:
+	subq.b	#1,(a4)			; DEC BYTE [SI]
+	beq.s	ls226EF
+	subq.l	#3,a4
+	cmpa.l	a0,a4
+	bhi.s	ls226E0
+	bra.s	ls22707
+ls226EF:
+	move.w	(-1,a5),d0		; [SI] = the record at [DI]
+	move.w	d0,(-2,a4)
+	move.b	(-2,a5),d0
+	move.b	d0,(a4)
+	subq.l	#3,a4
+	subq.l	#3,a5
+	cmpa.l	d2,a5
+	bls.s	ls2271F
+	bra.s	ls226DA
+ls22707:
+	move.w	(-1,a5),d0
+	move.w	d0,(-2,a4)
+	move.b	(-2,a5),d0
+	move.b	d0,(a4)
+	subq.l	#3,a4
+	subq.l	#3,a5
+	cmpa.l	d2,a5
+	bhi.s	ls22707
+	bra.s	ls22741
+ls_age:	bsr	ls_ends			; no new edges: the aging alone
+ls2271F:
+	movea.l	a4,a5			; DI = SI
+	cmpa.l	a0,a5
+	bls.s	ls22741
+ls22727:
+	subq.b	#1,(a5)
+	beq.s	ls22738
+	move.w	(-2,a5),d0		; AX = [DI+1]
+	move.w	d0,(-2,a4)		; [SI+1] = AX
+	move.b	(a5),d0			; AL = [DI]
+	move.b	d0,(a4)			; [SI] = AL
+	subq.l	#3,a4
+ls22738:
+	subq.l	#3,a5
+	cmpa.l	a0,a5
+	bhi.s	ls22727
+ls22741:
+	move.l	a4,d4			; SI
+	sub.l	a3,d4
+	eor.w	#$7fff,d4
+	move.l	a5,d6			; DI
+	sub.l	a3,d6
+	eor.w	#$7fff,d6
+	cmp.w	#$3f1c,d4
+	bhi	sw_s22741		; the surfaces' records past 3F1Ch
+	move.w	d4,($7ffe-$445c,a3)
+	move.w	#$35ec,d3		; BX
+	cmp.w	($7ffe-$4460,a3),d3
+	beq.s	ls22780
+	SORT	$39dc,d4,3,1,sw_s2274E	; +2274E: DS:39DCh..SI
+; the walk's line head: SI and BP its host pointers, the lists' ends
+ls22780:
+	move.w	($7ffe-$445e,a3),d7
+	cmp.w	#$fff0,d7
+	bhi	sw_s22780
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0
+	move.l	a0,sw_enda
+	move.w	($7ffe-$445c,a3),d7
+	cmp.w	#$fff0,d7
+	bhi	sw_s22780
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0
+	move.l	a0,sw_endb
+	move.w	d4,d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a4		; SI
+	move.w	d5,d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a5		; BP
+	bra	w22780
+
+; a4 = SI's host address (d4), a0 = [445Ch]'s, d2 = [4460h]'s (DX dead here)
+ls_ends:
+	move.w	d4,d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a4
+	move.w	($7ffe-$445c,a3),d7
+	eor.w	#$7fff,d7
+	lea	(0,a3,d7.w),a0
+	move.w	($7ffe-$4460,a3),d7
+	eor.w	#$7fff,d7
+	ext.l	d7
+	move.l	a3,d2
+	add.l	d7,d2
+	rts
+
+; out of the line loop, d7 the resume: the guest's SI, DI, BP to the ABI
+ls_out:	movea.w	d4,a4
+	movea.w	d6,a5
+	eor.w	#$7fff,d5
+	movem.l	(sp)+,d4/a2
+	rts
 
 ; --- the line's head ------------------------------------------------------
 w22780:	clr.w	($7ffe-$2f36,a3)
@@ -937,18 +1251,11 @@ w22DC6:	subq.w	#2,d4
 w22DCB:	addq.w	#1,($7ffe-$2f30,a3)
 	add.w	#$140,($7ffe-$2f32,a3)
 	move.w	($7ffe-$4f1d,a3),d0
-	; the continuation at +22DDC: ADD [2F34h],AX
-	move.w	($7ffe-$2f34,a3),d7
-	move.b	d7,G_AF(a6)
-	eor.b	d0,G_AF(a6)
-	add.w	d0,d7
-	move.w	ccr,G_FL(a6)
-	and.b	#$0f,G_FL+1(a6)
-	move.w	d7,($7ffe-$2f34,a3)
-	move.b	d7,G_PF(a6)
-	eor.b	d7,G_AF(a6)
-	moveq	#6,d7
-	bra	sw_outs			; SI the line's end left in d4
+	add.w	d0,($7ffe-$2f34,a3)	; ADD [2F34h],AX (its flags dead: the CMP
+	move.l	a5,d5			; at +225A3 next), and +22DDC's JMP to
+	sub.l	a3,d5			; the line loop, BP the guest's (SI in d4)
+	eor.w	#$7fff,d5
+	bra	ls2259F
 
 ; --- +22DDF: the span from [2F26h] to [2F28h], if any, in the top surface's
 ; colour; a guest call (its return word pushed by CALLE), RET pops it --------
@@ -1648,13 +1955,13 @@ sw_x5:	; exit 5, the call at +22CC5: CMP AX,FFFFh equal
 	move.b	#4,G_FL+1(a6)
 	clr.b	G_PF(a6)
 	clr.b	G_AF(a6)
-	moveq	#5,d7
+	moveq	#7,d7
 	bra	sw_out
 sw_x1:	; exit 1, the call at +22893: CMP AX,FFFFh equal
 	move.b	#4,G_FL+1(a6)
 	clr.b	G_PF(a6)
 	clr.b	G_AF(a6)
-	moveq	#1,d7
+	moveq	#3,d7
 	bra	sw_out
 sw_x2:	; exit 2, the call at +22BDB: TEST BYTE [2F3Ch],FFh, SF clear
 	move.b	($7fff-$2f3c,a3),d7
@@ -1662,14 +1969,14 @@ sw_x2:	; exit 2, the call at +22BDB: TEST BYTE [2F3Ch],FFh, SF clear
 	clr.b	G_AF(a6)
 	tst.b	d7
 	CCRFL
-	moveq	#2,d7
+	moveq	#4,d7
 	bra	sw_out
 sw_x3:	; exit 3, the call at +22C43: OR AX,AX, not 0
 	move.b	d0,G_PF(a6)
 	clr.b	G_AF(a6)
 	tst.w	d0
 	CCRFL
-	moveq	#3,d7
+	moveq	#5,d7
 	bra	sw_out
 sw_x4:	; exit 4, the call at +22C95: CMP WORD [2F38h],-1, not equal
 	move.w	d5,d7
@@ -1683,9 +1990,27 @@ sw_x4:	; exit 4, the call at +22C95: CMP WORD [2F38h],-1, not equal
 	move.l	(sp)+,d6
 	cmp.w	#-1,d7
 	CCRFL
-	moveq	#4,d7
+	moveq	#6,d7
 	bra	sw_out
 
+sw_s2269C:
+	move.l	#$2269c-IPB,d7
+	bra	sw_stop
+sw_s22640:
+	move.l	#$22640-IPB,d7
+	bra	sw_stop
+sw_s22698:
+	move.l	#$22698-IPB,d7
+	bra	sw_stop
+sw_s22741:
+	move.l	#$22741-IPB,d7
+	bra	sw_stop
+sw_s2274E:
+	move.l	#$2274e-IPB,d7
+	bra	sw_stop
+sw_s22780:
+	move.l	#$22780-IPB,d7
+	bra	sw_stop
 sw_s22F2C:
 	move.l	#$22f2c-IPB,d7
 	bra	sw_stop

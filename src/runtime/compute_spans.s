@@ -1,17 +1,13 @@
-; Native compute rows (annotations/hle.csv kind compute, resume continue; Secret
-; Weapons of the Luftwaffe's docs/native-compute.md contract, tools/compute_oracle.py),
-; on the generated state-block equates. Owner decision 2026-11-25 (docs/design.md,
-; "P8 hand natives"): FLIGHT's span sorts, the two bubble sorts in FLIGHT.OVL+22541's
-; frame setup, replaced by a stable sort with the same comparator.
+; FLIGHT's span sorts, the two bubble sorts in FLIGHT.OVL+22541's line loop (owner
+; decision 2026-11-25, docs/design.md, "P8 hand natives"), replaced by a stable sort
+; with the same comparator; called by the line loop's native (span_walk,
+; src/runtime/compute_walk.s) at +2269C and +2274E.
 ;
-; rt_hle_span_sort4: FLIGHT.OVL+2269C..+226CC, to its continuation at +226CE. The
-; records from DS:3F1Ch to BP, four bytes each (a word, then a pointer word), sorted
-; by the word at ES:pointer, unsigned, ascending: a pass swaps two adjacent records
-; when the first's key is above the second's and the passes repeat until one swaps
-; none.
-; rt_hle_span_sort3: FLIGHT.OVL+2274E..+2277E, to its continuation at +22780. The
-; records from DS:39DCh to SI, three bytes each (a byte, then a pointer word), the
-; same way.
+; +2269C..+226CC: the records from DS:3F1Ch to BP, four bytes each (a word, then a
+; pointer word), sorted by the word at ES:pointer, unsigned, ascending: a pass swaps
+; two adjacent records when the first's key is above the second's and the passes
+; repeat until one swaps none. +2274E..+2277E: the records from DS:39DCh to SI, three
+; bytes each (a byte, then a pointer word), the same way.
 ;
 ; Bubble sorting with a strict comparison is stable from any state, a later pass's
 ; entry included, so its result is the stable sort of the records as they stand: here
@@ -20,69 +16,21 @@
 ; which swaps none: BX the first record offset past the end (at least one step past
 ; the first), DI the last record's pointer (with fewer than two records the word
 ; after the first's byte or word, as the original loads it before its first step),
-; AX the next to last record's key (fewer than two: unchanged), DH 0; the flags of
-; OR DH,DH (ZF, PF; CF OF SF clear, AF 0, undefined after the OR).
+; AX the next to last record's key (fewer than two: unchanged); the caller clears DH.
 ;
-; Declined (d7 = 0) before any write: TF set; DS at A000h or above; the end below
-; the first record or not a whole record past it; more records than KEYS holds; the
-; records past A0000h; a pointer FFFFh (the key word would wrap its segment), a key
-; word at 9FFFFh or above (a key in the EMS frame included, which the generated code
-; guards) or meeting the records (the swaps would change it).
-;
-; ABI (docs/native-compute.md): d0-d3 AX CX DX BX, d4/d5 SP/BP xor 7FFFh,
-; a4/a5 SI/DI, a1/a2/a3 ES/SS/DS bases, a6 TOP (guest byte L at TOP - L);
-; d6.l = CS at entry; d6, d7, a0 scratch.
+; Declined (d7 = 0) before any write: DS at A000h or above; the end below the first
+; record or not a whole record past it; more records than KEYS holds; the records
+; past A0000h; a pointer FFFFh (the key word would wrap its segment), a key word at
+; 9FFFFh or above (a key in the EMS frame included) or meeting the records (the swaps
+; would change it).
 
 	include	"equates.i"
 
-	xdef	rt_hle_span_sort4
-	xdef	rt_hle_span_sort3
+	xdef	span_sort
 
 NMAX	equ	448			; KEYS: records at most (39DCh..3F1Bh: 448 of three bytes)
 
 	section	.text,code
-
-rt_hle_span_sort4:
-	tst.b	G_TF(a6)
-	bne.s	span_no
-	movem.l	d1-d4/a2,-(sp)
-	move.w	d5,d2
-	eori.w	#$7fff,d2		; BP: the end
-	move.w	#$3f1c,d1
-	moveq	#4,d3
-	moveq	#2,d4
-	bsr	span_sort
-	bra.s	span_out
-
-rt_hle_span_sort3:
-	tst.b	G_TF(a6)
-	bne.s	span_no
-	movem.l	d1-d4/a2,-(sp)
-	move.w	a4,d2			; SI: the end
-	move.w	#$39dc,d1
-	moveq	#3,d3
-	moveq	#1,d4
-	bsr	span_sort
-
-span_out:
-	tst.l	d7
-	beq.s	.d
-	move.w	d1,d3			; BX
-	movea.w	d2,a5			; DI
-	movem.l	(sp)+,d1-d2		; CX, DX
-	addq.l	#4,sp			; BX's entry value
-	move.l	(sp)+,d4
-	movea.l	(sp)+,a2
-	and.w	#$00ff,d2		; DH 0
-	move.b	#4,G_FL+1(a6)		; OR DH,DH: ZF; CF OF SF clear
-	clr.b	G_PF(a6)		; the result byte 0: PF
-	clr.b	G_AF(a6)
-	moveq	#1,d7			; the continuation
-	rts
-.d:	movem.l	(sp)+,d1-d4/a2
-span_no:
-	moveq	#0,d7
-	rts
 
 ; d1.w the first record's offset, d2.w the end, d3 the record size, d4 the pointer's
 ; displacement in a record. Returns d7 = 0 (declined, nothing written) or d7 = 1 with
@@ -122,7 +70,33 @@ span_sort:
 	move.l	a6,d6
 	sub.l	d1,d6
 	moveq	#0,d5
-	bra.s	.k1
+	; ES's window (each key word in it) apart from the records and below 9FFFFh
+	; (ES * 16 at 90000h at most): only a pointer FFFFh checked per key
+	move.l	a2,d0
+	cmp.l	#$90000,d0
+	bhi.s	.k1
+	cmp.l	d7,d0
+	bcc.s	.fast			; ES:0 at or past the records' end
+	add.l	#$10000,d0
+	cmp.l	d1,d0
+	bhi.s	.k1			; ES:FFFFh at or past their start: meets them
+.fast:	movea.l	a6,a4
+	suba.l	a2,a4			; ES:0's host address (ES:k at a4 - k)
+	bra.s	.f1
+.f0:	movea.l	d6,a0
+	suba.l	d4,a0
+	moveq	#0,d0
+	move.w	-1(a0),d0		; the pointer
+	cmp.w	#$ffff,d0
+	beq	.kn
+	movea.l	a4,a0
+	suba.l	d0,a0
+	move.w	-1(a0),(a3)+		; its key
+	sub.l	d3,d6
+	addq.w	#1,d5
+.f1:	cmp.w	d2,d5
+	bcs.s	.f0
+	bra.s	.ins
 .k0:	movea.l	d6,a0
 	suba.l	d4,a0
 	moveq	#0,d0
@@ -145,6 +119,7 @@ span_sort:
 	addq.w	#1,d5
 .k1:	cmp.w	d2,d5
 	bcs.s	.k0
+.ins:
 	; the insertion sort: d5 i, d6 record i's host address, a3 KEYS + 2(i - 1)
 	moveq	#1,d5
 	move.l	a6,d6
