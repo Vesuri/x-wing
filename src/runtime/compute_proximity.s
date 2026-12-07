@@ -25,7 +25,11 @@
 ; Here: the same reads and writes, the registers and flags the original leaves at
 ; each endpoint, and the words its calls leave below SP: the estimate's six
 ; argument words, CS, its return IP and BP (the second estimate's overwrite the
-; first's and the shift helper's, all of them).
+; first's and the shift helper's, all of them). The working values in registers:
+; the differences and sums 32-bit in data registers, CS in a4, the first estimate
+; and its quarter in a1 and a5, the second's in a1 and a4; BX with the object's
+; type and class in d0, ES with DI in d5, from the checks; BP from the frame
+; pointer; the table word read where it is used; no memory temporaries.
 ;
 ; Declined (d7 = 0) before any write: TF set; DS above 9000h or below CS + 1000h;
 ; SS other than DS (the shift helpers write [BP-0Ch] through DS); SP other than BP -
@@ -95,7 +99,7 @@ rt_hle_proximity:
 	cmp.l	#$1000,d7
 	blt	px_no
 	movem.l	d0-d5/a1/a4/a5,-(sp)
-	move.l	d6,px_cs
+	movea.l	d6,a4			; CS, for the estimates' words
 	moveq	#0,d0
 	move.w	d5,d0
 	eor.w	#$7fff,d0		; BP
@@ -110,7 +114,6 @@ rt_hle_proximity:
 	bcs	px_decline
 	cmp.l	#$fff6,d0
 	bhi	px_decline
-	move.w	d0,px_bp
 	lea	(-1,a2,d5.w),a0		; the frame: the word at BP-k is (k,a0)
 	move.l	d0,d1
 	sub.l	#$30,d1			; the window [d1, d0)
@@ -129,24 +132,31 @@ rt_hle_proximity:
 	bra	px_decline
 .obj:	moveq	#0,d2
 	move.w	(-8,a0),d2		; [BP+8]: the index
-	mulu.w	#$54,d2
-	move.w	d2,px_bx		; BX = [BP+8] * 54h (16 bits)
+	mulu.w	#$54,d2			; BX: its low word
 	move.w	d2,d3
 	add.w	#$980f,d3
-	bsr	px_objbyte
+	bsr	px_objbyte		; d7 the class
 	bne	px_decline
-	move.b	d7,px_class		; [BX+980Fh]
+	swap	d2
+	move.b	d7,d2			; d2: BX in the high word, the class in the low byte
 	addq.w	#1,d3
-	bsr	px_objbyte
+	bsr	px_objbyte		; d7 the type
 	bne	px_decline
-	move.b	d7,px_type		; [BX+9810h]
+	andi.w	#$ff,d7
+	lsl.w	#8,d7
+	move.b	d2,d7
+	move.w	d7,d2
+	movea.l	d2,a5			; kept: BX, the type, the class
+	lsr.w	#8,d7
 	moveq	#0,d2
 	move.b	d7,d2
-	mulu.w	#$12,d2
-	move.w	d2,px_di		; DI = 12h * the type
+	mulu.w	#$12,d2			; DI = 12h * the type
 	moveq	#0,d3
 	move.w	($7ffe-$65be,a3),d3	; ES = [65BE]
-	move.w	d3,px_es
+	move.l	d3,d7
+	swap	d7
+	move.w	d2,d7
+	movea.l	d7,a1			; kept: ES in the high word, DI in the low
 	lsl.l	#4,d3
 	add.w	#$469,d2		; DI + 469h (16 bits)
 	add.l	d2,d3			; the table word's linear address
@@ -173,15 +183,11 @@ rt_hle_proximity:
 	bcc.s	.t2
 	cmp.l	d5,d2
 	bhi	px_decline
-.t2:	; the table word ES:[DI+469h], read now (no write before the original's read
-	; can change it: checked above)
-	move.l	a6,a1
-	suba.l	d3,a1			; guest byte L at TOP - L
-	move.b	(a1),d6			; low byte at L
-	move.b	-1(a1),d7		; high byte at L + 1
-	lsl.w	#8,d7
-	move.b	d6,d7
-	move.w	d7,px_size
+.t2:	; the checks' values to the routine: d0 BX, the type and the class (as a5),
+	; d5 ES and DI (as a1); the table word is read where it is used (no write of the
+	; routine meets it: checked above)
+	move.l	a5,d0
+	move.l	a1,d5
 
 	; -- every check passed: the original's writes from here
 	clr.w	($7ffe-$d5e6,a3)	; [D5E6] = 0
@@ -200,7 +206,6 @@ rt_hle_proximity:
 	LLD	$18,d1			; x
 	LLD	$14,d2			; y
 	LLD	$08,d3			; z
-	move.l	px_cs,d7
 	move.w	#RET_EST1,d6
 	bsr	px_estwords
 	bsr	px_dist			; d6 the estimate, d7 the quarter it added second
@@ -209,8 +214,8 @@ rt_hle_proximity:
 	swap	d6
 	move.w	d6,($7ffe-$d5e8,a3)
 	swap	d6
-	move.l	d6,px_r
-	move.l	d7,px_q
+	movea.l	d6,a1			; the estimate
+	movea.l	d7,a5			; its quarter
 	; CMP DX,4; JL on; JLE: OR AX,AX; JE on; else no contact
 	swap	d6
 	cmp.w	#4,d6
@@ -247,17 +252,32 @@ rt_hle_proximity:
 	LLD	$08,d2
 	add.l	d1,d2
 	LST	$08,d2
-	move.w	px_bx,d7
-	move.w	d7,($1a,a0)		; [BP-1Ah] = BX
+	move.l	d0,d3
+	swap	d3
+	move.w	d3,($1a,a0)		; [BP-1Ah] = BX
+	moveq	#0,d1			; the size: the table word ES:[DI+469h]
+	move.w	d5,d1
+	add.w	#$469,d1		; DI + 469h (16 bits)
+	move.l	d5,d2
+	clr.w	d2
+	lsr.l	#8,d2
+	lsr.l	#4,d2			; ES * 16
+	add.l	d2,d1			; its linear address
+	movea.l	a6,a5
+	suba.l	d1,a5			; guest byte L at TOP - L
 	moveq	#0,d1
-	move.w	px_size,d1		; the size, zero-extended
-	cmpi.b	#$10,px_type
+	move.b	(-1,a5),d1		; high byte at L + 1
+	lsl.w	#8,d1
+	move.b	(a5),d1			; low byte at L: the size, zero-extended
+	move.w	d0,d6
+	lsr.w	#8,d6			; the type
+	cmp.b	#$10,d6
 	beq.s	.shl
-	cmpi.b	#$0d,px_type
+	cmp.b	#$0d,d6
 	beq.s	.shl
-	cmpi.b	#6,px_class
+	cmp.b	#6,d0			; the class
 	beq.s	.sar
-	cmpi.b	#5,px_class
+	cmp.b	#5,d0
 	bne.s	.size
 .sar:	asr.l	#4,d1			; 0141:24F8, through DS:[BP-0Ch]
 	bra.s	.size
@@ -274,50 +294,50 @@ rt_hle_proximity:
 	move.l	d2,d1			; a
 	move.l	d3,d2			; b
 	move.l	d4,d3			; c
-	move.l	px_cs,d7
 	move.w	#RET_EST2,d6
 	bsr	px_estwords
-	bsr	px_dist
-	move.l	d6,px_r2
+	bsr	px_dist			; d6 the estimate, d7 its quarter
 	; CMP DX,[BP-0Eh]; JA contact; JB none; CMP AX,[BP-10h]; JAE contact; else none
-	move.l	px_r,d4
-	move.l	d6,d5
-	swap	d4
-	swap	d5
-	cmp.w	d4,d5
+	move.l	a1,d1			; the first estimate
+	move.l	d6,d2
+	movea.l	d6,a1			; the second, AX DX
+	movea.l	d7,a4			; its quarter, CX BX (CS no longer needed)
+	swap	d1
+	swap	d2
+	cmp.w	d1,d2
 	bne.s	.cmp
-	swap	d4
-	swap	d5
-.cmp:	move.w	d5,d7
-	move.w	d4,d6
+	swap	d1
+	swap	d2
+.cmp:	move.w	d2,d7
+	move.w	d1,d6
 	bsr	px_cmpf
-	cmp.w	d4,d5
-	scc	px_hit			; not below: contact (the high words differ: above)
-	; the registers: AX DX the estimate, CX BX its quarter, SI [BP+8], DI, ES
-	movem.l	(sp)+,d0-d5/a1/a4/a5
-	move.l	px_r2,d6
+	cmp.w	d1,d2
+	scc	d0			; not below: contact (the high words differ: above)
+	moveq	#PX_MISS,d7
+	tst.b	d0
+	beq.s	.out
+	moveq	#PX_HIT,d7
+	; the registers: AX DX the estimate, CX BX its quarter, SI [BP+8], DI, ES; the
+	; entry's high words kept
+.out:	movea.w	d5,a5			; DI
+	swap	d5
+	move.w	d5,G_ES(a6)		; ES
+	andi.l	#$ffff,d5
+	lsl.l	#4,d5
+	movem.l	(sp)+,d0-d3
+	move.l	a1,d6
 	move.w	d6,d0			; AX
 	swap	d6
 	move.w	d6,d2			; DX
-	move.l	px_q2,d6
+	move.l	a4,d6
 	move.w	d6,d1			; CX
 	swap	d6
 	move.w	d6,d3			; BX
-	move.w	(-8,a0),d7
-	movea.w	d7,a4			; SI = [BP+8]
-	move.w	px_di,d7
-	movea.w	d7,a5			; DI
-	moveq	#0,d7
-	move.w	px_es,d7
-	move.w	d7,G_ES(a6)
-	lsl.l	#4,d7
+	movea.w	(-8,a0),a4		; SI = [BP+8]
 	lea	-$7fff(a6),a1
-	suba.l	d7,a1
-	tst.b	px_hit
-	bne.s	.hit
-	moveq	#PX_MISS,d7
-	rts
-.hit:	moveq	#PX_HIT,d7
+	suba.l	d5,a1			; ES's base
+	movem.l	(sp)+,d4/d5		; SP, BP as they came
+	lea	12(sp),sp		; a1, a4, a5: set above
 	rts
 
 ; no contact in stage 1: AX DX the difference (d6), the rest as at the entry
@@ -331,15 +351,15 @@ px_miss_ax:
 
 ; no contact after the first estimate: AX DX it, CX BX its quarter
 px_miss_rq:
+	move.l	a1,d6
+	move.l	a5,d7
 	movem.l	(sp)+,d0-d5/a1/a4/a5
-	move.l	px_r,d6
 	move.w	d6,d0
 	swap	d6
 	move.w	d6,d2
-	move.l	px_q,d6
-	move.w	d6,d1
-	swap	d6
-	move.w	d6,d3
+	move.w	d7,d1
+	swap	d7
+	move.w	d7,d3
 	moveq	#PX_MISS,d7
 	rts
 
@@ -390,8 +410,8 @@ px_cmpf:
 	rts
 
 ; px_estwords: an estimate's words below SP (SP-2 down to SP-18: BP-20h to BP-30h):
-; c high, c low, b high, b low, a high, a low (a, b, c in d1, d2, d3), CS (d7.w),
-; its return IP (d6.w), BP
+; c high, c low, b high, b low, a high, a low (a, b, c in d1, d2, d3), CS (a4),
+; its return IP (d6.w), BP (from the frame pointer); d7 clobbered
 px_estwords:
 	swap	d3
 	move.w	d3,($20,a0)
@@ -405,13 +425,17 @@ px_estwords:
 	move.w	d1,($28,a0)
 	swap	d1
 	move.w	d1,($2a,a0)
-	move.w	d7,($2c,a0)
+	move.w	a4,($2c,a0)
 	move.w	d6,($2e,a0)
-	move.w	px_bp,($30,a0)
+	move.l	a0,d7			; a0 = SS's base + (BP xor 7FFFh) - 1
+	sub.l	a2,d7
+	addq.l	#1,d7
+	eor.w	#$7fff,d7
+	move.w	d7,($30,a0)		; BP
 	rts
 
 ; px_dist: +08988 of a, b, c (d1, d2, d3, unsigned): d6 the estimate, d7 the quarter
-; its CX:BX hold (BX the high word), also in px_q2
+; its CX:BX hold (BX the high word)
 px_dist:
 	cmp.l	d1,d2
 	bcc.s	.ge			; b >= a
@@ -423,7 +447,6 @@ px_dist:
 	lsr.l	#2,d7
 	add.l	d7,d6
 	add.l	d1,d6
-	move.l	d7,px_q2
 	rts
 .ge:	cmp.l	d1,d2
 	bls.s	.c			; b <= a
@@ -435,7 +458,6 @@ px_dist:
 	lsr.l	#2,d7
 	add.l	d7,d6
 	add.l	d2,d6
-	move.l	d7,px_q2
 	rts
 .c:	move.l	d2,d6			; else: b/4 + a/4 + c
 	lsr.l	#2,d6
@@ -443,7 +465,6 @@ px_dist:
 	lsr.l	#2,d7
 	add.l	d7,d6
 	add.l	d3,d6
-	move.l	d7,px_q2
 	rts
 
 ; px_objbyte: the DS byte at offset d3.w into d7 (Z clear and d7 undefined when it
@@ -473,19 +494,3 @@ px_objbyte:
 px_vars:
 	dc.w	$65bc,$cfec,$cff8,$d004,$d010,$d1ae,$d3b8,$d3c0,$d3c8
 	dc.w	$d562,$d56c,$d59c,$d5a4,$d5e6,0
-
-	section	.bss,bss
-	even
-px_cs:		ds.l	1
-px_r:		ds.l	1
-px_q:		ds.l	1
-px_q2:		ds.l	1
-px_r2:		ds.l	1
-px_bp:		ds.w	1
-px_bx:		ds.w	1
-px_di:		ds.w	1
-px_es:		ds.w	1
-px_size:	ds.w	1
-px_type:	ds.b	1
-px_class:	ds.b	1
-px_hit:		ds.b	1
