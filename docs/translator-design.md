@@ -592,7 +592,11 @@ handler reads: sync for the declared span).
   film room). Vertical mickeys (`rt_mickeys_y`): 2 per count as DOSBox-X
   (host pixels), 1 on the production Amiga, as a real PC mouse's equal counts
   per inch (user 2026-10-29). Mode set marks the whole
-  frame; DAC block sets go to `plat_palette` at once. No frame is read to
+  frame; DAC block sets go to `plat_palette` at once. While a frame is held
+  back, a DAC written with no rows pending (a fade's last steps) is still
+  shown with it, kept aside if the next picture's rows and DAC follow (`make
+  test-amiga-fade`: every present after a fade follows a black palette on
+  screen, MEASURED 6 checked, 0 bad; plant `t-sab-amiga-fade`, 3 bad). No frame is read to
   find changes. Amiga (machine taken over, `Swotl.cpp`): an 8-plane copper
   display (framework `CopperList`/`Bitmap`), Kalms' `c2p1x1_8_c5_030_2`
   adapted to read the guest's reversed VGA window in place (`c2p_vga_030.s`,

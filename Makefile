@@ -442,6 +442,28 @@ t-sab-amiga-onsets: gen-fresh
 	grep -q '^XWING_ONSETS ' $(AMIGA_CAPTURE)/audio-plant.log
 	if $(ONSETS_CHECK) $(AMIGA_CAPTURE)/audio-plant.log; then echo "FAIL  plant onsets not caught"; exit 1; fi
 	@echo "ok  plant onsets caught"
+# Fades (amiga/fade.gdb.in): the first Enter's three fades to black, each present after
+# a fade following a black palette on screen (runtime video.c, the DAC set while no rows
+# are pending); FADE_CHECK: at least 3 such presents, none after a palette not black.
+# t-sab-amiga-fade: the image without it (PLANT_FADE) must fail the check.
+FADE_TO ?= 1470
+FADE_CHECK = awk '/^XWING_FADE /{split($$2,a,"=");split($$3,b,"=");ok=(a[2]>=3&&b[2]==0)} END{exit !ok}'
+test-amiga-fade: amiga
+	@mkdir -p $(AMIGA_CAPTURE)
+	sed -e "s|@TO@|$(FADE_TO)|" amiga/fade.gdb.in > $(AMIGA_CAPTURE)/fade.gdb
+	$(ENV) cd amiga && AMIGA_CPU=$(AMIGA_CPU) XWING_ARGS="KEYS=1300:enter" ./debug.sh "" "../$(AMIGA_CAPTURE)/fade.gdb" 2>&1 | \
+		tee ../$(AMIGA_CAPTURE)/fade.log
+	$(FADE_CHECK) $(AMIGA_CAPTURE)/fade.log
+t-sab-amiga-fade: gen-fresh
+	mkdir -p build/amiga-plant-fade $(AMIGA_CAPTURE) && ln -sf ../../amiga/Makefile build/amiga-plant-fade/Makefile
+	@$(ENV) $(MAKE) -C build/amiga-plant-fade REPO=../.. PLANT_FADE=1
+	sed -e "s|@TO@|$(FADE_TO)|" amiga/fade.gdb.in > $(AMIGA_CAPTURE)/fade-plant.gdb
+	$(ENV) cd amiga && AMIGA_CPU=$(AMIGA_CPU) XWING_ARGS="KEYS=1300:enter" \
+		XWING_ELF="$(CURDIR)/build/amiga-plant-fade/out/XWing.elf" ./debug.sh "" "../$(AMIGA_CAPTURE)/fade-plant.gdb" \
+		"$(CURDIR)/build/amiga-plant-fade/out/XWing.exe" 2>&1 | tee ../$(AMIGA_CAPTURE)/fade-plant.log
+	grep -q '^XWING_FADE ' $(AMIGA_CAPTURE)/fade-plant.log
+	if $(FADE_CHECK) $(AMIGA_CAPTURE)/fade-plant.log; then echo "FAIL  plant fade not caught"; exit 1; fi
+	@echo "ok  plant fade caught"
 # Speech on Paula (P10): the Sound Blaster build's production image on the Sound Blaster
 # setup to the intro's end (amiga/speech.gdb.in), where real blocks must have started
 # (more than CT-VOICE's one-byte interrupt test), then AUDIO_FIELDS more, in which more

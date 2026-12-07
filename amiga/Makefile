@@ -64,6 +64,10 @@ endif
 ifneq ($(PLANT_ONSETS),)
 CCFLAGS += -DXWING_PLANT_FIELD_ONSETS
 endif
+# The fades' plant (make t-sab-amiga-fade): no DAC shown with a frame held back (video.c).
+ifneq ($(PLANT_FADE),)
+CCFLAGS += -DXWING_PLANT_FADE
+endif
 
 # The Sound Blaster build (P10, translator/image.py's default driver ADLIB_W.IMS; owner,
 # 2026-11-27: the AdLib setup is no longer supported):

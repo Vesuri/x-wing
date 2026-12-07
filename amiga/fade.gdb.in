@@ -1,0 +1,67 @@
+# Fades (make test-amiga-fade): the production image with the first Enter at field
+# 1300, its three fades to black and the pictures after them, to field @TO@. A
+# present after a palette darker than full (a fade) must follow a black palette on
+# screen: the palette shown before the new picture's own (runtime video.c: a DAC write
+# while no rows are pending is shown though the frame is held back). Reports the
+# presents checked and those after a palette not black.
+set pagination off
+set confirm off
+set $cur = 63
+set $prev = 63
+set $dim = 0
+set $checked = 0
+set $bad = 0
+break *rt_stop
+commands
+  silent
+  x/s *(char **)($sp+4)
+  quit 1
+end
+break plat_exit
+commands
+  silent
+  printf "XWING_FADE_EXIT\n"
+  quit 1
+end
+break plat_palette
+commands
+  silent
+  set $p = *(unsigned char **)($sp+4)
+  set $m = 0
+  set $k = 0
+  while $k < 768
+    if $p[$k] > $m
+      set $m = $p[$k]
+    end
+    set $k = $k + 3
+  end
+  set $prev = $cur
+  set $cur = $m
+  if $m < 63
+    set $dim = 1
+  end
+  continue
+end
+break plat_present
+commands
+  silent
+  if $dim
+    set $checked = $checked + 1
+    if $prev != 0
+      set $bad = $bad + 1
+      printf "XWING_FADE_LEFT field=%u palette_max=%u\n", amiga_frames, $prev
+    end
+    set $dim = 0
+  end
+  continue
+end
+break Audio::verticalBlank()
+commands
+  silent
+  if amiga_frames >= @TO@
+    printf "XWING_FADE checked=%u bad=%u\n", $checked, $bad
+    quit 0
+  end
+  continue
+end
+continue

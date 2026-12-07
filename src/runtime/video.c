@@ -119,6 +119,13 @@ uint16_t rt_vdrv_depth;          /* graphics driver calls (none in X-Wing; the c
 static uint8_t polled;           /* the game polls the mouse: frames end there */
 static uint8_t dac_changed;      /* the DAC changed since the platform last saw it */
 static uint8_t ready;            /* rows unchanged since the poll's frame */
+/* A DAC write while no rows are pending goes with the rows shown, as the VGA shows it at
+ * once: a fade's last steps before the next picture's rows. dac_free: the DAC changed so
+ * and is not shown yet; dac_held: rows became pending and the DAC changed again, the free
+ * DAC kept in dac_kept. A frame the refresh holds back still shows that DAC. Display
+ * state only, not in the snapshot. */
+static uint8_t dac_free, dac_held;
+static uint8_t dac_kept[768];
 static uint32_t poll_irq0;       /* IRQ0 deliveries at the last poll */
 volatile uint8_t rt_present_due;
 volatile uint32_t rt_fields;
@@ -147,9 +154,25 @@ void rt_video_publish(void)
 
 static void palette(void)
 {
+    dac_free = dac_held = 0;
     if (dac_changed) {
         dac_changed = 0;
         plat_palette(rt_dac);
+    }
+}
+
+/* Before a DAC entry changes (dac_free above). */
+static void dac_write(void)
+{
+    if (!rt_vram_bottom) {
+        dac_free = 1;
+        dac_held = 0;
+    } else if (dac_free) {
+        for (int k = 0; k < 768; ++k) {
+            dac_kept[k] = rt_dac[k];
+        }
+        dac_free = 0;
+        dac_held = 1;
     }
 }
 
@@ -163,6 +186,7 @@ void rt_dac_out(uint16_t port, uint8_t v)
         dac_component = 0;
         return;
     }
+    dac_write();
     rt_dac[dac_index * 3 + dac_component] = v & 0x3f;
     dac_changed = 1;
     if (++dac_component == 3) {
@@ -244,6 +268,13 @@ void rt_video_refresh(void)
         present();
     } else if (!rt_vram_bottom || !framed()) {
         palette();
+#ifndef XWING_PLANT_FADE      /* the fades' plant (make t-sab-amiga-fade) */
+    } else if (dac_held) {
+        dac_held = 0;               /* the frame held back: the DAC set before its rows */
+        plat_palette(dac_kept);
+    } else if (dac_free) {
+        palette();                  /* no DAC write since its rows became pending */
+#endif
     }
 }
 
@@ -288,6 +319,9 @@ static void dac_block(int set)
     uint32_t first = rt_r.bx, n = rt_r.cx, a = lin(G_ES, rt_r.dx);
     if (first + n > 256) {
         rt_unsupported("DAC block past entry 255", 0x10, 0, 0);
+    }
+    if (set && n) {
+        dac_write();
     }
     for (uint32_t k = first * 3; k < (first + n) * 3; ++k, ++a) {
         if (set) {
