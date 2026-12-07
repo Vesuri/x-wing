@@ -30,7 +30,8 @@ fields from the return (the player's fields).
 
 --scene fire: the first historical mission's flight (FIRE_KEYS): the mark at field
 10,700, 200 fields after the cockpit is up, then a laser shot (the left mouse button)
-every 3 presents. Digital
+every 3 presents. --mark FIELD moves the mark; with --frames 0 the profile starts at
+it (the flight's load: from the hangar at about field 8,251). Digital
 sound effects need a game tree whose OPTIONS.CFG is FASTYES.CFG (XWING_GAME_DIR;
 debug.sh's default has them off).
 
@@ -169,6 +170,8 @@ def main() -> int:
     ap.add_argument("--scene", choices=SCENES, default="film")
     ap.add_argument("--frames", type=int)
     ap.add_argument("--at", type=int, help="--scene at: the field the window starts at (the first frame from it)")
+    ap.add_argument("--mark", type=int, help="--scene fire: the mark's field instead of 10,700 (with --frames 0 "
+                    "the profile starts there: the flight's load, from the hangar at about field 8,251)")
     ap.add_argument("--cpu", default="68030")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--keep-capture", action="store_true",
@@ -176,6 +179,11 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
     scene = SCENES[args.scene]
+    if args.mark is not None:
+        if args.scene != "fire":
+            sys.exit("--mark is for --scene fire")
+        assert scene["keys"].count(",10700:shot") == 1
+        scene = dict(scene, keys=scene["keys"].replace(",10700:shot", f",{args.mark}:shot"))
     args.frames = scene["frames"] if args.frames is None else args.frames
     emulator = check_emulator()
     out = args.out.resolve()

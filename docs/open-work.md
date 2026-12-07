@@ -95,8 +95,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
          each to be redone as 68k code or its measured cause recorded: `span_walk`,
          `edge_project` and `sprite_row`'s walk loop run the original's instructions in its
-         order (their sources say so; `sprite_row`'s packet loop is in registers), and `getc_loop` keeps its working values in
-         memory temporaries (10 words; DERIVED from the source).
+         order (their sources say so; `sprite_row`'s packet loop is in registers).
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,

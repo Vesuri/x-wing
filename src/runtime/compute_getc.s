@@ -22,7 +22,10 @@
 ; flags it leaves at the endpoint (AX the count's low word, DX its high word OR the
 ; low, flags of that OR; after a pass BX the last store's offset, ES [DC82], SI the
 ; last byte); and after a pass the words getc's call leaves below SP: the stream, CS,
-; the return IP and BP.
+; the return IP and BP. The working values in registers (C and n 32-bit, BP in d0, CS
+; in a4, the last byte in d1), the stream, [DC80] and [DC82] read again where they are
+; used (no write of the routine meets them before: the declines), the ranges' table
+; on the stack; no memory temporaries.
 ;
 ; Declined (d7 = 0) before any write: TF set; DS above 9000h; SS other than DS; SP
 ; other than BP - 20h or BP below 28h. With a pass to make: the stream's four bytes
@@ -54,6 +57,9 @@ GL_ES_LO	equ	$32d4		; the generated store's plain path: ES from here
 GL_ES_HI	equ	$9000		; to here
 GL_ES_EMS	equ	$d001		; from here through the EMS guard
 GL_RANGES	equ	6		; the window, [D84C], [DC80], the stream, source, destination
+GL_TAB		equ	8*GL_RANGES	; the table's bytes: [start, end) per range, linear
+GL_T_SRC	equ	8*4		; the source's entry
+GL_T_DEST	equ	8*5		; the destination's
 
 	section	.text,code
 
@@ -66,10 +72,9 @@ rt_hle_getc_loop:
 	bhi	gl_no
 	cmp.w	G_SS(a6),d7
 	bne	gl_no
-	movem.l	d0-d5/a4,-(sp)
-	lsl.l	#4,d7
-	move.l	d7,gl_ds		; DS * 16
-	move.l	d6,gl_cs
+	movem.l	d0-d5/a1/a4,-(sp)
+	suba.w	#GL_TAB,sp		; the ranges' table (GL_T: its offsets)
+	movea.l	d6,a4			; CS, for the call's words
 	moveq	#0,d0
 	move.w	d5,d0
 	eor.w	#$7fff,d0		; BP
@@ -82,7 +87,6 @@ rt_hle_getc_loop:
 	bne	gl_decline
 	cmp.l	#$28,d0
 	bcs	gl_decline
-	move.w	d0,gl_bp
 	lea	(-1,a2,d5.w),a0		; the frame: the word at BP-k is (k,a0)
 	move.w	(2,a0),d2		; the count C, [BP-2]:[BP-4]
 	swap	d2
@@ -103,12 +107,11 @@ rt_hle_getc_loop:
 	cmp.l	d2,d3
 	bls.s	.n
 	move.l	d2,d3			; n = min(C, its count)
-.n:	move.l	d4,gl_fp
-	move.w	d1,gl_cnt
+.n:
 	; -- the ranges (DS offsets, then linear), each [start, end)
 	cmp.l	#$fffc,d4
 	bhi	gl_decline		; the stream's bytes past FFFFh
-	lea	gl_tab,a0
+	movea.l	sp,a0
 	moveq	#0,d7
 	move.w	d0,d7
 	sub.l	#$28,d7
@@ -126,17 +129,18 @@ rt_hle_getc_loop:
 	sub.w	d4,d7
 	moveq	#0,d5
 	move.w	(0,a3,d7.w),d5		; the stream's pointer: the source
-	move.w	d5,gl_ptr
 	move.l	d5,(a0)+
 	add.l	d3,d5
 	cmp.l	#$10000,d5
 	bhi	gl_decline		; the source wraps
 	move.l	d5,(a0)+
-	lea	gl_tab,a0
+	movea.l	sp,a0
+	moveq	#0,d1
+	move.w	G_DS(a6),d1
+	lsl.l	#4,d1			; DS * 16
 	moveq	#GL_RANGES-2,d7
-.lin:	move.l	gl_ds,d5		; to linear
-	add.l	d5,(a0)+
-	add.l	d5,(a0)+
+.lin:	add.l	d1,(a0)+		; to linear
+	add.l	d1,(a0)+
 	dbra	d7,.lin
 	moveq	#0,d5
 	move.w	($7ffe-(GL_DEST+2),a3),d5	; ES = [DC82]
@@ -146,11 +150,9 @@ rt_hle_getc_loop:
 	bls.s	.es
 	cmp.w	#GL_ES_EMS,d5
 	bcs	gl_decline		; the screen's windows and the rest below the frame's
-.es:	move.w	d5,gl_es
-	lsl.l	#4,d5
+.es:	lsl.l	#4,d5
 	moveq	#0,d7
 	move.w	($7ffe-GL_DEST,a3),d7	; BX = [DC80]
-	move.w	d7,gl_off
 	add.l	d7,d5
 	move.l	d5,(a0)+		; the destination
 	add.l	d3,d7
@@ -159,21 +161,21 @@ rt_hle_getc_loop:
 	add.l	d3,d5
 	move.l	d5,(a0)+
 	; any two meeting: declined
-	lea	gl_tab,a0
+	movea.l	sp,a0
 	moveq	#GL_RANGES-2,d6
 .i:	movem.l	(a0)+,d4/d5		; [s, e)
-	move.l	a0,a4
+	move.l	a0,a1
 	move.w	d6,d7
-.j:	cmp.l	(a4),d5			; e <= s': apart
+.j:	cmp.l	(a1),d5			; e <= s': apart
 	bls.s	.k
-	cmp.l	4(a4),d4		; s >= e': apart
+	cmp.l	4(a1),d4		; s >= e': apart
 	bcs	gl_decline
-.k:	addq.l	#8,a4
+.k:	addq.l	#8,a1
 	dbra	d7,.j
 	dbra	d6,.i
 	; the destination [d4, d5) against the driver's block (class G, owner decision
 	; 2026-11-28): its MCB at DRVSEG - 1
-	movem.l	gl_tab+40,d4/d5		; the destination (the loop left the source's)
+	movem.l	(GL_T_DEST,sp),d4/d5	; the destination (the loop left the source's)
 	movea.l	a6,a0
 	suba.l	#(DRVSEG-1)*16,a0
 	cmp.b	#'M',(a0)
@@ -192,28 +194,28 @@ rt_hle_getc_loop:
 .g:	; -- every check passed: the original's writes from here. The copy: n bytes,
 	; guest byte L at TOP - L, so up the guest's addresses is down the host's
 	movea.l	a6,a0
-	move.l	gl_tab+32,d7		; the source's linear start
+	move.l	(GL_T_SRC,sp),d7	; the source's linear start
 	suba.l	d7,a0
 	addq.l	#1,a0
 	movea.l	a6,a1
-	move.l	gl_tab+40,d7		; the destination's
+	move.l	(GL_T_DEST,sp),d7	; the destination's
 	suba.l	d7,a1
 	addq.l	#1,a1
-	cmpi.w	#GL_ES_EMS,gl_es
+	moveq	#0,d5
+	move.w	($7ffe-(GL_DEST+2),a3),d5	; ES = [DC82]
+	cmp.w	#GL_ES_EMS,d5
 	bcs.s	.plain
-	move.w	gl_es,G_ES(a6)		; in the EMS frame: the guard, once for the run
-	moveq	#0,d7
-	move.w	gl_es,d7
-	lsl.l	#4,d7
+	move.w	d5,G_ES(a6)		; in the EMS frame: the guard, once for the run
+	lsl.l	#4,d5
 	lea	-$7fff(a6),a1
-	suba.l	d7,a1			; the plain base: the guard's when the frame is live
+	suba.l	d5,a1			; the plain base: the guard's when the frame is live
 	moveq	#0,d7
-	move.w	gl_off,d7
+	move.w	($7ffe-GL_DEST,a3),d7	; BX = [DC80]
 	move.l	d3,d6
-	jsr	rt_ems_es		; a1: the base for these bytes
+	jsr	rt_ems_es		; a1: the base for these bytes (d0, a4 kept)
 	move.l	#$8000,d7
 	moveq	#0,d6
-	move.w	gl_off,d6
+	move.w	($7ffe-GL_DEST,a3),d6
 	sub.l	d6,d7
 	adda.l	d7,a1			; past ES:[BX], for the predecrement
 .plain:
@@ -229,11 +231,11 @@ rt_hle_getc_loop:
 .copy:	move.b	-(a0),d6
 	move.b	d6,-(a1)
 	dbra	d7,.copy
-.done:	moveq	#0,d6
-	move.b	(a1),d6			; the last byte stored: SI
-	move.w	d6,gl_si
+.done:	moveq	#0,d1
+	move.b	(a1),d1			; the last byte stored: SI
 	; the stream: pointer + n, count - n; [DC80] + n
-	move.l	gl_fp,d4
+	moveq	#0,d4
+	move.w	($7ffe-GL_STREAM,a3),d4	; the stream
 	move.w	#$7ffe,d7
 	sub.w	d4,d7
 	add.w	d3,(0,a3,d7.w)
@@ -243,15 +245,14 @@ rt_hle_getc_loop:
 	add.w	d3,($7ffe-GL_DEST,a3)
 	; the words getc's call leaves below SP (SP = BP - 20h): the stream, CS, IP, BP
 	lea	(-1,a2),a0
-	move.w	gl_bp,d7
+	move.w	d0,d7			; BP
 	eor.w	#$7fff,d7
 	lea	(0,a0,d7.w),a0		; the word at BP-k is (k,a0)
 	move.w	d4,($22,a0)
-	move.w	gl_cs+2,($24,a0)
+	move.w	a4,($24,a0)		; CS
 	move.w	#GL_RET,($26,a0)
-	move.w	gl_bp,($28,a0)
-	move.w	gl_es,d6
-	move.w	d6,G_ES(a6)
+	move.w	d0,($28,a0)		; BP
+	move.w	($7ffe-(GL_DEST+2),a3),G_ES(a6)
 
 gl_head:
 	; the head after n passes: AX:DX = C - n, [BP-4] = C - n - 1, OR DX,AX
@@ -259,14 +260,16 @@ gl_head:
 	move.l	d2,d6			; C - n
 	subq.l	#1,d2
 	lea	(-1,a2),a0
-	move.w	gl_bp,d7
+	move.w	d0,d7			; BP
 	eor.w	#$7fff,d7
 	lea	(0,a0,d7.w),a0
 	move.w	d2,(4,a0)
 	swap	d2
 	move.w	d2,(2,a0)
+	movea.l	d1,a0			; SI: the last byte (after a pass)
 	move.l	d3,d7			; n
-	movem.l	(sp)+,d0-d5/a4
+	adda.w	#GL_TAB,sp
+	movem.l	(sp)+,d0-d5/a1/a4
 	move.w	d6,d0			; AX
 	swap	d6
 	move.w	d6,d2			; DX
@@ -276,13 +279,11 @@ gl_head:
 	move.b	d2,G_PF(a6)
 	tst.l	d7
 	beq.s	.end			; no pass: BX, ES, SI as at the entry
-	move.w	gl_off,d3
-	add.w	d7,d3
-	subq.w	#1,d3			; BX: the last store's offset
-	move.w	gl_si,d6
-	movea.w	d6,a4			; SI
+	move.w	($7ffe-GL_DEST,a3),d3
+	subq.w	#1,d3			; BX: the last store's offset ([DC80] + n - 1)
+	movea.w	a0,a4			; SI
 	moveq	#0,d6
-	move.w	gl_es,d6
+	move.w	($7ffe-(GL_DEST+2),a3),d6	; ES
 	lsl.l	#4,d6
 	lea	-$7fff(a6),a1
 	suba.l	d6,a1
@@ -294,19 +295,7 @@ gl_head:
 	rts
 
 gl_decline:
-	movem.l	(sp)+,d0-d5/a4
+	adda.w	#GL_TAB,sp
+	movem.l	(sp)+,d0-d5/a1/a4
 gl_no:	moveq	#0,d7
 	rts
-
-	section	.bss,bss
-	even
-gl_tab:		ds.l	2*GL_RANGES	; window, [D84C], [DC80], stream, source, destination
-gl_ds:		ds.l	1
-gl_cs:		ds.l	1
-gl_fp:		ds.l	1
-gl_bp:		ds.w	1
-gl_cnt:		ds.w	1
-gl_ptr:		ds.w	1
-gl_off:		ds.w	1
-gl_es:		ds.w	1
-gl_si:		ds.w	1
