@@ -736,7 +736,10 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
   proximity test, FLIGHT.OVL+06D44 after the frame of +06D3C to +06D81, no contact, and
   the exit +06FBB, contact, with its distance estimate +08988 and the size helpers
   XWING.EXE 0141:24DA and 0141:24F8 inside, the calls' words left below SP,
-  `src/runtime/compute_proximity.s`, `make t-proximity`) and `getc_loop` (P8 step 18:
+  `src/runtime/compute_proximity.s`, `make t-proximity`) and `object_scan` (P8 step 13:
+  the object scan of FLIGHT's per-object update +06344, FLIGHT.OVL+06B1D to +06B39,
+  the table done, and +06C44, a match with its position words copied, re-entered at
+  +06B54, `src/runtime/compute_objscan.s`, `make t-object-scan`) and `getc_loop` (P8 step 18:
   FLIGHT's file loader's byte loop, FLIGHT.OVL+30FE5 to +3101A with the C library's getc
   XWING.EXE 0141:1260 inside, each run the bytes the stream's buffer holds copied in one
   block, shifted when DI is not 0; the exit +30FF7 run through, getc's refill

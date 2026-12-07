@@ -144,7 +144,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-object-scan t-sab-object-scan t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 # The IRQ0 proof's cache (translator/gen.py proved): its key and store, with a stand-in
@@ -270,6 +270,12 @@ t-proximity:
 	$(call RUN,proximity,python3 tests/test_proximity.py)
 t-sab-proximity:
 	$(call RUN,sabotage-proximity,python3 tests/test_proximity.py --sabotage)
+# FLIGHT's object scan (object_scan, src/runtime/compute_objscan.s) likewise: the
+# recorded m14 and m17 entries, synthetic records for each filter, the declines.
+t-object-scan:
+	$(call RUN,object-scan,python3 tests/test_object_scan.py)
+t-sab-object-scan:
+	$(call RUN,sabotage-object-scan,python3 tests/test_object_scan.py --sabotage)
 # FLIGHT's file loader's byte loop (getc_loop, src/runtime/compute_getc.s) likewise: the
 # recorded m12 and m17 entries, synthetic counts, streams and destinations, the declines.
 t-getc-loop:
@@ -300,7 +306,7 @@ RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
 	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DXWING_SYNC \
 	-DXWING_RESUME -ffunction-sections -fdata-sections
 RUNTIME_C = $(wildcard src/runtime/*.c)
-HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o build/host/compute_edges.o build/host/compute_coverage.o build/host/compute_stars.o build/host/compute_opl.o build/host/compute_proximity.o build/host/compute_getc.o build/host/compute_chunk.o \
+HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o build/host/compute_screen.o build/host/compute_sprite.o build/host/compute_spans.o build/host/compute_walk.o build/host/compute_sprite_row.o build/host/compute_vertex.o build/host/compute_edges.o build/host/compute_coverage.o build/host/compute_stars.o build/host/compute_opl.o build/host/compute_proximity.o build/host/compute_objscan.o build/host/compute_getc.o build/host/compute_chunk.o \
 	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
 
 # each generated file its own unit, an unchanged one from build/asm-cache (tools/assemble_gen.py)

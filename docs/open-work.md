@@ -86,12 +86,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          before the first historical mission's flight; MEASURED by GDB stops), so a window
          is judged over repeated runs. Left: which mission shows a nebula, and whether its
          place varies;
-       - the costs of a historical mission's flight (owner decision 2026-12-03), found by
-         PC samples of the owner's play and priced by `tools/perf_film.py --scene fire`'s
-         100-field profile at `2672703` (median 100 ms; MEASURED): the object scan of the
-         per-frame update +06344 5.81% (17 calls, its loop +06B54 to +06B73; a native of
-         the loop alone measured and not taken, [perf-method](perf-method.md#steps): its
-         per-entry cost outweighs the passes' gain).
        - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
          each to be redone as 68k code or its measured cause recorded: `span_walk`,
          `edge_project` and `sprite_row`'s walk loop run the original's instructions in its

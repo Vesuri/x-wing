@@ -156,7 +156,7 @@ class Replay:
 def host_image(labels):
     """Link generated diagnostic REP lowering with the unchanged host runtime."""
     objects = [ROOT / 'build/host' / (p.stem + '.o') for p in sorted((ROOT / 'src/runtime').glob('*.c'))]
-    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_spans.o', 'compute_walk.o', 'compute_sprite_row.o', 'compute_vertex.o', 'compute_edges.o', 'compute_coverage.o', 'compute_stars.o', 'compute_opl.o', 'compute_proximity.o', 'compute_getc.o', 'compute_chunk.o')]
+    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_spans.o', 'compute_walk.o', 'compute_sprite_row.o', 'compute_vertex.o', 'compute_edges.o', 'compute_coverage.o', 'compute_stars.o', 'compute_opl.o', 'compute_proximity.o', 'compute_objscan.o', 'compute_getc.o', 'compute_chunk.o')]
     inputs = [Path(__file__)] + sorted((ROOT / 'translator').glob('*.py')) + \
         sorted((ROOT / 'annotations').glob('*.csv')) + sorted((ROOT / 'build/gen').glob('*.s')) + objects
     digest = hashlib.sha256(('\n'.join(labels)).encode())
