@@ -1405,7 +1405,7 @@ w22F02:	move.w	($7ffe-$2f46,a3),d6
 	subq.w	#1,d1
 	IX	d6,0
 	move.b	d1,(0,a1,d7.w)
-	IX	d6,1
+	subq.w	#1,d7			; DI + 1, FFFFh wrapping to 0000h
 	move.b	d0,(0,a1,d7.w)
 	cmp.w	($7ffe-$2f48,a3),d6
 	beq	w22EC6

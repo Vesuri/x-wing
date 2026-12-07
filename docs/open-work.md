@@ -67,7 +67,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          1.6% of the film's capture: the keys gathered and the records moved). Not
          worth it: the emitter's span-list cursor as a host pointer (its labels 1.64% ->
          1.71%, the window 580 -> 581 fields: a call walks one or two entries, fewer than
-         its setup pays for; MEASURED);
+         its setup pays for; with the entry checks reworked, its merge labels 1.04% ->
+         1.11%, the entry read twice: MEASURED, [perf-method](perf-method.md#steps)
+         step 25);
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the

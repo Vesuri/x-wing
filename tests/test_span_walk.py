@@ -82,6 +82,14 @@ PLANTS = (
      '''w22EC6:\tmove.w\t($7ffe-$2f48,a3),d6'''),
     ('the input span list not wrapped', '''w22EBA:\tmove.w\t($7ffe-$2f4a,a3),d6''',
      '''w22EBA:\tmove.w\t($7ffe-$2f48,a3),d6'''),
+    ('the input span list not wrapped in a same-colour run', '''w22EC0:\tmove.w\t($7ffe-$2f4a,a3),d6''',
+     '''w22EC0:\tmove.w\t($7ffe-$2f48,a3),d6'''),
+    ('a passed entry\'s bytes not added to CH', '\tadd.b\td3,d1\t\t\t; CH + BL\n', '\n'),
+    ('the input entry not re-read after a fill', '\tmove.w\t($7ffe-$2f44,a3),d6\n\tmove.w\td3,d7\t\t\t; CL = BH\n',
+     '\tmove.w\td3,d7\t\t\t; CL = BH\n'),
+    ('the output entry\'s colour one byte off', '\tsubq.w\t#1,d7\t\t\t; DI + 1, FFFFh wrapping to 0000h\n',
+     '\taddq.w\t#1,d7\n'),
+    ('the colour from the surface\'s word', 'w22E09:\tIX\td3,$2fcc\n', 'w22E09:\tIX\td3,$2fcb\n'),
     ('a depth not lowered', '\tbcc\tw22AB3\n', '\tbra\tw22AB3\n'),
     ('the edge list\'s end past 445Ch not declined', '\tcmp.w\t#$445c-$3f1c,d6\t\t; words never wrap)\n\tbhi\tsw_no\n', '\n'),
     ('the edge list\'s odd end not declined', '\tand.w\t#3,d6\n\tbne\tsw_no\n', '\n'),
@@ -327,7 +335,8 @@ def declines(ram, regs):
 def synthetic(hs, loops):
     """Handled cases on recorded states: the first line with either span
     list's pointer ([2F46h], [2F44h]) at the buffer's end [2F48h] (the wraps to
-    [2F4Ah], in no recorded run) and with the background row [2F34h] 10h on (its
+    [2F4Ah], in no recorded run), the first line drawn again on the spans it wrote,
+    the lists' end inside them (the input list's wrap inside a same-colour run, +22E95) and with the background row [2F34h] 10h on (its
     steps of 140h leave AF clear in every recorded run); the call at +22C95 (in no
     recorded run), from the first of the original's states at +22C46 (entry 3) whose
     top surface [2F38h] is not FFFFh and whose stack [2F36h] is not empty, with BX the
@@ -347,6 +356,22 @@ def synthetic(hs, loops):
         b = bytearray(ram)
         put(b, ds + off, end)
         out.append((label, 1, O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+    # the line drawn again (+22E95's wrap inside a same-colour run): the spans the
+    # original's line wrote from [2F46h] as the input list at [2F44h], every span
+    # then its entry's, the lists' end [2F48h] at a coloured entry in its middle
+    o, after, _ = memo_run(ram, regs, [HEAD, FRAME_END], LIMIT, {HEAD: 1})
+    es = regs['es'] * 16
+    out0 = ram[ds + 0x2F46] | ram[ds + 0x2F47] << 8
+    out1 = after[ds + 0x2F46] | after[ds + 0x2F47] << 8
+    spans = bytes(after[es + out0:es + out1])
+    ptr = ram[ds + 0x2F44] | ram[ds + 0x2F45] << 8
+    mid = [k for k in range(len(spans) // 4, len(spans) // 2) if spans[2 * k + 1]]
+    assert tuple(o['at']) == HEAD and out1 > out0 and mid, 'no coloured span in the first line'
+    b = bytearray(ram)
+    b[es + ptr:es + ptr + len(spans)] = spans
+    put(b, ds + 0x2F48, ptr + 2 * mid[0])
+    out.append(('the line drawn again, the input list ending inside it', 1,
+                O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
     b = bytearray(ram)                  # the background row 10h bytes on: the
     row = ram[ds + 0x2F34] | ram[ds + 0x2F35] << 8    # continuation's ADD sets AF
     put(b, ds + 0x2F34, row + 0x10)
