@@ -340,8 +340,10 @@ static WORD cia_bit = -1;
 /* CIA ticks, and of them those run at once (fixtures: amiga/display_audit.gdb). */
 volatile ULONG amiga_ticks = 0, amiga_ticks_async = 0;
 
+extern void amiga_audio_tick(void);
 static ULONG cia_tick(void)
 {
+    amiga_audio_tick();             /* Audio.cpp: the note onsets due at this tick */
     ++amiga_ticks;
     if (rt_sfx_capturing) {
         return 0;               /* the effect capture holds the tick: game time pauses */

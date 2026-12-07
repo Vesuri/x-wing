@@ -2,7 +2,9 @@
 # milestone label (its first visit), then FIELDS more vertical blanks, and
 # reports what the music produced: the OPL key-on edges of every channel
 # (rt_opl_keyon), the loops the FM re-hoster rendered (fm_renders) and the
-# voices Paula restarted (Audio.cpp). The Makefile requires all three above 0.
+# voices Paula restarted (Audio.cpp), and of the key-on restarts those started on
+# their CIA tick and those late (the note timing, rt_opl_keyon_at). The Makefile
+# requires the first three above 0, some on their tick and at most 1 in 20 late.
 set pagination off
 set confirm off
 break plat_exit
@@ -37,4 +39,5 @@ while $k < 9
   set $k = $k + 1
 end
 printf "XWING_AUDIO fields=%u irq0=%u keyons=%u renders=%u restarts=%u\n", rt_fields, rt_irq0_runs, $keyons, fm_renders, amiga_audio_restarts
+printf "XWING_ONSETS on_tick=%u late=%u\n", amiga_audio_onsets, amiga_audio_onsets_late
 quit 0

@@ -59,6 +59,12 @@ VASMGEN += -DXWING_SYNC=1
 VASMFLAGS += -DXWING_SYNC=1
 endif
 
+# The note timing's plant (make t-sab-amiga-onsets): every key-on restart at the field
+# again (Audio.cpp), built in its own directory.
+ifneq ($(PLANT_ONSETS),)
+CCFLAGS += -DXWING_PLANT_FIELD_ONSETS
+endif
+
 # The Sound Blaster build (P10, translator/image.py's default driver ADLIB_W.IMS; owner,
 # 2026-11-27: the AdLib setup is no longer supported):
 # the speech player's Chip blocks (Audio.cpp, sb_play.c, sb_cache.c).

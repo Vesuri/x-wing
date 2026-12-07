@@ -410,8 +410,17 @@ test-amiga-live: amiga
 		tee ../$(AMIGA_CAPTURE)/gdb.log
 	grep -q '^XWING_MILESTONE_OK$$' $(AMIGA_CAPTURE)/gdb.log
 # Music on Paula: the production image past the label (amiga/audio.gdb.in); key-on
-# edges, re-hoster renders and Paula restarts must all be above 0.
-AUDIO_FIELDS ?= 500
+# edges, re-hoster renders and Paula restarts must all be above 0, and the note timing
+# (Audio.cpp, rt_opl_keyon_at): key-on restarts started on their CIA tick, at most 1
+# late for 4 on it (ONSETS_CHECK; MEASURED on the title's music: 230 on it, 41 late, the
+# late ones where the field task, which runs at a poll point, met the key-on past its
+# tick, or a newer key-on came first). The title's music, 1500 fields: m01-logo's window
+# holds 17 key-ons. t-sab-amiga-onsets: the image with every restart at the field
+# (PLANT_ONSETS) must fail the note timing.
+AUDIO_FIELDS ?= 1500
+AUDIO_MILESTONE ?= m02-title
+ONSETS_CHECK = awk '/^XWING_ONSETS /{split($$2,a,"=");split($$3,b,"=");ok=(a[2]>0&&b[2]*4<=a[2])} END{exit !ok}'
+test-amiga-audio: AMIGA_MILESTONE = $(AUDIO_MILESTONE)
 test-amiga-audio: amiga
 	@mkdir -p $(AMIGA_CAPTURE)
 	sed -e "s|@LABEL@|$$(python3 tests/host_run.py --label --milestone $(AMIGA_MILESTONE))|" \
@@ -420,6 +429,19 @@ test-amiga-audio: amiga
 		tee ../$(AMIGA_CAPTURE)/audio.log
 	grep -Eq '^XWING_AUDIO fields=[0-9]+ irq0=[0-9]+ keyons=[1-9][0-9]* renders=[1-9][0-9]* restarts=[1-9][0-9]*$$' \
 		$(AMIGA_CAPTURE)/audio.log
+	$(ONSETS_CHECK) $(AMIGA_CAPTURE)/audio.log
+t-sab-amiga-onsets: AMIGA_MILESTONE = $(AUDIO_MILESTONE)
+t-sab-amiga-onsets: gen-fresh
+	mkdir -p build/amiga-plant-onsets $(AMIGA_CAPTURE) && ln -sf ../../amiga/Makefile build/amiga-plant-onsets/Makefile
+	@$(ENV) $(MAKE) -C build/amiga-plant-onsets REPO=../.. PLANT_ONSETS=1
+	sed -e "s|@LABEL@|$$(python3 tests/host_run.py --label --milestone $(AMIGA_MILESTONE))|" \
+		-e "s|@FIELDS@|$(AUDIO_FIELDS)|" amiga/audio.gdb.in > $(AMIGA_CAPTURE)/audio-plant.gdb
+	$(ENV) cd amiga && AMIGA_CPU=$(AMIGA_CPU) XWING_ELF="$(CURDIR)/build/amiga-plant-onsets/out/XWing.elf" \
+		./debug.sh "" "../$(AMIGA_CAPTURE)/audio-plant.gdb" "$(CURDIR)/build/amiga-plant-onsets/out/XWing.exe" 2>&1 | \
+		tee ../$(AMIGA_CAPTURE)/audio-plant.log
+	grep -q '^XWING_ONSETS ' $(AMIGA_CAPTURE)/audio-plant.log
+	if $(ONSETS_CHECK) $(AMIGA_CAPTURE)/audio-plant.log; then echo "FAIL  plant onsets not caught"; exit 1; fi
+	@echo "ok  plant onsets caught"
 # Speech on Paula (P10): the Sound Blaster build's production image on the Sound Blaster
 # setup to the intro's end (amiga/speech.gdb.in), where real blocks must have started
 # (more than CT-VOICE's one-byte interrupt test), then AUDIO_FIELDS more, in which more

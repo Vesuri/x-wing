@@ -846,14 +846,21 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
 ### Sound (D10)
 
 `ADLIB.IMS` runs translated; its OPL2 writes reach `rt_out8` (the register file `rt_opl`
-and the key-on edges `rt_opl_keyon` in `src/runtime/ports.c`), and `check_opl` holds them
+the key-on edges `rt_opl_keyon` and, per channel, the IRQ0 run of its last edge
+`rt_opl_keyon_at` in `src/runtime/ports.c`), and `check_opl` holds them
 to the reference's writes in every host run. The FM re-hoster
 (`src/platform/amiga/fm_paula.c`, Secret Weapons of the Luftwaffe's, its
 `docs/sound-plan.md`) turns them into four Paula voices once a field: the field task runs
 it from `plat_service`, and the vertical blank stages its commands
 (`src/platform/amiga/Audio.cpp`, Secret Weapons of the Luftwaffe's without its TFH
 samples). Voices 0 and 3 play left, 1 and 2 right; an effect takes the voice the effect
-player gives it.
+player gives it. A music key-on's restart starts from the CIA tick 9 after its key-on's
+(AmigaXDev's `share/dos-runtime/PORT.md` note timing, adapted from Test Drive 3), so notes
+keep the driver's 291.3 Hz grid (divisor 1000h; MEASURED on the intro's Sound Blaster
+reference: a 28-tick beat fell on 4 or 5 fields, up to 20 ms of onset jitter) with a 31 ms
+latency. The field task runs at a poll point, which long main-thread work delays: a
+key-on it meets past its tick starts at once, and one older than 12 ticks, the effects'
+and the speech block's voices start at the vertical blank.
 
 Changed for `ADLIB.IMS`:
 - Additive channels (C0 bit 0): the music uses them (271 of its 1,905 C0 writes over the
@@ -884,9 +891,13 @@ level. `t-sab-fm` plants a pitch and a level fault. The render, phase, envelope,
 allocation, cache and quality gates and their plants are Secret Weapons of the
 Luftwaffe's; the render gate's reference model also renders the additive levels, and
 its additive cases at 0 dB carrier keep their samples. On the Amiga, `make test-amiga-audio` runs the production
-image on the 68030 model to m01's label and 500 fields past it, and requires OPL key-ons,
-re-hoster renders and Paula restarts (MEASURED: 16, 91, 8; at the label itself, 107
-fields after the start, all 0).
+image on the 68030 model to m02's label and 1,500 fields past it (the title's music; m01's
+window holds 17 key-ons), and requires OPL key-ons, re-hoster renders and Paula restarts,
+and key-on restarts on their CIA tick with at most 1 late for 4 on it (MEASURED: 587
+key-ons, 1,148 renders, 434 restarts, 230 on their tick and 41 late; the field task's age
+of a key-on, in ticks: 231 of 349 within 1 to 7, the rest to 63). `make t-sab-amiga-onsets`
+builds the image with every restart at the field again and requires the check to fail
+(MEASURED: 0 on their tick).
 
 Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Luftwaffe's
 (its `docs/sound-plan.md`). In place:

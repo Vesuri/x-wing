@@ -29,6 +29,10 @@ uint32_t rt_pit_divisor = 0x10000;
 uint8_t rt_opl_index;
 uint8_t rt_opl[256];
 uint8_t rt_opl_keyon[9];
+/* per channel: rt_irq0_runs at its last key-on edge (the platform starts the note from
+ * that tick, AmigaXDev share/dos-runtime/PORT.md); not in the snapshot: a restored key-on
+ * is older than the field and starts at the field's start */
+__attribute__((aligned(4))) uint32_t rt_opl_keyon_at[9];
 
 /* Sound Blaster 2.0 DSP at 220h (reference/dosbox-x-sb.conf: IRQ 7, DMA 1) and
  * its DMA channel 1, as far as ADLIB_W.IMS drives them (every sbms milestone,
