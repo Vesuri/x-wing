@@ -509,8 +509,9 @@ void plat_timer_rate(uint32_t divisor)
 }
 
 /* Diagnostic key script (argument KEYS=when:key,...; when is a frame from
- * the start, or pN: N guest mouse reads after the previous step, which waits
- * for a screen that is polling rather than for a time the host load moves;
+ * the start, pN: N guest mouse reads after the previous step (X-Wing's screens
+ * read the mouse in busy loops, hundreds of times a field: no sign of a screen
+ * taking keys; tools/route_shots.py's STEP log), or fN: N published frames;
  * keys a-z 0-9 enter esc space or $hex raw codes, mouse buttons lmb rmb,
  * mouse motion mx+N mx-N my+N my-N counts; KEYS=@file reads the script from
  * a file of one line, under 4,096 bytes; shot and quit call

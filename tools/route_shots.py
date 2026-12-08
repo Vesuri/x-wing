@@ -10,7 +10,10 @@ or after each multiple of --every fields it dumps the guest's mode 13h window an
 a converter writes OUT/shot-FIELD.png while the run goes, so a route that goes wrong is
 seen within a minute. The keys go in a file on the game's drive (KEYS=@KEYS.TXT), since
 the Shell refuses a long line. The run ends at --until fields, or at a stop, an exit or the
-program's return. Images are of the original's screens: they stay in ignored tmp/.
+program's return. At the first plat_present after each step of the key script it logs
+STEP (the field, the presents, the guest's mouse reads and keyboard polls, the steps
+left) and dumps that screen too, so a route shows which screen took each key. Images
+are of the original's screens: they stay in ignored tmp/.
 """
 import argparse
 import os
@@ -49,13 +52,21 @@ commands
 end
 break plat_present
 set $next = 0
+set $ks = key_script
 while $next <= @UNTIL@
   continue
+  if key_script != $ks
+    set $ks = key_script
+    printf "STEP %u presents %u mouse %u keyboard %u next %s\\n", amiga_frames, amiga_presents, amiga_mouse_reads, rt_key_polls, key_script
+    set $win = *(unsigned *)&rt_guest - 0xa0000
+    eval "dump binary memory @OUT@/w%u.bin %u %u", amiga_frames, $win - 63999, $win + 1
+    eval "dump binary memory @OUT@/d%u.bin %u %u", amiga_frames, (unsigned)rt_dac, (unsigned)rt_dac + 768
+  end
   if amiga_frames >= $next
     set $win = *(unsigned *)&rt_guest - 0xa0000
     eval "dump binary memory @OUT@/w%u.bin %u %u", amiga_frames, $win - 63999, $win + 1
     eval "dump binary memory @OUT@/d%u.bin %u %u", amiga_frames, (unsigned)rt_dac, (unsigned)rt_dac + 768
-    printf "SHOT %u presents %u\\n", amiga_frames, amiga_presents
+    printf "SHOT %u presents %u mouse %u keyboard %u\\n", amiga_frames, amiga_presents, amiga_mouse_reads, rt_key_polls
     set $next = amiga_frames - amiga_frames % @EVERY@ + @EVERY@
   end
 end
@@ -132,7 +143,7 @@ def main() -> int:
     t.join()
     convert(out)
     lines = (out / "gdb.log").read_text().splitlines()
-    print("\n".join(x for x in lines if x.startswith(("SHOT", "XWING_"))))
+    print("\n".join(x for x in lines if x.startswith(("SHOT", "STEP", "XWING_"))))
     return 0 if code == 0 and "XWING_SHOTS_OK" in lines else 1
 
 

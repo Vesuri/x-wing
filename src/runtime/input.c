@@ -326,9 +326,14 @@ static int enhanced_key(uint16_t *key)
     return 0;
 }
 
+volatile uint32_t rt_key_polls;
+
 void rt_int16(void)
 {
     uint16_t key;
+    if (AH(rt_r.ax) <= 0x01) {
+        ++rt_key_polls;
+    }
     switch (AH(rt_r.ax)) {
     case 0x00:  /* read a key, dropping enhanced ones; waits for one (rt_key_wait) */
         for (;;) {

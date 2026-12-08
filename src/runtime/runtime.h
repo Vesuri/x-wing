@@ -271,6 +271,9 @@ int rt_key_available(void);
 uint16_t rt_key_take(void);
 void rt_key_wait(const char *what, uint8_t vector, uint16_t cs, uint16_t ip);
 void rt_int16(void);
+/* INT 16h key reads and status checks (AH 0, 1), for tools/route_shots.py's step log
+ * (a screen's keyboard polling). Host state only. */
+extern volatile uint32_t rt_key_polls;
 void rt_int33(void);
 
 /* ports.c */

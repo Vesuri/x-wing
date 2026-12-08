@@ -9,10 +9,10 @@ The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
 (src/platform/amiga/amiga_platform.c): through the intro, registers the pilot LUKE,
 opens the film room from the concourse, loads COMBAT.CLP (manifest/films.sha256,
 placed beside the installation as reference/seeds.csv places it) and plays it; the
-three O keys track Red 3, as m17. Keys up to the film's start wait for fields (the
-start is host-timed I/O); from P on they wait for published frames (`fN`, the
-guest's plat_present calls), so the window starts at the same point of the film in
-every build. amiga/perf_film.gdb takes the field at each of the next FRAMES visits
+three O keys track Red 3, as m17. Keys up to the film's start wait for fields, each
+just past its screen's measured readiness (KEYS below); from P on they wait for
+published frames (`fN`, the guest's plat_present calls), so the window starts at the
+same point of the film in every build. amiga/perf_film.gdb takes the field at each of the next FRAMES visits
 to the flight's frame label from the script's mark, then a 100-field profile, which
 tools/profile_report.py reports and which is then deleted.
 
@@ -68,20 +68,31 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import seeds  # noqa: E402
 
-# Fields: the intro, the title, registration (LUKE), the concourse (the pointer onto the
-# pilot's door), Down Right Enter to the film room, Up Enter in "Load Mission Film".
-# Published frames: P plays; O O O track Red 3; the mark starts the window.
-KEYS = ("1300:enter,1700:enter,2100:enter,2500:l,2520:u,2540:k,2560:e,2650:enter,"
-        "2950:mx-40,2951:my-40,2960:lmb,3600:down,3700:right,3800:enter,5000:up,5100:enter,"
-        "5500:p,f60:o,f5:o,f5:o,f10:shot")
+# Fields set from each screen's measured readiness (tools/route_shots.py's STEP log:
+# the screen after each key) plus 50 to 150 fields; the host-timed loads move a
+# checkpoint by 1 to 4 fields from run to run (MEASURED). No count of the guest's
+# polling serves: it reads the mouse hundreds of times a field, the name field takes
+# keys slower than one in 5 fields, and the concourse and the film room poll the
+# keyboard only now and then. The intro's Enter (the logo up at 1,051), the
+# registration's Enter (up at 1,597; it opens the name field), LUKE 20 fields apart,
+# the pointer onto the pilot's door, the concourse (up by 2,031) Down Right Enter to the
+# film room, Up Enter once "Load Mission Film" is open (by about 2,400), P after the
+# film's load: it plays from field 2,651 (MEASURED; 5,500 with the earlier fields).
+# Published frames from P on: O O O track Red 3; the mark starts the window.
+COMMON = ("1100:enter,1650:enter,1700:l,1720:u,1740:k,1760:e,1780:enter,"
+          "1800:mx-40,1801:my-40,1810:lmb")
+KEYS = COMMON + (",2050:down,2070:right,2090:enter,2480:up,2500:enter,2650:p,"
+                 "f60:o,f5:o,f5:o,f10:shot")
 # A historical mission in flight (m08, m13): KEYS to the concourse, the historical
 # combat door (right four times, enter), then left, right, enter in the briefing room,
-# the combat briefing and the pilot assignment; the cockpit is up by field 10,500
-# (MEASURED, tools/route_shots.py: concourse 3,252, briefing room 6,004, combat
-# briefing 6,501, pilot assignment 7,352, hangar 8,251, the flight's load to 10,413).
+# the combat briefing and the pilot assignment, at fields measured with the concourse
+# at 3,252 (it is now up by 2,031, and the first key waits for its field);
+# the cockpit is up by field 10,500 (MEASURED, tools/route_shots.py: briefing room
+# 6,004, combat briefing 6,501, pilot assignment 7,352, hangar 8,251, the flight's
+# load to 10,413).
 # The mark at 10,700, then a laser shot (the left mouse button; space does not fire)
 # every 3 presents.
-FIRE_KEYS = (KEYS.split(",3600:")[0] + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
+FIRE_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
              "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
              "7900:left,8000:right,8100:enter,10700:shot" + ",f3:lmb" * 40)
 
