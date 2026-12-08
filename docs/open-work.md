@@ -91,9 +91,20 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          --scene sim`, `docs/perf-method.md`). Left: which mission shows a nebula, and
          whether its place varies;
        - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
-         each to be redone as 68k code or its measured cause recorded: `span_walk` and
-         `sprite_row`'s walk loop run the original's instructions in its order (their
-         sources say so; `sprite_row`'s packet loop and `edge_project` are 68k code);
+         each to be redone as 68k code or its measured cause recorded: `span_walk` runs
+         the original's instructions in its order (its source says so; `sprite_row`'s
+         packet loop and `edge_project` are 68k code). `sprite_row`'s walk loop keeps its
+         form for its callee, the generated cell walk (`smc_walk`): the walk decodes cells
+         only up to the RET the loop plants at the span's end and restores after it,
+         returns through the guest stack's word (7F62h) and stores through DS as
+         `lower.putseg` loads it, and every register but d6, d7 and a0 holds guest state at
+         the call, so the CS and DS bases stay in a stack frame. In the Enter Sim window the
+         loop takes about 2.1% (`sr_head` 0.72, `sr_ds` 0.79, `sr_planted` 0.20,
+         `smc_walk_wb` 0.26, `smc_walk` 0.07) and the cell walk's fills 1.31% (FLIGHT.OVL+24A4F,
+         already run-length longword fills from its records; MEASURED, `tools/perf_film.py
+         --scene sim --keep-capture`, `tools/profile_report.py --top 400`); the one way past
+         the contract, spans stored from the walk's records, was measured as no gain
+         ([perf-method](perf-method.md#steps) step 22: about 40% of spans miss the records);
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,

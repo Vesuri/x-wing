@@ -224,8 +224,12 @@ sr_packet:
 	adda.w	($7ffe-$49ba,a3),a5	; ADD DI,[49BA]
 	tst.b	G_DF(a6)
 	bne	sr_resume
-; +2376C..+23798. Frame: 0(sp) BP's form of DS (MOV BP,DS), 2(sp) DS, 4(sp) its
-; base, 8(sp) CS's base. SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
+; +2376C..+23798. Its form is its callee's contract, not a transcription: the
+; generated cell walk decodes cells only up to the RET planted here, returns through
+; the guest stack's word and stores through DS as lower.putseg loads it, and at the
+; call every register but d6, d7 and a0 holds guest state, so the bases stay in the
+; frame (docs/open-work.md, step 13: the loop's and the walk's measured shares).
+; Frame: 0(sp) BP's form of DS (MOV BP,DS), 2(sp) DS, 4(sp) its base, 8(sp) CS's base. SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
 ; 2D89h: SI never wraps), so -(a4) reads DS:SI and steps SI by 2; SI is set back
 ; on leaving.
 	move.l	a0,-(sp)
