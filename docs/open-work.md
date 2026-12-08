@@ -69,7 +69,13 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          1.71%, the window 580 -> 581 fields: a call walks one or two entries, fewer than
          its setup pays for; with the entry checks reworked, its merge labels 1.04% ->
          1.11%, the entry read twice: MEASURED, [perf-method](perf-method.md#steps)
-         step 25);
+         step 25), nor the line's rest (+22CCB..+22D2F) with the emitter on registers
+         set up and written back each line (the Enter Sim capture's region 5.54% ->
+         6.16% at best: a line's entry and exit cost more than the original's whole
+         loop; MEASURED, step 27). The owner's full redesign (2026-12-08) therefore
+         holds the walk's state in registers across the frame's lines and the event
+         loop's emitter calls, set up once an entry, with step 27's register code as
+         its base;
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
          the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the
