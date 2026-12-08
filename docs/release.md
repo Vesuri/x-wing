@@ -194,6 +194,20 @@ source equal to `149d927`'s:
 | `X-Wing.slave` | `f62ce247be9003b4fc272a6119b7fa09deef92fca99fc81e936917efa679e609` |
 | `X-WingInstallData` | `4dfd82db994883aa0767a2c60975a06a0caf1bf1768ebd9aea0bfa92a2ffa29c` |
 
+### 0.6
+
+What there is on 08.12.2026, P8's step 13 natives since 0.5 (`docs/design.md`, "Release
+0.6"), on 0.5's gate: `make release-repro`, `make test-whdload` (on the a1200-030 preset),
+the installer's seven modes and `make test-release-workbench`. Built by `make release` on
+08.12.2026, the source equal to `4c8c47d`'s:
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-0.6.lha`, 1,514,416 bytes | `6d8a30a4a30c2b86afb11776a73da46c02000faa617049167ed95835fe730362` |
+| `X-Wing` (exe) | `9ad8e5598ce57a062cd540d6ed4c1af8d0ef4dd02bd98ebc057cd413039a4d9b` |
+| `X-Wing.slave` | `0a5766bfb099a28eaca4394b65d4315cd77f0cac114bf9a7364b246ddd8f0f28` |
+| `X-WingInstallData` | `3184649dde4448e8ddd5dbac35e4fa810290a1532c6615422d7c8281b35b39e5` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
