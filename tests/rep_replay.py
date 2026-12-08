@@ -155,17 +155,31 @@ class Replay:
 
 def host_image(labels):
     """Link generated diagnostic REP lowering with the unchanged host runtime."""
+    final, objects = host_key(labels)
+    if (final / 'xwing.elf').exists():
+        return final / 'xwing.elf'
+    return build_host_image(labels, final, objects)
+
+
+def host_key(labels):
+    """The diagnostic image's directory, named by a digest of all it is built from, and
+    the runtime objects it links."""
     objects = [ROOT / 'build/host' / (p.stem + '.o') for p in sorted((ROOT / 'src/runtime').glob('*.c'))]
     objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_spans.o', 'compute_walk.o', 'compute_sprite_row.o', 'compute_vertex.o', 'compute_edges.o', 'compute_coverage.o', 'compute_stars.o', 'compute_opl.o', 'compute_proximity.o', 'compute_objscan.o', 'compute_getc.o', 'compute_chunk.o')]
-    inputs = [Path(__file__)] + sorted((ROOT / 'translator').glob('*.py')) + \
+    # the generator's code: the vendored translator (its lineage_b/ modules included),
+    # the port's facts and the image model it imports
+    code = [f for d in ('translator', 'port') for f in sorted((ROOT / d).rglob('*.py'))
+            if '__pycache__' not in f.parts] + [ROOT / 'tools/xwing_model.py']
+    inputs = [Path(__file__)] + code + \
         sorted((ROOT / 'annotations').glob('*.csv')) + sorted((ROOT / 'build/gen').glob('*.s')) + objects
     digest = hashlib.sha256(('\n'.join(labels)).encode())
     digest.update(os.environ.get('XWING_VRAM_PLANT', '').encode())   # lower.py VRAM_PLANT
     for p in inputs:
         digest.update(p.name.encode()); digest.update(p.read_bytes())
-    final = ROOT / 'tmp/rep-host' / digest.hexdigest()[:20]
-    if (final / 'xwing.elf').exists():
-        return final / 'xwing.elf'
+    return ROOT / 'tmp/rep-host' / digest.hexdigest()[:20], objects
+
+
+def build_host_image(labels, final, objects):
     # built aside and renamed: runs sharing the labels may build the same image at once
     out = final.with_name(f'{final.name}.{os.getpid()}')
     elf = out / 'xwing.elf'
