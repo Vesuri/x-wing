@@ -57,20 +57,24 @@ PLANTS = (
     ('the class bits in the wrong order', '\tbcs\tep_21eb9\n\tlsr.b\t#1,d0\n\tbcs\tep_21edc\n',
      '\tbcs\tep_21edc\n\tlsr.b\t#1,d0\n\tbcs\tep_21eb9\n'),
     ('the 80h class computed', '\tcmp.b\t#$80,d0\n\tbeq\tep_21ea8\n', '\n'),
-    ('the record pointer not advanced', '\tmovea.l\td6,a5\t\t\t; DI = [2AF3]\n\taddq.w\t#8,($7ffe-$2af3,a3)\n',
-     '\tmovea.l\td6,a5\n'),
-    ('the projection not cached', '\tmove.w\ta5,(a0)\t\t\t; its projection\n', '\n'),
-    ('the divide not rounded', '\tcmp.w\td1,d7\n\tbls.s\t.r1\n', '\tbra.s\t.r1\n'),
-    ('rounding at half up', '\tcmp.w\td1,d7\n\tbls.s\t.r1\n', '\tcmp.w\td1,d7\n\tbcs.s\t.r1\n'),
-    ('BX 0 divided', '\tcmp.w\t#1,d3\n\tbls.s\t.r\n', '\n'),
-    ('no clamp', '\tbpl.s\t.c\n\tswap\td6\n\tmove.w\t#$7fff,d6\t\t; DX 7FFFh, AX kept\n', '\tbra.s\t.c\n\tswap\td6\n\tmove.w\t#$7fff,d6\n'),
+    ('the record pointer not advanced', '\tmovea.l\td7,a5\t\t\t; DI = [2AF3]\n\taddq.w\t#8,($7ffe-$2af3,a3)\n',
+     '\tmovea.l\td7,a5\n'),
+    ('the projection not cached', '\tmove.w\ta5,(0,a3,d6.w)\t\t; [28C6 + vertex * 2]: its projection\n', '\n'),
+    ('the divide not rounded', '\tcmp.w\td1,d7\n\tbls.s\t.dr\\@\n', '\tbra.s\t.dr\\@\n'),
+    ('rounding at half up', '\tcmp.w\td1,d7\n\tbls.s\t.dr\\@\n', '\tcmp.w\td1,d7\n\tbcs.s\t.dr\\@\n'),
+    ('BX 0 divided', '\tcmp.w\t#1,d3\n\tbls.s\t.dr\\@\n', '\n'),
+    ('no clamp', '\tbpl.s\t.sc\\@\n\tswap\td6\n\tmove.w\t#$7fff,d6\t\t; DX 7FFFh, AX kept\n',
+     '\tbra.s\t.sc\\@\n\tswap\td6\n\tmove.w\t#$7fff,d6\n'),
     ('x not recentred', '\tmove.w\t($7ffe-$4f21,a3),d7\n', '\tmoveq\t#0,d7\n'),
     ('y\'s scale not rounded', '\tadd.l\t#$8000,d7\n', '\n'),
-    ('y\'s sign byte not written', '\tst\t($7fff-$2f0a,a3)\n', '\n'),
+    ('the sign bytes not written', '\tst\t($7fff-\\1,a3)\n', '\n'),
+    ('the sign applied before y\'s scale', '.sc\\@:\n\tendm\n',
+     '.sc\\@:\n\ttst.b\t($7fff-\\1,a3)\n\tbpl.s\t.ss\\@\n\tneg.l\td6\n.ss\\@:\n\tendm\n'),
     ('the y offset\'s high word dropped', '\tadd.l\t($7ffc-$2f04,a3),d6\n', '\tadd.w\t($7ffe-$2f04,a3),d6\n'),
     ('the return word of the y divide', '\tmove.w\t#RET_DY,(-1,a2,d7.w)\t; CALL 2867B\n', '\n'),
-    ('the z span unsigned', '\tsub.l\td6,d2\t\t\t; SUB AX; SBB DX\n\tbge.s\t.z\n',
-     '\tsub.l\td6,d2\t\t\t; SUB AX; SBB DX\n\tbcc.s\t.z\n'),
+    ('the z span unsigned', '\tsub.l\t(-6,a1),d2\t\t; SUB AX; SBB DX: - [BP+4]\n\tbge.s\t.z\n',
+     '\tsub.l\t(-6,a1),d2\n\tbcc.s\t.z\n'),
+    ('the x span from y', '\tsub.l\t(-2,a1),d2\t\t; - [BP]\n', '\tsub.l\t(-6,a1),d2\n'),
     ('CX not the z span\'s high word', '\tmove.w\td2,d1\t\t\t; CX = DX\n', '\n'),
     ('the screen bound signed', '\tcmp.w\t($7ffe-$4f1d,a3),d5\n\tbcs.s\tep_2218e\n',
      '\tcmp.w\t($7ffe-$4f1d,a3),d5\n\tblt.s\tep_2218e\n'),
@@ -78,9 +82,11 @@ PLANTS = (
     ('AF at the zero endpoint', '\tmove.b\t#$10,G_AF(a6)\t\t; INC to 0: AF; CF 0 (the SHL or the OR)\n',
      '\tclr.b\tG_AF(a6)\n'),
     ('SI not advanced', '\tsubq.l\t#2,a4\t\t\t; ADD SI,2\n', '\n'),
-    ('z 10000h projected', '\ttst.w\t(-10,a0)\t\t; z\'s high word\n\tbne.s\t.no\n', '\n'),
-    ('|x| 1000000h projected', '.x:\tcmp.l\t#$1000000,d6\n', '.x:\tcmp.l\t#$1000001,d6\n'),
-    ('a record meeting the room projected', '\tcmp.l\tep_alo,d1\n\tbhi.s\t.no2\n', '\n'),
+    ('z 10000h projected', '\ttst.w\t(-10,a0)\t\t; z\'s high word\n\tbne\t\\1\n', '\n'),
+    ('|x| 1000000h projected', '; x: -FFFFFFh to FFFFFFh\n\tadd.l\t#$ffffff,d6\n\tcmp.l\t#$1ffffff,d6\n',
+     '; x\n\tadd.l\t#$1000000,d6\n\tcmp.l\t#$2000001,d6\n'),
+    ('a record meeting the room projected', '\tcmp.l\tep_rhi,d7\n\tblt\t\\1\n', '\n'),
+    ('ES\'s base not restored', '\tmovea.l\tep_a1,a1\t\t; ES\'s base\n', '\n'),
     ('the list below D001h not declined', '\tcmpi.w\t#$d001,($7ffe-$2b0f,a3)\t; the list\'s segment\n\tbcs\tep_no\n', '\n'),
     ('the room meeting the table not declined', '\tcmp.l\tep_alo,d5\n\tbhi\tep_decline\n', '\n'),
     ('the list wrap not declined', '\tadd.l\td2,d3\n\tcmp.l\t#$10000,d3\n\tbhi\tep_decline\n', '\n'),
@@ -191,6 +197,12 @@ def case(binary: bytes, ram, regs: dict, handled: bool, label: str, want=None) -
             count += 1
             continue
         assert d7 == resume, (where, 'resume', d7, 'the original', resume)
+        # ES's base as the list's guard returned it: plain, or (mode 'store') on the store
+        bases = {a: D.TOP - got[s] * 16 - 0x7fff for s, a in (('es', 'a1'), ('ss', 'a2'), ('ds', 'a3'))}
+        es = info['segbase']['a1']
+        assert es in (bases['a1'], bases['a1'] + O.STORE_DELTA), (where, 'ES base', hex(es))
+        assert {a: info['segbase'][a] for a in ('a2', 'a3')} == {a: bases[a] for a in ('a2', 'a3')}, \
+            (where, 'segment bases')
         got.update(cs=CS, ip=STOPS[resume - 1][1])
         actual = dict(registers=got, flags=word, writes=writes, ram=after,
                       marks=O.marked(info['ems'], False))
