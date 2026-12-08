@@ -86,9 +86,10 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          MEASURED, `tools/route_shots.py`), and no clock-seeded random choice runs on the
          way in (the C library's srand and rand and FLIGHT's seed routine +28567 never run
          before the first historical mission's flight; MEASURED by GDB stops), so a window
-         is judged over repeated runs. Left: which mission shows a nebula, and whether its
-         place varies; the film room's "Enter Sim" (owner, 2026-12-08), which may enter
-         flight from the film's own scene, the same in every run;
+         is judged over repeated runs. The film room's Enter Sim (owner, 2026-12-08) enters
+         flight from the film's own scene, the same in two runs (`tools/perf_film.py
+         --scene sim`, `docs/perf-method.md`). Left: which mission shows a nebula, and
+         whether its place varies;
        - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
          each to be redone as 68k code or its measured cause recorded: `span_walk` and
          `sprite_row`'s walk loop run the original's instructions in its order (their

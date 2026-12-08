@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|intro|speech|zoom] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|sim|fire|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -34,6 +34,10 @@ every 3 presents. --mark FIELD moves the mark; with --frames 0 the profile start
 it (the flight's load: from the hangar at about field 8,251). Digital
 sound effects need a game tree whose OPTIONS.CFG is FASTYES.CFG (XWING_GAME_DIR;
 debug.sh's default has them off).
+
+--scene sim: the film room's Enter Sim (S) 5 frames into the playing combat film
+(SIM_KEYS): flight from the film's own scene, the cockpit up by field 2,731; the mark
+at field 2,900.
 
 --scene at: no keys; the intro from field --at: the mark is the first published frame
 from that field, the frames the next FRAMES plat_present calls (default 30).
@@ -96,6 +100,12 @@ FIRE_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
              "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
              "7900:left,8000:right,8100:enter,10700:shot" + ",f3:lmb" * 40)
 
+# The film room's Enter Sim (S) from the playing film: flight from the film's scene
+# (target T/F1 Alpha 3), the cockpit up by field 2,731, S taken at 2,661 (MEASURED,
+# tools/route_shots.py, two runs: the same scene, a field or two apart). The mark at
+# 2,900, about 170 fields into the flight.
+SIM_KEYS = COMMON + ",2050:down,2070:right,2090:enter,2480:up,2500:enter,2650:p,f5:s,2900:shot"
+
 # Per scene: the KEYS script, the milestone whose seed files are placed, the frame
 # label (one visit per frame), the default frame count, the name printed and, for a
 # window gdb finds itself, the commands that replace the wait for the KEYS mark.
@@ -103,6 +113,8 @@ SCENES = {
     "film": dict(keys=KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60, name="combat film"),
     "fire": dict(keys=FIRE_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
                  name="historical mission, lasers firing"),
+    "sim": dict(keys=SIM_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
+                name="Enter Sim from the combat film"),
     "intro": dict(keys="", seeds=None, label="plat_present", frames=30,
                   name="intro's Star Destroyer scene", mark="""\
 break plat_present

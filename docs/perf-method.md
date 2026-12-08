@@ -75,6 +75,12 @@ hold the reasons behind them. The steps and their gate are in the
     median 100 → 100 ms, mean 96.9 → 96.9 ms, 286 fields; 18 blocks started in the window
     with it, none without (the positive signal that the lasers fired); without firing 73.2
     and 72.9 ms.
+  - **Enter Sim** (`--scene sim`): the film room's Enter Sim (S) 5 frames into the playing
+    combat film, `SIM_KEYS`: flight from the film's own scene (target T/F1 Alpha 3), the
+    cockpit up by field 2,731 (MEASURED, `tools/route_shots.py`: two runs show the same
+    scene, a field or two apart); the mark at field 2,900, 60 frames of `FLT_1B7D2`.
+    MEASURED (two runs, `--no-profile`): median 80 and 80 ms, mean 75.3 and 79.0 ms, 222
+    and 233 fields.
   - **Route scouting** (`tools/route_shots.py OUT --keys KEYS`): the fixture's machine, a
     PNG of the screen every 250 fields written while the run goes, for setting a route's
     key fields from what is on screen; the shots stay in `tmp/`.
