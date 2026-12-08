@@ -360,8 +360,8 @@ diffs directly); relocated words in instructions are emitted as
   `build/irq-cache` by all they read (AmigaXDev's shared translator, `translator/irqcache.py`:
   the irq module and the modules it calls, `port/`, the model, the tables the run read, and
   the program's graph; the HLE hooks are added after the run). A compute row's change reuses
-  the handler run: removing the getc_loop row regenerated in 124 s, the row restored in 136 s,
-  `build/gen` as before (MEASURED, 2026-12-08, 6a43df8); its test is AmigaXDev's. `tools/assemble_gen.py`
+  the handler run: removing the getc_loop row regenerated in 59 s, the row restored in 66 s,
+  `build/gen` as before (MEASURED, 2026-12-08, d4f037b); its test is AmigaXDev's. `tools/assemble_gen.py`
   assembles the units apart (`vasm -Felf`) and combines them in link order with
   `ld -r` into the `program.o` linked with the runtime: `make host`
   (`build/host/xwing.elf`), `make amiga`; both check only `gen-fresh`. It keeps each
