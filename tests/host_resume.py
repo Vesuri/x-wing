@@ -25,9 +25,11 @@ import bisect
 import ctypes as C
 import hashlib
 import inspect
+import os
 import re
 import struct
 import subprocess
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,10 +56,15 @@ def coverage():
     out = REPO / "tmp/host-cov" / (hashlib.sha256(src.read_bytes()).hexdigest()[:16] + ".so")
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(f".{id(out)}.so")
-        subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
-                        str(src), "-o", str(tmp)], check=True)
-        tmp.rename(out)
+        # built under a per-process name and moved into place: parallel runs share it
+        fd, name = tempfile.mkstemp(prefix=f".{out.stem}.", suffix=".so", dir=out.parent)
+        os.close(fd)
+        try:
+            subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
+                            str(src), "-o", name], check=True)
+            os.replace(name, out)
+        finally:
+            Path(name).unlink(missing_ok=True)
     return C.CDLL(str(out))
 
 

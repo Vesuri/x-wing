@@ -80,13 +80,26 @@ ASM_DEFS = ("-DXWING_SYNC=1",)   # the sync build: poll checks host runs deliver
 
 
 def assemble(src: str, out: Path) -> bytes:
-    s = out.with_suffix(".s")
+    """vasm into `out` (and its .s). Built under per-process names and moved into
+    place: parallel runs share the content-keyed caches (tests/m68k_blocks.py), so a
+    reader that finds `out` must never see one half written."""
+    fd, name = tempfile.mkstemp(prefix=f".{out.stem}.", suffix=out.suffix, dir=out.parent)
+    os.close(fd)
+    tmp = Path(name)
+    s = tmp.with_suffix(".s")
     s.write_text(src)
-    r = subprocess.run([str(VASM), "-quiet", "-m68020", *ASM_DEFS, "-Fbin", "-o", str(out), str(s)],
-                       capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(f"vasm failed:\n{r.stdout}{r.stderr}"[:4000])
-    return out.read_bytes()
+    try:
+        r = subprocess.run([str(VASM), "-quiet", "-m68020", *ASM_DEFS, "-Fbin", "-o", str(tmp), str(s)],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f"vasm failed:\n{r.stdout}{r.stderr}"[:4000])
+        data = tmp.read_bytes()
+        os.replace(s, out.with_suffix(".s"))
+        os.replace(tmp, out)
+        return data
+    finally:
+        s.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
 
 
 def ccr_image(flags: dict) -> int:
