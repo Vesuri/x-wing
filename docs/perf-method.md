@@ -81,6 +81,16 @@ hold the reasons behind them. The steps and their gate are in the
     scene, a field or two apart); the mark at field 2,900, 60 frames of `FLT_1B7D2`.
     MEASURED (two runs, `--no-profile`): median 80 and 80 ms, mean 75.3 and 79.0 ms, 222
     and 233 fields.
+  - **Nebula** (`--scene nebula`): two scaled sprites, the X-Wing and a nebula (owner,
+    2026-12-09): the combat film loaded in the film room and not played, Up held to turn
+    the camera above the ship until the nebulae are at its top right, then Right held,
+    the sprites turning, `NEBULA_KEYS`. The camera turns while a key is down and a key
+    is held 5 fields, so the presses' fields set the turn: Up each 6 fields from 2,703
+    to 2,805, Right from 2,811 (`tools/route_shots.py`, the view the owner's). No frame
+    stops: the mark at 2,828, the profile over the 62 fields to 2,890. MEASURED (`c836562`'s
+    image, one run, `--keep-capture`, `tools/profile_report.py --top 400`): generated code
+    34.5% of the capture; the sprite row's and cell patcher's natives 9.3%, FLIGHT.OVL+235FE
+    4.7% and the cell walk +24A4F 3.4%.
   - **Route scouting** (`tools/route_shots.py OUT --keys KEYS`): the fixture's machine, a
     PNG of the screen every 250 fields written while the run goes, for setting a route's
     key fields from what is on screen; the shots stay in `tmp/`.

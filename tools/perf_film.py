@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|sim|fire|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|sim|fire|nebula|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -106,6 +106,18 @@ FIRE_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
 # 2,900, about 170 fields into the flight.
 SIM_KEYS = COMMON + ",2050:down,2070:right,2090:enter,2480:up,2500:enter,2650:p,f5:s,2900:shot"
 
+# Two scaled sprites, the X-Wing and a nebula (owner, 2026-12-09): the combat film loaded
+# in the film room, not played; Up held to turn the camera above the ship, the nebulae to
+# its top right at the turn's end, then Right held, the sprites turning. A key is held 5
+# fields and the camera turns while it is down, so the turn is set by the fields of the
+# presses, one each 6: Up at 2,703 to 2,805 (released at 2,810), Right from 2,811 (route
+# scouted with tools/route_shots.py; the owner's choice of view). The mark at 2,828, the
+# profile over the 62 fields to 2,890 while Right turns the view; no frame stops before it.
+NEBULA_KEYS = (COMMON + ",2050:down,2070:right,2090:enter,2480:up,2500:enter"
+               + "".join(f",{2703 + 6 * k}:up" for k in range(18))
+               + "".join(f",{2811 + 6 * k}:right" for k in range(3)) + ",2828:shot"
+               + "".join(f",{2829 + 6 * k}:right" for k in range(20)))
+
 # Per scene: the KEYS script, the milestone whose seed files are placed, the frame
 # label (one visit per frame), the default frame count, the name printed and, for a
 # window gdb finds itself, the commands that replace the wait for the KEYS mark.
@@ -115,6 +127,8 @@ SCENES = {
                  name="historical mission, lasers firing"),
     "sim": dict(keys=SIM_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
                 name="Enter Sim from the combat film"),
+    "nebula": dict(keys=NEBULA_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=0, fields=62,
+                   name="film room, the X-Wing and a nebula turning"),
     "intro": dict(keys="", seeds=None, label="plat_present", frames=30,
                   name="intro's Star Destroyer scene", mark="""\
 break plat_present
