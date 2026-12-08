@@ -108,8 +108,12 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
-       2026-12-01). Left: the film's frame time on the emulated 68040 (the frames
-       fixture), a play of the final P8 image on the 68040, and gate 7's checklist.
+       2026-12-01). On the emulated 68040 (`tools/perf_film.py --cpu 68040
+       --no-profile`, FS-UAE's 68040 without a cycle-exact preset, the image of
+       `0bbb84e`): the combat film median 160 ms, mean 154.6 ms, 456 fields (the
+       68030 model 180 ms, 555 to 559 fields), the Enter Sim window median 60 ms, mean
+       65.8 ms, 194 fields (the 68030 model 80 ms, 222 and 233; MEASURED, one run
+       each). Left: a play of the final P8 image on the 68040, and gate 7's checklist.
    17. Sound Blaster blocks kept in Chip RAM (owner, 2026-12-02): the Chip cache of
        converted blocks is in, 512 KiB ([translator design](translator-design.md), Speech:
        play). Left: its budget, the owner's call (the game's 108 clips are 1.3 MB,
