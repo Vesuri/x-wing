@@ -11,11 +11,11 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.5 (02.12.2026), an early alpha**.
+Current Amiga release: **0.6 (08.12.2026), an early alpha**.
 
-## What to expect from 0.5
+## What to expect from 0.6
 
-0.5 runs the whole game, with speech, and is partly optimized. It is for people who want to
+0.6 runs the whole game, with speech, and is partly optimized. It is for people who want to
 try the port early and report what they find.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
@@ -27,11 +27,13 @@ try the port early and report what they find.
   - a training flight, a mission flight and a Tour of Duty battle;
   - the film room and film playback, including a combat film;
   - the exit to DOS.
-- **Speed:** partly optimized. On a 68030 the intro's Star Destroyer scene plays at 100 ms
-  per frame, against 120 ms in 0.4 and 440 ms in 0.3, and the STAR WARS logo zoom at
-  100 ms, against 160 ms in 0.4. Flight is a little faster than in 0.4, though busy
-  scenes with many ships still slow down: a busy combat film played at 220 ms per frame in
-  0.4, against 240 ms in 0.3. Speed is still the port's current step.
+- **Speed:** partly optimized. On a 68030 a busy combat film plays at 180 ms per frame,
+  against 200 ms in 0.5, and flight entered from the film room's Enter Sim at about 80 ms;
+  the wait before a flight's first frame is shorter. The intro's Star Destroyer scene plays
+  at 100 ms per frame and the STAR WARS logo zoom at 100 ms, as in 0.5. Busy scenes with
+  many ships still slow down. Speed is still the port's current step.
+- **The first start takes longer:** the sound effects are prepared once and kept in the
+  file `sfx.cache` beside the game; later starts load it.
 - **Unsupported paths stop the game:** where the game does something the port does not
   support yet, it stops rather than guessing, and the tests do not cover every mission
   or menu choice.

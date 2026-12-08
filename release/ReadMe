@@ -27,10 +27,11 @@
  matched the original.
 
  What to expect when playing:
- - Speed: the port is partly optimized. The intro's logo zoom and Star
-   Destroyer scene are faster than in 0.4. Flight is a little faster,
+ - Speed: the port is partly optimized. Flight is faster than in 0.5,
    though busy scenes with many ships still slow down. Making it faster
    is still the port's current step.
+ - The first start takes longer: the sound effects are prepared once and
+   kept in the file sfx.cache beside the game.
  - Unsupported paths: the port stops rather than guessing when the game
    does something it does not support yet. The tests cover the paths
    above, not every mission or menu choice. Under WHDLoad a stop shows the
@@ -119,6 +120,15 @@
 
  History:
  --------
+ version 0.6 (08.12.2026):
+ - faster: hand-written routines for more of flight; on a 68030 a busy
+   combat film plays at 180 ms per frame, 200 ms in 0.5, and the wait
+   before a flight's first frame is shorter
+ - digital sound effects are on by default; the sound keeps playing
+   while the game reads its files, which it reads ahead
+ - fixed: a stall in the speech's pause; the fades' colours shown while a
+   frame is held back; a music note's start timed from its own tick
+
  version 0.5 (02.12.2026):
  - faster: on a 68030 the intro's Star Destroyer scene plays at 100 ms
    per frame, 120 ms in 0.4, and the STAR WARS logo zoom at 100 ms, 160 ms
