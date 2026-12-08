@@ -142,9 +142,9 @@ extern const uint32_t dispatch_count;
 extern const struct rt_dispatch_row dispatch_table[];
 extern const uint32_t load_segment;
 extern const uint32_t driver_segment;  /* the music driver (dos.c AX=4B03h) */
-extern const char driver_name[];       /* its file: ADLIB.IMS or ADLIB_W.IMS (translator image.DRIVER) */
+extern const char driver_name[];       /* its file: ADLIB.IMS or ADLIB_W.IMS (port.DRIVER) */
 /* Its layout for the effect capture (sfx.c), read from its own code by the translator
- * (translator/driver.py CAPTURE, in this order) */
+ * (port/driver.py CAPTURE, in this order) */
 enum { RT_DRV_TIMER, RT_DRV_DATA, RT_DRV_DS_SLOT, RT_DRV_BIOS_COUNT, RT_DRV_TIMER_ACC, RT_DRV_SOUNDS,
        RT_DRV_SHADOW, RT_DRV_QUEUE_HEAD, RT_DRV_QUEUE_TAIL, RT_DRV_PLAYERS, RT_DRV_VOICES, RT_DRV_BYTES };
 extern const uint16_t driver_layout[];

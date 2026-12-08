@@ -2,27 +2,21 @@
 
 Output per module `build/gen/<module>.ir` (decoded IR listing) and
 `build/gen/<module>.s` (68020, Motorola syntax, translator/emit.py), plus
-`build/gen/support.s` (flag/BCD helpers) and `build/gen/program.s` (runtime xrefs and
-exports, the cell caches, the dispatch table); each .s file an assembly unit of its own
-(unit_heads, tools/assemble_gen.py); never edited by hand (G1). Header: generator version, SHA-256 of the inputs (translator sources,
-tools/xwing_model.py, annotations/ with prose columns as presence only, the
-module file) and of the body.
-Alignment pads (R8, emit.align) are sized here: their files are assembled
+`build/gen/support.s` (flag/BCD helpers) and `build/gen/program.s` (assembly root:
+state equates, runtime xrefs, module includes, dispatch table); never edited by hand
+(G1). Header: generator version (port.VERSION), SHA-256 of the inputs (translator
+sources, port/ and the image model, annotations/ with prose columns as presence only,
+the module file) and of the body.
+Alignment pads (emit.align) are sized here: the program is assembled
 with vasm and pads grown in two-byte steps until every requested residue
 is verified in the assembled object. Nonconvergence fails generation.
 Prints the audit (spills, flag materializations, dispatcher exits, stop
 sites, return checks) against tests/audit.csv, where a count above its
 expected value fails, and the coverage report (G6): executed instruction
-starts of the trace corpus as translated / self-modified (D16, the cell
-walk) / HLE / unclassified; unclassified ones fail. Writes
-build/gen/irq-footprint.csv (translator/irq.py, docs/irq-plan.md I2); a
-footprint violation fails generation. A passed proof's outputs are kept in
-build/irq-proof by the digest of its inputs (proved): a generation with the same
-inputs takes them from there. `--reprove` proves regardless.
-
-Copied from Secret Weapons of the Luftwaffe's translator/gen.py (commit pinned in
-manifest/references.tsv) and adapted to X-Wing's names; the IRQ0 footprint proof
-(translator/irq.py) is adapted to the music driver's INT 08h handlers.
+starts of the trace corpus as translated / self-modified (not yet
+lowered) / HLE / unclassified; unclassified ones fail. Writes
+build/gen/irq-footprint.csv (translator/irq.py, the footprint proof); a
+footprint violation fails generation.
 """
 
 from __future__ import annotations
@@ -30,7 +24,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import pickle
 import re
 import struct
 import subprocess
@@ -41,44 +34,48 @@ from pathlib import Path
 import csv
 from collections import Counter
 
-from . import cfg, emit, image, irq, support
+from . import cfg, emit, image, irq, port, support
 from .sem import lift
 
-VERSION = "xwing-gen 1 (ir, 68020)"
+VERSION = port.VERSION
+# translator/irq.py's footprint proof of the game's handlers (the asynchronous interrupt
+# option): it writes irq-footprint.csv and gives the sync points.
+IRQ_PROOF = port.OPTIONS["interrupts"] == "async"
 AUDIT = image.REPO / "tests/audit.csv"
 SUPPORT = "support"
 POLLS = "poll-points.csv"
+HOLD = "irq-hold.csv"
 OUTLINE = "outline-sites.csv"
 FOOTPRINT = "irq-footprint.csv"
 PROGRAM = "program"  # assembly root: equates, runtime xrefs, includes, dispatch table
 OUT = image.REPO / "build/gen"
-POLL_SETS = image.REPO / "build/poll-sets"
-
-
-def fnv(data: bytes) -> int:
-    """FNV-1a, 64 bits (the tracer's and tests/host_run.py's poll-set fingerprint)."""
-    h = 0xCBF29CE484222325
-    for b in data:
-        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
-    return h
 M = image.M
 
 
 def inputs_digest(module: str) -> str:
-    h = hashlib.sha256(f"driver {image.DRIVER}\0".encode())   # the build's music driver
-    files = sorted((image.REPO / "translator").glob("*.py")) + [image.REPO / "tools/xwing_model.py"]
+    h = hashlib.sha256()
+    files = sorted(f for f in Path(__file__).resolve().parent.rglob("*.py") if "__pycache__" not in f.parts) + port.files()
     files += sorted(image.ANNOTATIONS.glob("*.csv"))
     if module not in (SUPPORT, PROGRAM):
-        files.append(M.REF / module)
+        files.append(M.module_path(module))
     for f in files:
-        h.update(f.relative_to(image.REPO).as_posix().encode() + b"\0")
+        h.update(rel(f).encode() + b"\0")
         h.update(digest_bytes(f))
     return h.hexdigest()
 
 
-# Prose columns the generator reads only for presence (emit.py: a compute row needs a
-# reason and an oracle): their text is digested as present or absent, so editing it
-# leaves the generated files fresh.
+def rel(f: Path) -> str:
+    """A digested file's name: project-relative, the translator's as translator/NAME
+    wherever the tree is (vendored or canonical)."""
+    f = Path(f)
+    if f.resolve().parent == Path(__file__).resolve().parent:
+        return f"translator/{f.name}"
+    return f.relative_to(image.REPO).as_posix()
+
+
+# Prose columns the generator reads only for presence (emit.py: a
+# compute row needs a reason and an oracle): their text is digested as present or
+# absent, so editing it leaves the generated files fresh.
 PROSE = {"hle.csv": ("reason", "oracle")}
 
 
@@ -96,108 +93,6 @@ def digest_bytes(f) -> bytes:
     return "\n".join("\0".join(r) for r in rows).encode()
 
 
-PROOF_CACHE = image.REPO / "build/irq-proof"
-
-
-def proof_key() -> str:
-    """The proof's inputs: every module's (the translator sources, tools/xwing_model.py,
-    annotations/ with prose as presence, the module files of the build's scope and
-    driver) and the lowering's plant switch."""
-    from .lower import VRAM_PLANT
-    h = hashlib.sha256(f"vram plant {VRAM_PLANT}\0".encode())
-    for m in (*image.SCOPE, PROGRAM):
-        h.update(f"{m}\0{inputs_digest(m)}\0".encode())
-    return h.hexdigest()
-
-
-class CachedProof:
-    """A passed proof's outputs, as stored by proved()."""
-    def __init__(self, data: dict):
-        self.data = data
-
-    def sync_points(self) -> dict:
-        return {(m, o): k for m, o, k in self.data["sync"]}
-
-    def rows(self) -> list[str]:
-        return list(self.data["rows"])
-
-    def summary(self) -> str:
-        return self.data["summary"] + " (cached)"
-
-
-def proved(units, cache: Path | None = PROOF_CACHE):
-    """irq.prove on the program with loop heads only, with the handler footprint kept
-    by footprint_key() if there is one. The outputs of a passed proof are
-    kept by proof_key(), the one entry of `cache`; the same key gives them back unproved
-    (a pure function of the keyed inputs). A violation stores nothing and fails."""
-    import json
-    key = proof_key()
-    f = cache / f"{key}.json" if cache else None
-    if f and f.exists():
-        return CachedProof(json.loads(f.read_text()))
-    prog = emit.Program(units, sync={})
-    fkey = footprint_key(prog)
-    held = cache / "handler" / f"{fkey}.pkl" if cache else None
-    fp = irq.footprint_of(pickle.loads(held.read_bytes())) if held and held.exists() else None
-    p = irq.prove(prog, footprint=fp)
-    if held and fp is None:
-        keep(held, pickle.dumps(irq.footprint_data(p.handler_fp)))
-    if f:
-        data = {"sync": [[m, o, k] for (m, o), k in p.sync_points().items()],
-                "rows": p.rows(), "summary": p.summary()}
-        keep(f, json.dumps(data).encode())
-    return p
-
-
-def keep(f: Path, data: bytes) -> None:
-    """`f` the one entry of its directory."""
-    f.parent.mkdir(parents=True, exist_ok=True)
-    for old in f.parent.glob(f"*{f.suffix}"):
-        old.unlink()
-    tmp = f.with_suffix(".part")
-    tmp.write_bytes(data)
-    tmp.replace(f)
-
-
-# What the handler's footprint (irq.Handler.run, about 320 of the proof's 340 s,
-# MEASURED 2026-12-05) reads from outside: the annotations but hle.csv (the HLE hooks it
-# passes are taken from the program's rows apart, irq.Proof), the translator sources,
-# tools/xwing_model.py, the modules and the build's driver; from the program, its graph
-# (graph_digest).
-HANDLER_SKIPS = {"hle.csv"}
-
-
-def footprint_key(prog) -> str:
-    from .lower import VRAM_PLANT
-    h = hashlib.sha256(f"driver {image.DRIVER}\0vram plant {VRAM_PLANT}\0".encode())
-    files = sorted((image.REPO / "translator").glob("*.py")) + [image.REPO / "tools/xwing_model.py"]
-    files += [f for f in sorted(image.ANNOTATIONS.glob("*.csv")) if f.name not in HANDLER_SKIPS]
-    files += [M.REF / m for m in image.SCOPE]
-    for f in files:
-        h.update(f.relative_to(image.REPO).as_posix().encode() + b"\0" if f.is_relative_to(image.REPO)
-                 else f.name.encode() + b"\0")
-        h.update(digest_bytes(f))
-    h.update(graph_digest(prog).encode())
-    return h.hexdigest()
-
-
-def graph_digest(prog) -> str:
-    """The program's graph as the handler reads it: each unit's instructions, their CS
-    and far targets, the successors, return sites, dispatch rows and indirect rows."""
-    h = hashlib.sha256()
-    for mod in sorted(prog.units):
-        u = prog.units[mod]
-        h.update(f"{mod}\0".encode())
-        h.update(b"".join(struct.pack(">I", o) + u.insns[o].raw for o in sorted(u.insns)))
-        h.update(repr(sorted(u.cs.items())).encode())
-        h.update(repr(sorted(u.far_targets.items())).encode())
-    h.update(repr(sorted(prog.succ.items())).encode())
-    h.update(repr(sorted((k, sorted(v)) for k, v in prog.ret_of.items())).encode())
-    h.update(repr(sorted(prog.dispatch)).encode())
-    h.update(repr(sorted(prog.indirect.items())).encode())
-    return h.hexdigest()
-
-
 def header(module: str, body: bytes) -> bytes:
     return (f"; {VERSION}\n; module {module}\n; inputs {inputs_digest(module)}\n"
             f"; body {hashlib.sha256(body).hexdigest()}\n").encode()
@@ -211,7 +106,8 @@ def listing(u: cfg.Unit) -> bytes:
         n = u.insns[off]
         out.append(f"{u.name}+{off:05X} {u.cs[off]:04X}:{n.ip:04X} {n.raw.hex():<14} {n}")
         if off in u.manager_calls:
-            out.append(f"    ; overlay manager thunk, segment {u.manager_calls[off]}")
+            out.append(f"    ; PLINK manager call, overlay {u.manager_calls[off]}")
+            continue
         out.extend(f"    {o}" for o in lift(n))
     return ("\n".join(out) + "\n").encode()
 
@@ -253,12 +149,11 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
     size = {(f, k): 0 for f, k, _ in marks}
     with tempfile.TemporaryDirectory() as tmp:
         for _ in range(PAD_ROUNDS):
-            at = {}
-            for f in sorted({f for f, _, _ in marks}):     # each file its own unit
-                (Path(tmp) / f).write_text("\n".join(texts[f]) + "\n")
-                subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
-                                f], cwd=tmp, check=True)
-                at.update(symbols((Path(tmp) / "p.o").read_bytes()))
+            for f, lines in texts.items():
+                (Path(tmp) / f).write_text("\n".join(lines) + "\n")
+            if widen_out_of_range(texts, tmp, stats):
+                continue
+            at = symbols((Path(tmp) / "p.o").read_bytes())
             shift, off = 0, 0
             for f, k, r in sorted(marks, key=lambda m: at[label[m[:2]]]):
                 if (at[label[(f, k)]] + shift) % 4 != r:
@@ -275,44 +170,93 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
     stats["alignment missed"] = off
 
 
-IDENT = re.compile(r"[A-Za-z_]\w*")
-DEFINED = re.compile(r"^([A-Za-z_]\w*)(?::|\tequ\t)", re.M)
-COMMENT = re.compile(r";[^\n\"]*$", re.M)
+OUT_OF_RANGE = re.compile(r'^error 2029 in line (\d+) of "([^"]+)": branch destination out of range')
+WIDER = {".s": ".w", ".w": ".l"}
 
 
-def unit_heads(texts: dict[str, list[str]], files: list[str],
-               aliases: dict[str, list[str]]) -> None:
-    """Make each of `files` (the module files and support.s) an assembly unit of its own,
-    in place, as program.s is: vasm assembles them apart and the link puts them in
-    `files` order, program.s last (tools/assemble_gen.py); the image is the one
-    assembly of program.s including the files in their sections gave (MEASURED,
-    2026-12-05: equal loaded sections and symbol values). A file gets the equates, a
-    `section` of its own (vasm sizes branches per section; calls between files are
-    absolute and relocated), imports of the labels it uses that another file defines or
-    the runtime does (program.s's xref) and exports of its labels another file or the
-    runtime's natives (emit.WALK_ALIASES) use. program.s gets the imports and exports
-    the same way. `aliases`: a file's equates of its labels (emit.Program.unit_aliases),
-    after its section line."""
-    for f, lines in aliases.items():
-        texts[f][:0] = lines
-    text = {f: "\n".join(lines) for f, lines in texts.items()}
-    defs = {f: set(DEFINED.findall(t)) for f, t in text.items()}
-    uses = {f: set(IDENT.findall(COMMENT.sub("", t))) for f, t in text.items()}
-    runtime = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txref\t")}
-    exported = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txdef\t")}
-    natives = {a for a, _ in emit.WALK_ALIASES}
-    for f in (*files, "program.s"):
-        others = set().union(*(defs[o] for o in text if o != f))
-        used = set().union(*(uses[o] for o in text if o != f))
-        imports = sorted((uses[f] - defs[f]) & (others | runtime) - (runtime if f == "program.s" else set()))
-        exports = sorted(defs[f] & (used | natives) - exported)
-        head = [f"\txref\t{x}" for x in imports] + [f"\txdef\t{x}" for x in exports]
-        if f == "program.s":
-            at = next(k for k, x in enumerate(texts[f]) if x.startswith("\tsection\t"))
-            texts[f][at:at] = head
-        else:
-            texts[f][:0] = support.equates().rstrip("\n").split("\n") + head + [
-                f"\tsection\t.text.{f.split('.')[0].lower()},code"]
+def widen_out_of_range(texts: dict[str, list[str]], tmp: str, stats: Counter) -> bool:
+    """Assemble the production image in tmp; widen each sized branch vasm reports out
+    of range (the pads grew the gap past the sync image's size) one step. True when
+    one was widened (assemble again); a failure of any other kind raises."""
+    r = subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
+                        "program.s"], cwd=tmp, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False
+    hits = [OUT_OF_RANGE.match(x) for x in r.stdout.splitlines() + r.stderr.splitlines()]
+    hits = [h for h in hits if h]
+    widened = 0
+    for h in hits:
+        lines, k = texts.get(h.group(2)), int(h.group(1)) - 1
+        m = SIZED.match(lines[k]) if lines is not None and k < len(lines) else None
+        if m and m.group(2) in WIDER:
+            lines[k] = f"\t{m.group(1)}{WIDER[m.group(2)]}{m.group(3)}"
+            widened += 1
+    if not hits or widened != len(hits):
+        sys.stderr.write(r.stdout + r.stderr)
+        raise subprocess.CalledProcessError(r.returncode, r.args)
+    stats["branch widened across a pad"] += widened
+    return True
+
+
+SIZED = re.compile(r"^\t(b(?:ra|eq|ne|lt|gt|le|ge|cc|cs|hi|ls|mi|pl|vc|vs))(\.[sw])(\s.*)$")
+UNSIZED = re.compile(r"^\t(b(?:ra|eq|ne|lt|gt|le|ge|cc|cs|hi|ls|mi|pl|vc|vs))\s+([\w.]+)\s*(;.*)?$")
+LISTED = re.compile(r"^[0-9A-F]{2}:[0-9A-F]{8} ([0-9A-F]+)\s+(\d+): ")
+SUFFIX = {2: ".s", 4: ".w", 6: ".l"}
+
+
+def sync_only_gap(lines: list[str], k: int, target: str) -> bool:
+    """Only sync-image blocks, labels and comments lie between line k and `target`'s
+    label, and at least one block: production branches to the next line there."""
+    j, sync = k + 1, False
+    while j < len(lines):
+        x = lines[j].strip()
+        if x == f"ifd {emit.SYNC_SYMBOL}":
+            while j < len(lines) and lines[j].strip() != "endif":
+                j += 1
+            j, sync = j + 1, True
+            continue
+        if not emit.skippable(lines[j]):
+            return False
+        if emit.LABEL_ONLY.match(lines[j]) and lines[j].split(":")[0] == target:
+            return sync
+        j += 1
+    return False
+
+
+def sync_sizes(texts: dict[str, list[str]], modules: list[str], stats: Counter) -> None:
+    """Give each unsized branch of the module texts the size vasm chooses for it in
+    the sync image, so production assembles with fixed branch sizes: vasm 1.9 can run
+    out of passes sizing the production image (large modules with guarded copies),
+    while the sync image converges. Production removes only
+    sync-image code (`ifd` the sync symbol), so its distances are no longer and each size
+    stays in range; the sync image assembles as vasm sized it. Left unsized: a branch
+    vasm dropped (no bytes) and one whose gap is sync-only (production: next line)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for f, lines in texts.items():
+            (Path(tmp) / f).write_text("\n".join(lines) + "\n")
+        subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", f"-D{emit.SYNC_SYMBOL}=1",
+                        "-L", "p.lst", "-Lnf", "-o", "p.o", "program.s"], cwd=tmp, check=True)
+        size, src = {}, None
+        with open(Path(tmp) / "p.lst") as lst:
+            for x in lst:
+                if x.startswith("Source: "):
+                    src = x[len("Source: "):].strip().strip('"')
+                    continue
+                m = LISTED.match(x)
+                if m and src in modules:
+                    size[(src, int(m.group(2)) - 1)] = len(m.group(1)) // 2
+    for f in modules:
+        lines = texts[f]
+        for k, x in enumerate(lines):
+            m = UNSIZED.match(x)
+            if not m:
+                continue
+            n = size.get((f, k))
+            if n not in SUFFIX or sync_only_gap(lines, k, m.group(2)):
+                stats["branch left to vasm"] += 1
+                continue
+            lines[k] = f"\t{m.group(1)}{SUFFIX[n]} {m.group(2)}" + (f"\t{m.group(3)}" if m.group(3) else "")
+            stats["branch sized from the sync image"] += 1
 
 
 def write(out: Path, file: str, module: str, body: bytes) -> None:
@@ -322,26 +266,19 @@ def write(out: Path, file: str, module: str, body: bytes) -> None:
 def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, cfg.Unit], Counter, dict[str, Counter]]:
     units = program.units if program is not None else cfg.build()
     out.mkdir(parents=True, exist_ok=True)
-    # the other driver's build left its module files here (one build directory): moved
-    # aside, as a replaced output is (AGENTS.md), so the check sees this build's alone
-    for d in image.DRIVERS:
-        for f in (out / f"{d}.ir", out / f"{d}.s"):
-            if d != image.DRIVER and f.exists():
-                (out / ".replaced").mkdir(exist_ok=True)
-                f.replace(out / ".replaced" / f.name)
     proof = None
-    if program is None:
-        # I2/I8: the footprint proof on the program with loop heads only gives the
+    if program is None and units and IRQ_PROOF:
+        # The footprint proof on the program with loop heads only gives the
         # sync points (irq.Proof.sync_points); they are leaders of the generated one
-        proof = proved(units)
+        proof = irq.prove(emit.Program(units, sync={}), gen=True)
     prog = program if program is not None else emit.Program(
-        units, sync=proof.sync_points() if proof else {})
+        units, sync=proof.sync_points() if proof else {}, held=proof.held if proof else set())
     total, per = Counter(), {}
     files: list[str] = []
     texts: dict[str, list[str]] = {}
     for name, u in units.items():
         if not u.insns and not u.smc_entries:
-            continue  # no code in scope
+            continue  # a data-only module (DGROUP): no code
         write(out, f"{name}.ir", name, listing(u))
         lines, stats = prog.module_text(name)
         texts[f"{name}.s"] = lines
@@ -350,34 +287,37 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
         total.update(stats)
     files.append("support.s")
     texts["support.s"] = support.HELPERS.rstrip("\n").split("\n")
-    texts["program.s"] = (support.equates() + prog.program_text()).rstrip("\n").split("\n")
-    unit_heads(texts, files, {f"{m}.s": prog.unit_aliases(m) for m in per})
+    texts["program.s"] = (support.equates() + prog.program_text(files)).rstrip("\n").split("\n")
     pads = Counter()
+    if port.variant("sync_sizes"):
+        sync_sizes(texts, files[:-1], pads)
+        print(f"branches sized from the sync image {pads['branch sized from the sync image']}, "
+              f"left to vasm {pads['branch left to vasm']}")
     pad(texts, pads)
+    if pads["aligned label"]:
+        print(f"aligned labels {pads['aligned label']}, missed {pads['alignment missed']}; "
+              f"branches widened across a pad {pads['branch widened across a pad']}")
     total.update(pads)
-    for f in files:
-        module = SUPPORT if f == "support.s" else f.removesuffix(".s")
-        write(out, f, module, ("\n".join(texts[f]) + "\n").encode())
-    write(out, "program.s", PROGRAM, ("\n".join(texts["program.s"]) + "\n").encode())
+    for f in files[:-1]:
+        write(out, f, f.removesuffix(".s"), ("\n".join(texts[f]) + "\n").encode())
+    write(out, "support.s", SUPPORT, support.HELPERS.encode())
+    write(out, "program.s", PROGRAM, (support.equates() + prog.program_text(files)).encode())
     # the state-block equates for the native compute rows (compute_native.s)
     write(out, "equates.i", PROGRAM, support.equates().encode())
-    # D8/I8 sync points for the reference tracer (XWING_POLLS): DOSBox-X takes
+    # sync points for the reference tracer: the reference emulator takes
     # hardware interrupts only there, so the host can replay them exactly
-    polls = ("module,offset,kind\n" + "".join(
-        f"{m},0x{o:05x},{prog.sync[(m, o)]}\n" for m, o in sorted(prog.loop_heads))).encode()
-    (out / POLLS).write_bytes(polls)
-    # every poll set written, by its fingerprint (tests/host_run.py poll_problems: a
-    # reference recorded with another set stands where its run reached no point that
-    # differs)
-    POLL_SETS.mkdir(parents=True, exist_ok=True)
-    (POLL_SETS / f"{fnv(polls):016x}.csv").write_bytes(polls)
-    # R27 sites for tools/outline_sites.py: jcc, its fall-through range, target,
+    (out / POLLS).write_text("module,offset,kind\n" + "".join(
+        f"{m},0x{o:05x},{prog.sync[(m, o)]}\n" for m, o in sorted(prog.loop_heads)))
+    # the sync instructions emitted under rt_irq_hold (irq.Proof.check_atomic)
+    (out / HOLD).write_text("module,offset\n" + "".join(f"{m},0x{o:05x}\n" for m, o in sorted(prog.held)))
+    # outline sites for the port's outline tool: jcc, its fall-through range, target,
     # the instruction after whose run the range goes
     (out / OUTLINE).write_text("label,first,last,target,ends,place,outlined\n" + "".join(
         f"{lab},{a},{b},{t},{int(e)},{pl},{int(on)}\n"
-        for lab, (a, b, t, e, pl, on) in sorted(prog.outline_sites.items())))
+        for lab, (a, b, t, e, pl, on) in sorted(prog.outline_sites.items())
+        if not port.variant("outline_unfused") or lab not in prog.fused_jumps))
     if proof is not None:
-        # I2: the IRQ0 handler's footprint and every main-code access classified
+        # The IRQ0 handler's footprint and every main-code access classified
         # against it (translator/irq.py); a violation fails generation
         (out / FOOTPRINT).write_text("kind,class,first,last,access,where\n"
                                      + "".join(r + "\n" for r in proof.rows()))
@@ -385,17 +325,14 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
     return units, total, per
 
 
-AUDITED = ("spill", "full-flag materialization", "PF store", "AF store", "dispatcher exit",
-           "stop_unknown site")
+AUDITED = emit.LOWER_AUDITED + (("guarded copy audit excess",) if port.variant("audit_copies_apart") else ())
 
 
 def audit(total: Counter, per: dict[str, Counter]) -> int:
-    with AUDIT.open() as f:
-        rows = list(csv.DictReader(f))
-    # a row naming the build's driver replaces the shared row of its counter
-    expected = {r["counter"]: (int(r["expected"]), r["reason"]) for r in rows if not r["driver"]}
-    expected.update({r["counter"]: (int(r["expected"]), r["reason"]) for r in rows
-                     if r["driver"] == image.DRIVER})
+    expected = {}
+    if AUDIT.exists():     # no tests/audit.csv: every audited counter is expected 0
+        with AUDIT.open() as f:
+            expected = {r["counter"]: (int(r["expected"]), r["reason"]) for r in csv.DictReader(f)}
     cols = ("guest instructions", "68k lines", "CCR fused", "flag store", "flag merge",
             "flag load", "return check", "dispatcher exit", "stop_unknown site")
     print(f"{'module':13}" + "".join(f"{c.split()[0][:10]:>11}" for c in cols))
@@ -408,6 +345,9 @@ def audit(total: Counter, per: dict[str, Counter]) -> int:
         mark = "FAIL" if got > want else "ok" if got == want else "below (update tests/audit.csv)"
         bad += got > want
         print(f"audit {c:28} {got:7} expected {want:7} {mark}: {why}")
+    if port.variant("audit_copies_apart"):
+        print(f"guarded copies {total['guarded copy']}: {total['audited events in guarded copies']} "
+              "audited events, outside the totals above, each matched in the exact code")
     return bad
 
 
@@ -416,14 +356,16 @@ def coverage(units: dict[str, cfg.Unit]) -> int:
     executed = M.executed(traces)
     smc = image.smc_regions()
     hle = image.rows("hle.csv")
+    stubs = port.OPTIONS["overlays"] == "stubs"
     print(f"{'module':13} {'executed':>9} {'translated':>10} {'self-mod':>9} {'HLE':>5} {'unclass':>8}")
     bad = 0
     for name, u in units.items():
         starts = executed.get(name, set())
         tr = sm = hl = un = 0
         for off in starts:
-            if any(lo <= off <= hi for lo, hi in smc.get(name, ())):
-                sm += 1
+            if any(lo <= off <= hi for lo, hi in smc.get(name, ())) or \
+                    stubs and name == M.ROOT and M.STUBS[0] <= off < M.STUBS[1]:
+                sm += 1     # a self-modified region or an overlay stub cell (two forms)
             elif any(r["module"] == name and int(r["first"], 16) <= off <= int(r["last"], 16)
                      for r in hle):
                 hl += 1
@@ -435,6 +377,9 @@ def coverage(units: dict[str, cfg.Unit]) -> int:
         if starts:
             print(f"{name:13} {len(starts):9} {tr:10} {sm:9} {hl:5} {un:8}")
     print(f"HLE table entries: {len(hle)}; traces: {len(traces)} (counts are instruction starts)")
+    for msg in port.hook("coverage_checks")(traces):     # the port's own coverage rules
+        print(msg)
+        bad += 1
     return bad
 
 
@@ -442,11 +387,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--no-coverage", action="store_true")
-    ap.add_argument("--reprove", action="store_true", help="prove the IRQ0 footprint, cache or not")
+    ap.add_argument("--fresh", action="store_true",
+                    help="generate nothing: exit 1 unless every module in --out is generated from the "
+                         "current inputs (a ledger --tool: a stale build/gen stops a check)")
     args = ap.parse_args()
-    if args.reprove:
-        for old in PROOF_CACHE.glob("*.json"):
-            old.unlink()
+    if args.fresh:
+        from . import fresh
+        return fresh.main(args.out, inputs_digest)
     units, total, per = generate(args.out)
     failed = audit(total, per)
     if args.no_coverage:

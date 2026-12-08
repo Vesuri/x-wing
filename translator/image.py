@@ -1,32 +1,19 @@
-"""Module images and annotations (layout: tools/xwing_model.py).
-
-Copied from Secret Weapons of the Luftwaffe's translator/image.py (commit pinned in
-manifest/references.tsv) and adapted: X-Wing's model is tools/xwing_model.py and the
-translated scope is the root, the two overlay files and one music driver, DRIVER: the
-Sound Blaster setup's ADLIB_W.IMS (P10; translator/driver.py; owner, 2026-11-27: the
-AdLib setup is no longer supported), or with XWING_DRIVER=ADLIB.IMS the AdLib setup's.
-"""
+"""Proved module images (the port's image model, port.MODEL) and annotations."""
 
 from __future__ import annotations
 
 import csv
-import os
-import sys
 from collections import defaultdict
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "tools"))
-import xwing_model as M  # noqa: E402
+from . import port
+
+REPO = port.REPO
+M = port.MODEL
 
 ANNOTATIONS = REPO / "annotations"
-DRIVERS = ("ADLIB.IMS", "ADLIB_W.IMS")   # the drivers a build may translate
-DRIVER = os.environ.get("XWING_DRIVER") or "ADLIB_W.IMS"
-if DRIVER not in DRIVERS:
-    raise SystemExit(f"XWING_DRIVER={DRIVER}: not one of {' '.join(DRIVERS)}")
-SCOPE = (M.ROOT, "FRONTEND.OVL", "FLIGHT.OVL", DRIVER)
-# Map outputs (tools/sweep.py), which hold rows of every driver: no carrying over
-MAPPED = ("indirect.csv", "code-pointers.csv")
+SCOPE = M.SCOPE            # generated as 68020 code
+X86_SCOPE = M.X86_SCOPE    # decoded and lifted (gate 3)
 
 
 def load(ref: Path = M.REF) -> dict[str, M.Module]:
@@ -34,40 +21,69 @@ def load(ref: Path = M.REF) -> dict[str, M.Module]:
 
 
 def rows(name: str) -> list[dict]:
-    """An annotation file's rows for this build: a row whose `driver` column names a
-    driver applies to that driver's build only, and a row of a driver's code to that
-    driver's build only (ADLIB.IMS rows carry, below); in a build of another driver than
-    ADLIB.IMS, a hand-written row of ADLIB.IMS code applies to the same instruction of
-    DRIVER unless the file has a DRIVER row at the same offset (translator/driver.py carry)."""
-    with (ANNOTATIONS / name).open() as f:
-        out = [r for r in csv.DictReader(f) if r.get("driver") in (None, "", DRIVER)]
-    if name in MAPPED:      # targets in the driver the build does not translate are dropped
-        other = tuple(f"{d}+" for d in DRIVERS if d != DRIVER)
-        for r in out:
-            for col in ("switch_targets", "traced_targets"):
-                if r.get(col):
-                    r[col] = " ".join(x for x in r[col].split() if not x.startswith(other))
-        return out
-    if out and "module" in out[0]:      # another driver's own rows never apply
-        out = [r for r in out if r["module"] not in DRIVERS or r["module"] in (DRIVER, DRIVERS[0])]
-    if DRIVER == DRIVERS[0] or not out or "module" not in out[0]:
-        return out
-    from . import driver
-    # the row's key column and the code offsets it names (flags.csv: a PUSHF and its POPF)
-    key, cols = next((k, c) for k, c in (("offset", ("offset",)), ("first", ("first", "last")),
-                                          ("save", ("save", "restore")),
-                                          ("site", ("site",))) if k in out[0])
-    own = {r[key] for r in out if r["module"] == DRIVER}
-    keep = []
-    for r in out:
-        if r["module"] == DRIVERS[0]:
-            if r[key] in own:
-                continue
-            for col in cols:
-                driver.carry(int(r[col], 16))
-            r["module"] = DRIVER
-        keep.append(r)
-    return keep
+    """An annotation table's rows, as the port's annotation_rows hook gives them. A
+    missing file is an empty table unless the port's options require it
+    (port.required_annotations; the formats: the translator's ANNOTATIONS.md)."""
+    f = ANNOTATIONS / name
+    if not f.exists():
+        if name in port.required_annotations():
+            raise port.PortError(f"{f}: a required annotation file is missing")
+        return []
+    with f.open() as fh:
+        reader = csv.DictReader(fh)
+        got = [Row(f, reader.fieldnames or (), r) for r in reader]
+    return port.hook("annotation_rows")(name, got)
+
+
+class ColumnError(KeyError):
+    """An annotation row read by a column its file lacks."""
+
+    def __str__(self):
+        return self.args[0]
+
+
+class Row(dict):
+    """An annotation row: a missing column is a ColumnError naming the file, the
+    column and the columns it has (ANNOTATIONS.md gives each file's)."""
+
+    def __init__(self, file, columns, data):
+        super().__init__(data)
+        self.file, self.columns = file, tuple(columns)
+
+    def __missing__(self, key):
+        raise ColumnError(f"{self.file}: no column {key!r} (its columns: {', '.join(self.columns)})")
+
+
+# The overlay scheme (port.OPTIONS["overlays"]): with "stubs" the model's stub manager
+# (overlays, STUBS, root_code_segs, ROOT_CODE_END); with "none" no overlay, no stub
+# range, the root's code segments from the model's root_code_segs if it has one, else
+# the MZ entry's CS, and the root code's end from its code ranges.
+STUBBED = port.OPTIONS["overlays"] == "stubs"
+
+
+def overlays() -> list:
+    return M.overlays() if STUBBED else []
+
+
+def stubs() -> tuple[int, int]:
+    """The root offsets of the stub cells (empty without stubs)."""
+    return M.STUBS if STUBBED else (0, 0)
+
+
+def code_ranges(ovls: list) -> list:
+    return M.code_ranges(ovls=ovls) if STUBBED else M.code_ranges()
+
+
+def root_code_segs() -> list[int]:
+    if STUBBED or hasattr(M, "root_code_segs"):
+        return M.root_code_segs(M.image_file())
+    return [M.mz(M.REF / M.ROOT)[2][0]]
+
+
+def root_code_end(ranges: list) -> int:
+    if STUBBED:
+        return M.ROOT_CODE_END
+    return max(r.hi for r in ranges if r.module == M.ROOT)
 
 
 def smc_regions() -> dict[str, list[tuple[int, int]]]:
@@ -88,11 +104,64 @@ def smc_forms() -> dict[tuple[str, int, int], list[str]]:
     return out
 
 
-def runtime_bytes(traces: list[Path]) -> dict[str, bytes]:
+def form_len(form: str) -> int:
+    """Bytes of a form: hex with `ww` an operand word and `bb` an operand byte, or
+    `@OFFSET+LEN`, LEN bytes of the image at OFFSET (a code template in the original)."""
+    if form.startswith("@"):
+        return int(form.split("+")[1], 16)
+    return len(form.replace("ww", "0000").replace("bb", "00")) // 2
+
+
+def form_bytes(form: str, data: bytes) -> bytes:
+    """A form's bytes, operands as zeros (form_len)."""
+    if form.startswith("@"):
+        off, n = (int(x, 16) for x in form[1:].split("+"))
+        return bytes(data[off:off + n])
+    return bytes.fromhex(form.replace("ww", "0000").replace("bb", "00"))
+
+
+def form_operands(form: str) -> list[tuple[int, int]]:
+    """(position, bytes) of each run-time operand of a form (`ww` 2, `bb` 1)."""
+    out, pos = [], 0
+    for k in range(0, 0 if form.startswith("@") else len(form), 2):
+        tok = form[k:k + 2]
+        n = {"ww": 2, "bb": 1}.get(tok)
+        if n:
+            out.append((pos, n))
+        pos += n or 1
+    return out
+
+
+def guard_forms() -> dict[tuple[str, int, int], list[str]]:
+    """Self-modified regions whose longest form fills them: the image holds one of
+    the forms, decoded as code behind an entry guard (emit.py `guard_text`). None
+    under the smc_form_switch variant: every form region is entered as a whole."""
+    if port.variant("smc_form_switch"):
+        return {}
+    return {k: v for k, v in smc_forms().items() if max(map(form_len, v)) == k[2] - k[1] + 1}
+
+
+def walk_forms() -> dict[tuple[str, int, int], list[str]]:
+    """The other form regions: a cell walk (smc.py), never decoded from the image."""
+    g = guard_forms()
+    return {k: v for k, v in smc_forms().items() if k not in g}
+
+
+def walk_regions() -> dict[str, list[tuple[int, int]]]:
+    out: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for mod, lo, hi in walk_forms():
+        out[mod].append((lo, hi))
+    return out
+
+
+def runtime_bytes(traces: list[Path], scope: list[str] | None = None) -> dict[str, bytes]:
     """Module images as found in the first snapshot holding each self-modified region."""
+    scope = SCOPE if scope is None else scope
     out = {}
     mods = load()
     for name, spans in smc_regions().items():
+        if name not in scope:       # its regions wait until the module is in scope
+            continue
         for t in traces:
             for snap in sorted(t.glob("snap-*")):
                 res = M.residency(snap / "residency.csv")

@@ -272,7 +272,7 @@ dump binary memory @OUT@/sfx-starts.bin &rt_sfx_starts[0] &rt_sfx_starts[48]
 dump binary memory @OUT@/sfx-ticks.bin &rt_sfx_ticks[0] &rt_sfx_ticks[48]
 dump binary memory @OUT@/sfx-writes.bin &rt_sfx_writes[0] &rt_sfx_writes[48]"""
 def _layout():
-    from translator import driver   # the build's driver layout, as sfx.c has it
+    from port import driver   # the build's driver layout, as sfx.c has it
     return dict(driver.capture_layout())
 
 

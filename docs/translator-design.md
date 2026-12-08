@@ -10,6 +10,14 @@ commit that adapts it. Until then, its SWOTL-specific values do not describe X-W
 include `LOADSEG` 0822h, PLINK, RTSVGA, SPAZ, the INT 33h frame boundary, guest offsets
 and sizes. Links in the copied text name SWOTL's docs.
 
+`translator/` is now AmigaXDev's shared x86 translator (owner decision 2026-12-08), vendored
+unedited at the commit `translator/VENDOR` records (`python3 -m amigaxdev.x86tr sync`, checked by
+`x86tr verify` in `make gen-check`). X-Wing's facts for it are `port/` (the model's contract
+names, the options, the build's music driver, the interrupt proof's driver tables) and
+`annotations/` (`modules.csv` and `irq-ports.csv` among them). A translator fix is made in
+AmigaXDev, checked across the ports there, and synced in; the runtime stays X-Wing's. The
+sections below describe the translator's history in this port.
+
 P3 copied `translator/` whole and adapted the front end: `image.py`, `decode.py`,
 `sem.py` and `cfg.py` (rows below). P4 adapted the back end to X-Wing:
 - `lower.py`: the 80186 forms; relocated words add their module's load segment
@@ -348,19 +356,10 @@ diffs directly); relocated words in instructions are emitted as
   equates, a section, imports and exports of the labels the other files or the
   runtime's natives use), header = SHA-256 of translator sources, annotations and
   input image (`make gen-fresh`; `make gen-check` also regenerates and requires
-  byte-identical output). The IRQ0 proof's outputs (sync points, footprint rows) are
-  kept in `build/irq-proof` by a digest of the same inputs and taken from there by a
-  generation with that digest (`proved`, `make t-proof-cache` and its sabotage);
-  `python3 -m translator.gen --reprove` proves regardless. The handler's footprint
-  (`irq.Handler.run`, 321 of the proof's 342 s, MEASURED 2026-12-05) is kept apart in
-  `build/irq-proof/handler` by what it reads (`footprint_key`): the translator sources,
-  `tools/xwing_model.py`, the modules, the driver, the annotations but `hle.csv`, and a
-  digest of the program's graph (instructions, CS, far targets, successors, return
-  sites, dispatch and indirect rows); the HLE hooks it passes are taken from the
-  program's rows apart (`irq.with_hooks`). A compute row's change proves the main code
-  against the kept footprint: with the getc_loop row removed the proof's outputs equal a
-  fresh proof's, and a generation after the change took 30.7 s, its `build/gen` equal to
-  the full proof's (MEASURED, 2026-12-05). `tools/assemble_gen.py`
+  byte-identical output). The interrupt proof's handler runs are kept in
+  `build/irq-cache` by all they read (AmigaXDev's shared translator, `translator/irqcache.py`:
+  the irq module and the modules it calls, `port/`, the model, the annotation files it names,
+  hle.csv among them, and the program's graph); its test is AmigaXDev's. `tools/assemble_gen.py`
   assembles the units apart (`vasm -Felf`) and combines them in link order with
   `ld -r` into the `program.o` linked with the runtime: `make host`
   (`build/host/xwing.elf`), `make amiga`; both check only `gen-fresh`. It keeps each
@@ -920,7 +919,7 @@ Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Lu
   effect runs the driver's own commands and timer handler as `tools/sfx_capture.py`
   describes. The driver's layout (its handler, DS, sound table, queue, players, voices
   and OPL shadow) is the build's driver's, read from its own code by the translator
-  (`translator/driver.py` `CAPTURE`, each value at an instruction the two drivers share,
+  (`port/driver.py` `CAPTURE`, each value at an instruction the two drivers share,
   emitted as `driver_layout`), for the runtime and the oracle alike. Its
   writes go to `rt_sfx_capture` (`rt_out8` while `rt_sfx_capturing`), not the chip;
   then the driver's memory, the payload area and the OPL index are restored. MEASURED

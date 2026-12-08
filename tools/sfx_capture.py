@@ -5,7 +5,7 @@ The original music driver of the build (XWING_DRIVER: ADLIB.IMS, or ADLIB_W.IMS,
 FM code is ADLIB.IMS's) runs under Unicorn x86 from a memory image with the driver
 initialised and its sound table holding the music and SFXADL.LFD's effects (default: the
 m13-mission-flight reference snapshot of that driver's machine). Its layout is read from
-its own code (translator/driver.py CAPTURE; ADLIB.IMS's values below). Per id, from that image: stop all (command 0Bh),
+its own code (port/driver.py CAPTURE; ADLIB.IMS's values below). Per id, from that image: stop all (command 0Bh),
 start (08h) and set its group (10h, as FLIGHT.OVL+18A3C), then the driver's INT 08h
 handler at its PIT rate until status (0Dh) reads 0 or 8 s. The request queue is emptied
 first and, before each tick, the
@@ -43,7 +43,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO))
 import uc as U  # noqa: E402
-from translator import driver as drv  # noqa: E402
+from port import driver as drv  # noqa: E402
 
 RUNS = REPO / "ref/dosbox/runs"
 OUT = REPO / "tmp/sound"

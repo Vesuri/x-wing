@@ -1,6 +1,6 @@
 """The music driver a build translates and the driver addresses its proofs name.
 
-A build translates one driver (image.DRIVER, environment XWING_DRIVER): ADLIB.IMS, the
+A build translates one driver (port.DRIVER, environment XWING_DRIVER): ADLIB.IMS, the
 AdLib setup's, by default, or ADLIB_W.IMS, the Sound Blaster setup's (P10), which the game
 loads at the same segment (DRVSEG, MEASURED). ADLIB_W.IMS is ADLIB.IMS with the Sound
 Blaster's voice code added: below SHARED its code is ADLIB.IMS's instruction for
@@ -22,11 +22,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from . import image
-from .decode import DecodeError, Imm, Insn, Mem, Rel, decode
+from . import DRIVER
 
 BASE = "ADLIB.IMS"            # the driver the annotations and proofs were written for
-DRIVER = image.DRIVER
 SHARED = 0x4C28               # ADLIB.IMS's code below this is ADLIB_W.IMS's at the same offset
 TAIL = (0x4C28, 0x4CFE, 0x272)  # ADLIB.IMS's arithmetic helpers moved to +0272h (DERIVED: bytes)
 
@@ -37,23 +35,25 @@ class DriverError(Exception):
 
 @lru_cache(maxsize=None)
 def _data(name: str) -> bytes:
+    from translator import image
     return image.load()[name].data
 
 
-def _insn(name: str, off: int) -> Insn:
+def _insn(name: str, off: int):
+    from translator.decode import DecodeError, decode
     try:
         return decode(_data(name), off, off)
     except DecodeError as e:
         raise DriverError(f"{name}+{off:05X}: {e}") from None
 
 
-def _kinds(n: Insn) -> tuple:
+def _kinds(n) -> tuple:
     return (n.op, n.size, n.width, n.cc, n.rep, n.seg,
             tuple((type(o).__name__, getattr(o, "name", None), getattr(o, "base", None),
                    getattr(o, "index", None), getattr(o, "seg", None)) for o in n.operands))
 
 
-def same(off: int) -> Insn:
+def same(off: int):
     """The selected driver's instruction at a BASE code offset, checked to be the same
     operation on the same operand kinds (values may differ)."""
     if DRIVER == BASE:
@@ -73,6 +73,7 @@ def value(off: int, old: int) -> int:
     w = same(off)
     if DRIVER == BASE:
         return old
+    from translator.decode import Imm, Mem, Rel
     a = _insn(BASE, off)
     hits = []
     for p, q in zip(a.operands, w.operands):
@@ -115,7 +116,8 @@ CAPTURE = (
 def driver_bytes(name: str = DRIVER) -> int:
     """The driver's image and minimum allocation, from its MZ header, in paragraphs' bytes."""
     import struct
-    head = (image.M.REF / name).read_bytes()[:12]
+    from . import MODEL
+    head = (MODEL.REF / name).read_bytes()[:12]
     last, pages, _, hdr, minalloc = struct.unpack_from("<HHHHH", head, 2)
     size = pages * 512 - (512 - last if last else 0) - hdr * 16
     return (size + minalloc * 16 + 15) & ~15

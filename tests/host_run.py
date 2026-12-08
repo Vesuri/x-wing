@@ -58,6 +58,7 @@ import pickle
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -69,11 +70,12 @@ import rep_replay  # noqa: E402
 import irq_monitor  # noqa: E402
 import host_resume  # noqa: E402
 from translator import emit, image  # noqa: E402
+import port  # noqa: E402
 import reference as R  # noqa: E402  tools/reference.py: the milestone table's sites and keys
 import seeds  # noqa: E402
 
 REPO = image.REPO
-DRIVER = image.DRIVER               # the build's music driver (translator/image.py)
+DRIVER = port.DRIVER                # the build's music driver (port/__init__.py)
 DRV = emit.TAG[DRIVER]              # its labels' prefix
 SB = DRIVER == "ADLIB_W.IMS"        # the Sound Blaster build: SB references (P10)
 # the installation the guest reads, configured for the Sound Blaster (tools/pc_run.py),
@@ -82,6 +84,7 @@ INSTALL = image.M.REF
 ELF = REPO / "build/host/xwing.elf"
 MEM = 0x01000000          # flat map: code, data, stack, guest RAM
 STACK_TOP = 0x00FF0000
+WATCH_S = 0.5             # how often the run's CPU-time limit is checked (s)
 HEAP_BYTES = 0x00500000   # plat_alloc (Host: the free spans)
 BLOCK = 0x00800000        # src/platform/host/host.c HOST_BLOCK
 GUEST_BYTES = 0x110000
@@ -1820,11 +1823,29 @@ class Host:
         self.e.reg_write(U.M68K["sr"], 0x2700)
         self.e.reg_write(U.M68K["a7"], STACK_TOP)
         self.halted = False
-        deadline = time.monotonic() + timeout
+        # The limit counts this process's CPU time, not wall time, so load from other
+        # work cannot time a run out. Unicorn's timeout is wall time (CLOCK_MONOTONIC),
+        # and a run restarted at its pc after it is not the same run (MEASURED: m01
+        # differs with 10 s slices, matches without), so the emulation has no timeout:
+        # a watcher stops it once the process's CPU time passes the limit.
+        deadline = time.process_time() + timeout
+        self.cpu_out = False
+        done = threading.Event()
+
+        def watch() -> None:
+            while not done.wait(WATCH_S):
+                if time.process_time() >= deadline:
+                    self.cpu_out = True
+                    self.e.stop()
+                    return
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
         begin = self.entry
         while True:
-            left = max(1, int((deadline - time.monotonic()) * 1_000_000))
-            err = self.e.start(begin, 0xFFFFFFFF, timeout_us=left)
+            err = self.e.start(begin, 0xFFFFFFFF)
+            if self.cpu_out:
+                break
             if not err and self.save_due:       # at the resume point: save, go on there
                 self.save_due = False
                 begin = self.r("pc")
@@ -1836,7 +1857,9 @@ class Host:
                 begin = self.resume_now()
                 continue
             break
-        self.timed_out = self.e.timed_out()
+        done.set()
+        watcher.join()
+        self.timed_out = self.cpu_out
         if err:
             print(f"unicorn error {U.uc.uc_strerror(err).decode()} pc={self.r('pc'):x}")
             self.exit = -1
@@ -2324,7 +2347,7 @@ def sfx_plants(path: Path) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--milestone", default="m01-logo")
-    ap.add_argument("--timeout", type=int, default=1800, help="seconds of emulation before failing")
+    ap.add_argument("--timeout", type=int, default=1800, help="CPU seconds of emulation before failing (time.process_time)")
     ap.add_argument("--amiga", type=Path, help="also check this A1200-model capture")
     ap.add_argument("--label", action="store_true", help="print the milestone's label and exit")
     ap.add_argument("--sb-race", action="store_true",
@@ -3104,7 +3127,7 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     if h.stopped_at != label:
         problems.append(f"milestone label {label} not reached (exit {h.exit}, pc={h.r('pc'):x}"
                         f"{', ' + h.log[-1] if h.log else ''}"
-                        f"{f', the {timeout} s timeout, host sleep included' if h.timed_out else ''})")
+                        f"{f', the {timeout} s CPU-time limit' if h.timed_out else ''})")
     problems += h.services.finish(h.stopped_at == label)
     if h.services.dead_bytes:
         print(f"services: {h.services.dead_bytes} register bytes loaded from dead stack differ "

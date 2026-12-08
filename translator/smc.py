@@ -1,21 +1,21 @@
-"""D16: a self-modified region as a run-time cell walk (option c), with a
-cell cache (D3, open-work 32).
+"""A self-modified region as a run-time cell walk (option c), with a
+cell cache.
 
 The region's writers produce a closed set of cell forms
 (annotations/self-modifying.csv, kind `form`): opcode bytes fixed, `ww` a
 word operand patched at run time. The exact walk (`_x`) starts at the entry
-IP in d7, matches the guest bytes at each cell (descending in host memory,
-D1; a0 one byte below the cell's first byte, so its first word is (a0))
+IP in d7, matches the guest bytes at each cell (descending in host memory;
+a0 one byte below the cell's first byte, so its first word is (a0))
 against the forms, runs the matched form with its operand words read from
 guest RAM and returns at the planted RET; any other byte, or a cell past the
 region, stops (rt_stop_unknown). Each form's text is checked against the
 decoder, so the lowering below is the lowering of the decoded instruction
-with the run-time operand. Mov cells run as a counted run (R7): the mov
+with the run-time operand. Mov cells run as a counted run: the mov
 cells that fit before the bound are counted once, and each cell is still
 matched from guest RAM when it runs (one long read: opcode word low,
 operand word high); the first other cell leaves the run for the other forms.
 
-The walk itself runs cached cells (D3). A cell is matched once, from the
+The walk itself runs cached cells. A cell is matched once, from the
 guest bytes, when a walk first reaches it (`_decode`: mov and reload cells
 up to the bound, a cached cell, a RET or any other byte); its bytes are then
 covered (`_cov`: the first byte's value at a cell start, 1 inside). A mov
@@ -28,12 +28,10 @@ byte:
   region's store hook (`_wb`, `_ww`; lower.code_store): a RET at a cell
   start becomes the walk's stop (`_plant`, one at a time), the cell's first
   byte back ends it, any other change drops the cache (`_plant` 0).
-- A DS, ES or SS value whose 64 KiB window reaches a region (inside the
-  segment window: at or above its low segment, below its limit) drops every
-  cache (`smc_expose`) at each segment load
+- A DS, ES or SS value whose 64 KiB window reaches a region (below the
+  segment limit) drops every cache (`smc_expose`) at each segment load
   (lower.putseg, the reload cells, the runtime's register reload); a reload
-  that does so continues exactly. A reload of D001h or above also copies in the
-  EMS frame pages DS meets (ems_check, rt_ems_seg). Runtime stores into a region do the same
+  that does so continues exactly. Runtime stores into a region do the same
   (runtime.h rt_wrote).
 - A dropped cache is cleared at the next walk entry with no segment
   reaching a region; until then walks are exact. So a valid cache means no
@@ -42,10 +40,6 @@ Bytes that are not covered are read when a walk reaches them: a RET there
 returns, another byte is decoded or walked exactly.
 No poll point: the block has no loop, and the reference takes no
 interrupt inside it.
-
-Copied from Secret Weapons of the Luftwaffe's translator/smc.py (commit pinned in
-manifest/references.tsv). X-Wing's region lies above the first 64 KiB, so the
-segment check is a window (low segment, limit) instead of a limit alone.
 """
 
 from __future__ import annotations
@@ -82,46 +76,23 @@ def _mov_run(code: bytes, bound: str, other: str) -> list[str]:
                         [f"\tbra {other}"] if other == ".stop" else [])   # else falls into .f1
 
 
-def _reload_cell(base: str, window: tuple[int, int]) -> list[str]:
+def _reload_cell(base: str, limit: int) -> list[str]:
     def word(p: int, dst: str) -> list[str]:      # CS word operand at cell byte p
         return ["\tmoveq #0,d7", f"\tmove.w -{p}(a0),d7", "\tneg.l d7",
                 f"\tmove.w (-{base}-1,a6,d7.l),{dst}"]
     return (word(3, "d3") + word(8, "d7")
-            + ["\tand.l #$ffff,d7", "\tmove.w d7,G_DS(a6)"] + expose_check("d7", window, ".rk")
-            + ems_check("d7", ".re")
+            + ["\tand.l #$ffff,d7", "\tmove.w d7,G_DS(a6)"] + expose_check("d7", limit, ".rk")
             + ["\tlsl.l #4,d7", "\tlea -$7fff(a6),a3", "\tsuba.l d7,a3", "\tlea -10(a0),a0"])
 
 
-def expose_check(reg: str, window: tuple[int, int], skip: str) -> list[str]:
+def expose_check(reg: str, limit: int, skip: str) -> list[str]:
     """A segment value in `reg` whose window reaches a region drops the caches."""
-    lo, limit = window
     if not limit:
         return []
-    low = [f"\tcmp.w #{hx(lo)},{reg}", f"\tbcs.s {skip}"] if lo else []
-    return [f"\tcmp.w #{hx(limit)},{reg}", f"\tbcc.s {skip}", *low, "\tjsr smc_expose", f"{skip}:"]
+    return [f"\tcmp.w #{hx(limit)},{reg}", f"\tbcc.s {skip}", "\tjsr smc_expose", f"{skip}:"]
 
 
-def ems_check(reg: str, skip: str) -> list[str]:
-    """A DS load of D001h or above: the frame pages its window meets are copied
-    in (lower.putseg's EMS check, ems.c rt_ems_segments)."""
-    return [f"\tcmp.w #$d001,{reg}", f"\tbcs.s {skip}", "\tjsr rt_ems_seg", f"{skip}:"]
-
-
-def window_reset(label: str, window: tuple[int, int]) -> list[str]:
-    """A dropped cache is cleared only when no segment register reaches a region:
-    to the exact walk (`label`_x) while one does. d6 scratch."""
-    lo, limit = window
-    if not lo:
-        return [x for s in ("G_DS", "G_ES", "G_SS")
-                for x in (f"\tcmp.w #{hx(limit)},{s}(a6)", f"\tbcs {label}_x")]
-    out = []
-    for k, s in enumerate(("G_DS", "G_ES", "G_SS")):
-        out += [f"\tmove.w {s}(a6),d6", f"\tcmp.w #{hx(limit)},d6", f"\tbcc.s .r{k}",
-                f"\tcmp.w #{hx(lo)},d6", f"\tbcc {label}_x", f".r{k}:"]
-    return out
-
-
-def _ret_cell(base: str, window: tuple[int, int]) -> list[str]:
+def _ret_cell(base: str, limit: int) -> list[str]:
     return ["\tmove.w -1(a2,d4.w),d7", "\tsubq.w #2,d4", "\trts"]
 
 
@@ -195,8 +166,7 @@ def tables(label: str, first_ip: int, last_ip: int) -> list[str]:
     clear."""
     n = (span(first_ip, last_ip) + 3) & ~3
     return ["\tcnop\t0,4", f"{label}_rec:\tds.l\t{n}", "\tds.l\t1", f"{label}_cov:\tds.b\t{n}",
-            f"{label}_tmp:\tds.w\t{n // 4 + 1}", f"{label}_plant:\tds.w\t1",
-            f"{label}_lo:\tds.w\t1", f"{label}_hi:\tds.w\t1"]
+            f"{label}_tmp:\tds.w\t{n // 4 + 1}", f"{label}_plant:\tds.w\t1"]
 
 
 def expose(labels: list[str]) -> list[str]:
@@ -207,18 +177,17 @@ def expose(labels: list[str]) -> list[str]:
 
 
 def walk(label: str, cs: str, first_ip: int, last_ip: int, forms: list[str],
-         window: tuple[int, int] = (0, 0)) -> list[str]:
+         limit: int = 0) -> list[str]:
     """Cell walk of one region: d7 = entry IP (zero-extended); called with the
-    guest return IP pushed, like the call target it replaces. `window`: the
-    lowest segment whose window reaches a region and the lowest above it that
-    reaches none (limit 0: no cache)."""
-    if not window[1] or set(forms) != CACHED:
-        return exact(label, cs, first_ip, last_ip, forms, window)
-    return cached(label, cs, first_ip, last_ip, window) + exact(
-        f"{label}_x", cs, first_ip, last_ip, forms, window)
+    guest return IP pushed, like the call target it replaces. `limit`: the
+    lowest segment whose window reaches no region (0: no cache)."""
+    if not limit or set(forms) != CACHED:
+        return exact(label, cs, first_ip, last_ip, forms, limit)
+    return cached(label, cs, first_ip, last_ip, limit) + exact(
+        f"{label}_x", cs, first_ip, last_ip, forms, limit)
 
 
-def cached(label: str, cs: str, first_ip: int, last_ip: int, window: tuple[int, int]) -> list[str]:
+def cached(label: str, cs: str, first_ip: int, last_ip: int, limit: int) -> list[str]:
     """The walk over cached cells (module docstring). Registers: d0 AL, d1
     7FFFh - BX (AL in each byte while a run is stored by longs), d2 the stop
     (offset of the planted RET, FFFFh none), d3 BX, d7 the offset of the cell,
@@ -232,7 +201,7 @@ def cached(label: str, cs: str, first_ip: int, last_ip: int, window: tuple[int, 
     rel, rfixed = _parse(RELOAD)
     save = "d1-d2/d5/a4"
     ret = f"{label}_ret"
-    lines = [f"{ret}:\tmovem.l (sp)+,{save}"] + _ret_cell(base, window) + [
+    lines = [f"{ret}:\tmovem.l (sp)+,{save}"] + _ret_cell(base, limit) + [
              f"{label}:\t; self-modified cells {first_ip:04X}..{last_ip:04X} (D16): cell cache (D3)",
              f"\tmove.w {label}_plant,d6", f"\tbeq {label}_reset",
              f"{label}_go:\tsub.w #{hx(first_ip)},d7", f"\tcmp.w #{hx(last + 1)},d7", f"\tbcc {label}_xo",
@@ -269,11 +238,9 @@ def cached(label: str, cs: str, first_ip: int, last_ip: int, window: tuple[int, 
               ".reload:\tmoveq #0,d5", "\tmove.w d6,d5", "\tneg.l d5",
              f"\tmove.w (-{base}-1,a6,d5.l),d3", "\tmoveq #0,d5", "\tmove.w (6,a0,d7.w*4),d5",
              "\tneg.l d5", "\tmoveq #0,d6", f"\tmove.w (-{base}-1,a6,d5.l),d6",
-             "\tmove.w d6,G_DS(a6)", "\tmove.w d6,d5", *ems_check("d5", ".e2"), "\tlsl.l #4,d6", "\tlea -$7fff(a6),a3",
+             "\tmove.w d6,G_DS(a6)", "\tmove.w d6,d5", "\tlsl.l #4,d6", "\tlea -$7fff(a6),a3",
              "\tsuba.l d6,a3", "\tmove.w #$7fff,d1", "\tsub.w d3,d1", f"\tadd.w #{len(rel)},d7",
-             f"\tcmp.w #{hx(window[1])},d5", "\tbcc .next",
-             *([f"\tcmp.w #{hx(window[0])},d5", "\tbcs .next"] if window[0] else []),
-             "\tjsr smc_expose", "\tbra.s .xo",
+             f"\tcmp.w #{hx(limit)},d5", "\tbcc .next", "\tjsr smc_expose", "\tbra.s .xo",
              # no record: inside a cached cell (exact), a RET, or cells to decode
              f".miss:\tlea {label}_cov,a4", "\ttst.b (a4,d7.w)", "\tbne.s .xo",
              f"\tlea (-{lin},a6),a4", "\tsuba.w d7,a4", f"\tcmp.b #{hx(_parse(RET)[0][0])},(a4)",
@@ -282,28 +249,15 @@ def cached(label: str, cs: str, first_ip: int, last_ip: int, window: tuple[int, 
              ".s0:\tmoveq #-1,d2", "\tbra .s1"]     # the planted RET lies before the entry
     lines += [f"{label}_xo:\tadd.w #{hx(first_ip)},d7", f"\tbra {label}_x",
               # a dropped cache: cleared when no segment reaches a region
-              f"{label}_reset:", *window_reset(label, window), *_clear(label, n),
-              "\tmoveq #-1,d6", f"\tmove.w #$ffff,{label}_plant", f"\tbra {label}_go"]
-    lines += _decode(label, lin, last, mov, rel, rfixed, n)
+              f"{label}_reset:\tcmp.w #{hx(limit)},G_DS(a6)", f"\tbcs {label}_x",
+              f"\tcmp.w #{hx(limit)},G_ES(a6)", f"\tbcs {label}_x",
+              f"\tcmp.w #{hx(limit)},G_SS(a6)", f"\tbcs {label}_x",
+              f"\tlea {label}_rec,a0", f"\tmove.w #{hx(n * 5 // 4)},d6",
+              ".c:\tclr.l (a0)+", "\tdbra d6,.c", "\tmoveq #-1,d6", f"\tmove.w #$ffff,{label}_plant",
+              f"\tbra {label}_go"]
+    lines += _decode(label, lin, last, mov, rel, rfixed)
     lines += _hooks(label, lin, span(first_ip, last_ip))
     return lines
-
-
-def _clear(label: str, n: int) -> list[str]:
-    """Clear what the decodes wrote since the last clear: records and cover bytes
-    of the offsets from `_lo` up to `_hi` (`_decode`: `_lo` holds n - the lowest
-    offset, so both start at 0, nothing decoded), the cover bytes by whole longs.
-    Keeps every register but d6 and a0."""
-    return ["\tmovem.l d0-d1,-(sp)", f"\tmove.w #{hx(n)},d1", f"\tsub.w {label}_lo,d1",
-            f"\tmove.w {label}_hi,d0", "\tsub.w d1,d0", "\tble.s .cx",
-            f"\tlea {label}_rec,a0", "\tlea (a0,d1.w*4),a0", "\tbsr.s .cl",
-            f"\tmove.w {label}_hi,d0", "\taddq.w #3,d0", "\tlsr.w #2,d0", "\tlsr.w #2,d1",
-            "\tsub.w d1,d0", f"\tlea {label}_cov,a0", "\tlea (a0,d1.w*4),a0", "\tbsr.s .cl",
-            f".cx:\tclr.l {label}_lo", "\tmovem.l (sp)+,d0-d1", "\tbra.s .cz",
-            # d0 longs (> 0) from a0 up, eight at a time after the remainder
-            ".cl:\tmoveq #7,d6", "\tand.w d0,d6", "\tlsr.w #3,d0", "\tneg.w d6",
-            "\tjmp .ce(pc,d6.w*2)"] + [".cc:\tclr.l (a0)+"] + ["\tclr.l (a0)+"] * 7 + [
-            ".ce:\tdbra d0,.cc", "\trts", ".cz:"]
 
 
 def _fixed_checks(code: bytes, fixed: list[int], miss: str) -> list[str]:
@@ -321,8 +275,7 @@ def _fixed_checks(code: bytes, fixed: list[int], miss: str) -> list[str]:
     return out
 
 
-def _decode(label: str, lin: str, last: int, mov: bytes, rel: bytes, rfixed: list[int],
-            n: int) -> list[str]:
+def _decode(label: str, lin: str, last: int, mov: bytes, rel: bytes, rfixed: list[int]) -> list[str]:
     """Match cells from offset d7 (not covered) while each is a mov or reload
     cell starting by the bound whose bytes are not covered; then each new mov
     cell's run end, last first, and the runs of the cells before d7 that now
@@ -347,10 +300,7 @@ def _decode(label: str, lin: str, last: int, mov: bytes, rel: bytes, rfixed: lis
                "\tmove.w #$0101,(8,a1,d5.w)", "\tmoveq #-1,d0", f"\tmove.w {-w1 - 1}(a4),d0",
                "\tmove.l d0,(a2,d5.w*4)", f"\tmove.w {-w2 - 1}(a4),(6,a2,d5.w*4)",
                f"\tadd.w #{len(rel)},d5", "\tbra .dl",
-               # the extent the next clear covers (_clear)
-               f".de:\tcmp.w {label}_hi,d5", "\tbls.s .eh", f"\tmove.w d5,{label}_hi",
-               f".eh:\tmove.w #{hx(n)},d6", "\tsub.w d7,d6", f"\tcmp.w {label}_lo,d6", "\tbls.s .el",
-               f"\tmove.w d6,{label}_lo", ".el:\tcmpa.l a3,a5", "\tbeq.s .dx",
+               ".de:\tcmpa.l a3,a5", "\tbeq.s .dx",
                ".df:\tmove.w -(a5),d6", "\tbsr.s .chain", "\tcmpa.l a3,a5", "\tbne.s .df",
                "\tmove.w d7,d6",
                ".do:\tsubq.w #4,d6", "\tbmi.s .dx", "\ttst.l (a2,d6.w*4)", "\tble.s .dx",
@@ -384,7 +334,7 @@ def _hooks(label: str, lin: str, n: int) -> list[str]:
 
 
 def exact(label: str, cs: str, first_ip: int, last_ip: int, forms: list[str],
-          window: tuple[int, int] = (0, 0)) -> list[str]:
+          limit: int = 0) -> list[str]:
     """The exact cell walk (module docstring); entered like the walk."""
     base = f"({cs})*16"
     lines = [f"{label}:\t; self-modified cells {first_ip:04X}..{last_ip:04X} (D16)",
@@ -411,10 +361,103 @@ def exact(label: str, cs: str, first_ip: int, last_ip: int, forms: list[str],
             else:
                 lines += [f"\tcmp.b #{hx(code[off])},{1 - off}(a0)", f"\tbne {nxt if p == 0 else '.stop'}"]
                 p += 1
-        body = FORMS[form][1](base, window)
+        body = FORMS[form][1](base, limit)
         lines += body
         if body[-1] != "\trts":
             lines.append("\tbra .cell")
     lines += [".stop:", "\tmove.l a6,d7", "\tsub.l a0,d7", f"\tsub.l #{base}+1,d7",
               f"\tmove.l #{cs},d6", "\tjmp rt_stop_unknown"]
     return lines
+
+
+# -- the exact walk over a region's listed cells ------------------------------
+def vga_run(label: str, cs: str, first_ip: int, last_ip: int, st: str, stride: int) -> list[str]:
+    """A run of `movsb; add si,stride-1` cell pairs (4 code bytes each)
+    from the walk's IP, in a copy where no flag is live, as one strided copy to one
+    VGA plane: a planar row copy that stores every fourth byte of a row to one
+    plane. Entered at the walk's entry (`{st}_ip` set); falls into
+    `{label}_cell` with the IP, SI and DI past the pairs it ran, or unchanged.
+    Each pair's bytes are matched from guest RAM (one long), so the run is the
+    cells' own instructions: the MOVSB as lower.vga_byte stores it (DF clear,
+    ES = A000h, DS wholly outside the window, a plain one-plane store:
+    rt_vga_plane1), each group of the cells written marked, the planes dirty, SI
+    stepped by `stride` and DI by 1 a pair; DI must not wrap (else the cells run
+    one by one). The walk's stores reach no guest RAM, so the bytes matched are the
+    bytes run. Saves d1; d6, d7, a0 scratch as in the cells' lowerings."""
+    if not 1 <= stride <= 8:
+        raise LowerError(f"vga run: stride {stride}")
+    base = f"({cs})*16"
+    pair = 0xa4 | 0x83 << 8 | 0xc6 << 16 | (stride - 1) << 24   # bytes ip..ip+3, descending
+    cell = f"{label}_cell"
+    return ["\ttst.b G_DF(a6)", f"\tbne {cell}", "\tcmp.w #$a000,G_ES(a6)", f"\tbne {cell}",
+            "\tmove.w G_DS(a6),d7", "\tsub.w #$9001,d7", "\tcmp.w #$1fff,d7", f"\tbcs {cell}",
+            "\ttst.l rt_vga_plane1", f"\tbeq {cell}",
+            "\tmoveq #0,d7", f"\tmove.w {st}_ip,d7", f"\tcmp.w #{hx(first_ip)},d7", f"\tblo {cell}",
+            f"\tmove.w #{hx(last_ip - 3)},d6", "\tsub.w d7,d6", f"\tbcs {cell}",
+            f"\tlea (-{base}-1,a6),a0", "\tsuba.l d7,a0", "\tlsr.w #2,d6",
+            "\tmove.l d1,-(sp)", "\tmoveq #0,d1",
+            f"{label}_rs:\tcmp.l #{hx(pair)},-2(a0)", f"\tbne.s {label}_rc", "\taddq.w #1,d1",
+            "\tsubq.l #4,a0", f"\tdbra d6,{label}_rs",
+            f"{label}_rc:\ttst.w d1", f"\tbeq {label}_rx",
+            "\tmove.w a5,d6", "\tadd.w d1,d6", f"\tbcs {label}_rx",
+            "\tmovea.l rt_vga_plane1,a0", "\tmoveq #0,d6", "\tmove.w a5,d6", "\tlea 0(a0,d6.l*4),a0",
+            "\tmove.w #$7fff,d7", "\tsub.w a4,d7", "\tmove.w d1,d6", "\tsubq.w #1,d6",
+            f"{label}_copy_ega:\tmove.b 0(a3,d7.w),(a0)", "\taddq.l #4,a0", f"\tsubq.w #{stride},d7",
+            f"\tdbra d6,{label}_copy_ega",
+            # the groups of DI .. DI + n - 1
+            "\tmoveq #0,d7", "\tmove.w a5,d7", "\tmove.w d7,d6", "\tadd.w d1,d6", "\tsubq.w #1,d6",
+            "\tlsr.w #3,d6", "\tlsr.w #3,d7", "\tsub.w d7,d6", "\tlea rt_vga_blocks,a0",
+            f"{label}_rg:\tst 0(a0,d7.w)", "\taddq.w #1,d7", f"\tdbra d6,{label}_rg",
+            "\tst rt_vga_dirty", "\tadda.w d1,a5", "\tmove.w d1,d6", f"\tmulu.w #{stride},d6",
+            "\tadda.w d6,a4", "\tlsl.w #2,d1", f"\tadd.w d1,{st}_ip",
+            f"{label}_rx:\tmove.l (sp)+,d1"]
+
+
+def cells(label: str, cs: str, first_ip: int, last_ip: int, forms: list[tuple[bytes, list[int], list]],
+          stats=None, state: str | None = None, run: int = 0) -> list[str]:
+    """The exact walk over a region whose cells are whole instructions (a generated
+    routine: the closed set of cells its generators emit). Entered
+    like `walk`: d7 = entry IP, the guest return IP pushed. Each cell is matched from
+    guest RAM in the listed order (`forms`: its bytes, the positions of its fixed bytes
+    and the lowering of its decoded instruction, which a byte operand reads from
+    `{label}_imm`); it must lie inside the region; any other byte stops
+    (rt_stop_unknown). The IP of the next cell is kept in `{label}_ip` (the lowerings use
+    d6/d7), so each cell runs exactly as its instruction would; a RET cell returns. No
+    poll point: the cells hold no loop. `state`: the walk whose `_ip` and `_imm` it
+    uses (default its own; cells_data). `run`: the stride of a vga_run tried at the
+    entry (0: none)."""
+    base = f"({cs})*16"
+    st = state or label
+    lines = [f"{label}:\t; self-modified cells {first_ip:04X}..{last_ip:04X} (D16): exact cell walk",
+             f"\tmove.w d7,{st}_ip"]
+    if run:
+        lines += vga_run(label, cs, first_ip, last_ip, st, run)
+    lines += [f"{label}_cell:", "\tmoveq #0,d7", f"\tmove.w {st}_ip,d7",
+             f"\tcmp.w #{hx(first_ip)},d7", f"\tblo {label}_miss",
+             f"\tcmp.w #{hx(last_ip)},d7", f"\tbhi {label}_miss",
+             f"\tlea (-{base}-1,a6),a0", "\tsuba.l d7,a0"]
+    cold: list[str] = []
+    for k, (code, fixed, body, ops) in enumerate(forms):
+        nxt = f"{label}_f{k + 1}" if k + 1 < len(forms) else f"{label}_miss"
+        lines.append(f"{label}_f{k}:")
+        for p in fixed:
+            lines += [f"\tcmp.b #{hx(code[p])},{1 - p}(a0)", f"\tbne {nxt}"]
+        if len(code) > 1:
+            lines += [f"\tcmp.w #{hx(last_ip - len(code) + 1)},d7", f"\tbhi {label}_miss"]
+        for p, n in ops:
+            if n != 1:
+                raise LowerError(f"walk cell {code.hex()}: only byte operands")
+            lines.append(f"\tmove.b {1 - p}(a0),{st}_imm")
+        lines.append(f"\taddq.w #{len(code)},{st}_ip")
+        text, extra = body
+        lines += text
+        cold += extra
+        if text[-1] != "\trts":
+            lines.append(f"\tbra {label}_cell")
+    lines += [f"{label}_miss:", "\tmoveq #0,d7", f"\tmove.w {st}_ip,d7",
+              f"\tmove.l #{cs},d6", "\tjmp rt_stop_unknown"]
+    return lines + cold
+
+
+def cells_data(label: str) -> list[str]:
+    return ["\tcnop\t0,2", f"{label}_ip:\tds.w\t1", f"{label}_imm:\tds.w\t1"]

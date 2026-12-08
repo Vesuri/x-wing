@@ -1,8 +1,7 @@
 """Conservative DX liveness within one basic block.
 
-Unknown instructions/runtime boundaries read DX. Copied from Secret Weapons of the
-Luftwaffe (commit pinned in manifest/references.tsv); X-Wing adds the 186+
-three-operand imul, which writes only its destination. All block entries/exits keep
+Unknown instructions/runtime boundaries read DX. The 186+ three-operand imul
+writes only its destination. All block entries/exits keep
 the ordinary register contract. No profile observations participate in proof.
 """
 from .decode import Mem, Reg

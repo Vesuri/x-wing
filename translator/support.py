@@ -8,14 +8,11 @@ other register; the CCR is clobbered.
 
 from __future__ import annotations
 
-from .lower import DRVSEG, LOADSEG, STATE_EQU
+from .lower import STATE_EQU, segment_equates
 
 
 def equates() -> str:
-    from .irq import GAME_DS_SLOT   # the IRQ0 footprint's class G: the driver's DS
-    mod, para, disp = GAME_DS_SLOT
-    lines = [f"LOADSEG\tequ\t${LOADSEG:04x}", f"DRVSEG\tequ\t${DRVSEG:04x}",
-             f"DRV_DS_SLOT\tequ\t${(DRVSEG + para) * 16 + disp:05x}"]
+    lines = segment_equates()
     lines += [f"{n}\tequ\t{v}" for n, v in STATE_EQU]
     return "\n".join(lines) + "\n"
 

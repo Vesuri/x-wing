@@ -23,7 +23,6 @@ help:
 	@echo 'make gen                    translate the in-scope modules -> build/gen (audit, coverage)'
 	@echo 'make gen-check              G1: headers, digests and byte-identical regeneration of build/gen'
 	@echo 'make gen-fresh              G1 headers and digests only (what make host and make amiga run)'
-	@echo 'make t-proof-cache          the IRQ0 proof cache of make gen: its key and store (t-sab-proof-cache: plants)'
 	@echo 'make t-assemble-gen         the generated object (tools/assemble_gen.py): unit order, cache (t-sab-assemble-gen: plants)'
 	@echo 'make test-m68k              gate 4: gen-check, then 68020 differential, blocks, guards, sabotage'
 	@echo 'make host                   link generated program + runtime for Unicorn 68020 -> build/host/xwing.elf'
@@ -147,12 +146,6 @@ M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-object-scan t-sab-object-scan t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
-# The IRQ0 proof's cache (translator/gen.py proved): its key and store, with a stand-in
-# proof; the sabotage plants a key missing an input and a cache ignoring the key.
-t-proof-cache:
-	$(call RUN,proof-cache,python3 tests/test_proof_cache.py)
-t-sab-proof-cache:
-	$(call RUN,sabotage-proof-cache,python3 tests/test_proof_cache.py --sabotage)
 # The generated program's object (tools/assemble_gen.py): units in link order, kept by
 # what vasm reads; the sabotage plants keys ignoring the text or the flags and a link
 # without the section order.
@@ -160,7 +153,10 @@ t-assemble-gen:
 	$(call RUN,assemble-gen,python3 tests/test_assemble_gen.py)
 t-sab-assemble-gen:
 	$(call RUN,sabotage-assemble-gen,python3 tests/test_assemble_gen.py --sabotage)
+# translator/ is AmigaXDev's shared x86 translator, vendored unedited (translator/VENDOR):
+# x86tr verify fails a local edit.
 gen-check:
+	@$(ENV) python3 -m amigaxdev.x86tr verify .
 	@$(ENV) python3 -m translator.check gen --regen
 # The image builds need only fresh, unedited build/gen (G1 headers and digests);
 # the byte-identical regeneration is gen-check's, run by test-m68k.

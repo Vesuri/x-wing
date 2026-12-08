@@ -1,0 +1,15 @@
+port,name,device,in,driver,reason
+388,OPL index (rt_out8),1,,,the driver's OPL writes (external-surface.md)
+389,OPL data (rt_out8),1,,,
+20,PIC EOI,,,,
+3C8,DAC write index (rt_dac_out),,,,
+3C9,DAC data (rt_dac_out),,,,
+22C,SB DSP write/status (rt_out8),,,ADLIB_W.IMS,"CT-VOICE's start and stop at interrupt level (the tick's queued requests and the flight's far callback reach the voice device's functions): its DSP at the base port 220h (irq-bounds.csv), DMA channel 1 and the PIC mask of IRQ 7 (MEASURED: ports.csv of every sbms run)"
+22E,SB DSP read status (rt_in8),,,ADLIB_W.IMS,
+21,PIC mask (rt_out8),,,ADLIB_W.IMS,
+2,DMA address 1 (rt_out8),,,ADLIB_W.IMS,
+3,DMA count 1 (rt_out8),,,ADLIB_W.IMS,
+A,DMA mask (rt_out8),,,ADLIB_W.IMS,
+B,DMA mode (rt_out8),,,ADLIB_W.IMS,
+C,DMA flip-flop (rt_out8),,,ADLIB_W.IMS,
+83,DMA page 1 (rt_out8),,,ADLIB_W.IMS,
