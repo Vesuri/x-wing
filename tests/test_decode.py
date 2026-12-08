@@ -30,11 +30,12 @@ from translator.decode import CC, DecodeError, Far, Imm, Insn, Mem, Reg, Rel, de
 
 CS_NAME = {"cdq": "cwd", "cwde": "cbw", "lcall": "callf", "ljmp": "jmpf", "xlatb": "xlat",
            "iret": "iret", "salc": None}
-# 186+/286 opcodes outside the forms X-Wing uses (pusha/popa, bound, ins/outs, 0Fh), FPU
-# escapes, WAIT, LOCK, INT1, SALC: not in the classified code.
-UNSUPPORTED = {0x0F, *range(0x60, 0x68), 0x6C, 0x6D, 0x6E, 0x6F, 0x9B, 0xD6, *range(0xD8, 0xE0),
+# 186+/286 opcodes outside the forms X-Wing uses (pusha/popa, bound, ins, 0Fh), FPU
+# escapes, WAIT, LOCK, INT1, SALC: not in the classified code. OUTS (6Eh, 6Fh) the
+# shared translator decodes under 8086+186 (AmigaXDev's tree): a string form here.
+UNSUPPORTED = {0x0F, *range(0x60, 0x68), 0x6C, 0x6D, 0x9B, 0xD6, *range(0xD8, 0xE0),
                0xF0, 0xF1}
-STRING = {"movs", "cmps", "stos", "lods", "scas"}
+STRING = {"movs", "cmps", "stos", "lods", "scas", "outs"}
 MD = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
 MD.detail = True
 
