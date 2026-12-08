@@ -358,8 +358,10 @@ diffs directly); relocated words in instructions are emitted as
   input image (`make gen-fresh`; `make gen-check` also regenerates and requires
   byte-identical output). The interrupt proof's handler runs are kept in
   `build/irq-cache` by all they read (AmigaXDev's shared translator, `translator/irqcache.py`:
-  the irq module and the modules it calls, `port/`, the model, the annotation files it names,
-  hle.csv among them, and the program's graph); its test is AmigaXDev's. `tools/assemble_gen.py`
+  the irq module and the modules it calls, `port/`, the model, the tables the run read, and
+  the program's graph; the HLE hooks are added after the run). A compute row's change reuses
+  the handler run: removing the getc_loop row regenerated in 124 s, the row restored in 136 s,
+  `build/gen` as before (MEASURED, 2026-12-08, 6a43df8); its test is AmigaXDev's. `tools/assemble_gen.py`
   assembles the units apart (`vasm -Felf`) and combines them in link order with
   `ld -r` into the `program.o` linked with the runtime: `make host`
   (`build/host/xwing.elf`), `make amiga`; both check only `gen-fresh`. It keeps each
