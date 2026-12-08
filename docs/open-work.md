@@ -147,6 +147,14 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        scene's keys on the 68030 model, the first flight frame at field 9357, 9431
        before). Whether P8's end
        waits for this step is the owner's call.
+   19. The shared iteration tools (owner decision 2026-12-08, with the shared translator;
+       AmigaXDev's `docs/shared-x86-translator.md`, Fast iteration): checks through
+       `amigaxdev.ledger` and the host milestones selected by `x86tr affected`, its rule
+       in `AGENTS.md`. Left: the host lockstep reads the translator and every annotation
+       itself, not only through `build/gen` (`tests/rep_replay.py` generates its
+       diagnostic REP image; MEASURED, an audit hook on m01), so a selection that compares
+       `build/gen` alone could skip a milestone whose diagnostic image changed; it needs
+       that image's generated directory compared too, or the image built from `build/gen`.
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
