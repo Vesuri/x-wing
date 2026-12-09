@@ -49,7 +49,7 @@ is described in [whdload.md](whdload.md).
   - decodes every member with Lhasa, and checks the CRCs, the exact member set and identity
     with the build outputs;
   - checks the HUNK and icon magics and the version strings;
-  - checks the ReadMe's sections, including its early-alpha notice;
+  - checks the ReadMe's sections, including its beta notice;
   - checks the slave header: flags, 2 MiB Chip, 8.5 MiB ExpMem and Help;
   - refuses original file names;
   - scans every member for any 64-byte block, forward or byte-reversed, of the 284 files of
@@ -116,7 +116,8 @@ is described in [whdload.md](whdload.md).
   is on `main` on GitHub. It pushes a lightweight tag, the version (`0.1`), on HEAD, and
   creates the GitHub release `X-Wing <version> (dd.mm.yyyy)`, a normal release marked
   latest, as the WHDLoad project's (a prerelease is not shown as the latest release).
-- **Notes:** the early-alpha notice, then the version's ReadMe history items.
+- **Notes:** the beta notice (the early-alpha one to 0.6), then the version's ReadMe
+  history items.
 - **Assets:** it uploads the archive and its `.sha256`, then downloads the archive again
   to compare.
 

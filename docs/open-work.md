@@ -9,7 +9,9 @@ gate 6) are in place, and P7's music and prerendered effects play on Paula (`mak
 `make test-amiga-audio`, `make t-amiga-sfx`). Host lockstep to a flight milestone resumes
 from a save at the flight's start (`make t-resume-<milestone>`). P9's releases are packaged
 (`make release`, [release](release.md)) on reduced gates: 0.1 on its own (owner decision
-2026-11-19), the latest, 0.5, on 0.4's (owner decision 2026-12-02).
+2026-11-19), the latest, 0.7, a beta, on 0.6's (owner decision 2026-12-09). Everything
+still listed below was deferred past 0.7 by the owner (2026-12-09, `docs/design.md`,
+"Release 0.7").
 P10, worked ahead of P8 and P9 (owner decision 2026-11-20), is done: the Sound Blaster build
 (the default since 2026-11-27, when the owner dropped the AdLib setup) matches the Sound Blaster references' DSP commands and blocks
 in host lockstep over every pinned milestone, the exit included, with the AdLib gates

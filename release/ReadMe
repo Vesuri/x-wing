@@ -10,7 +10,7 @@
  This install applies to "X-Wing" 1.0, an unofficial Amiga port of the 1993
  PC game by LucasArts and Totally Games.
 
- THIS IS AN EARLY ALPHA. The port runs the whole game and is partly
+ THIS IS A BETA. The port runs the whole game and is partly
  optimized. Please read "What to expect" before installing.
 
 
@@ -27,9 +27,8 @@
  matched the original.
 
  What to expect when playing:
- - Speed: the port is partly optimized. Flight is faster than in 0.5,
-   though busy scenes with many ships still slow down. Making it faster
-   is still the port's current step.
+ - Speed: the port is partly optimized. Busy flight scenes with many
+   ships, and nebulae, still slow down, most on a 68030.
  - The first start takes longer: the sound effects are prepared once and
    kept in the file sfx.cache beside the game.
  - Unsupported paths: the port stops rather than guessing when the game
@@ -41,8 +40,10 @@
  - Saving: pilots and films are written as on the PC, but saving under
    WHDLoad has not been tested yet. Keep copies of pilot files you care
    about.
- - Machines: tested only in an emulated A1200 with a 68030, not yet on
-   real hardware, on a 68040 or 68060, or with WHDLoad's MMU option.
+ - Machines: tested in emulated A1200s with a 68020 (started directly),
+   68030 (with and without WHDLoad's MMU option), 68040 and 68060, and on
+   a real A1200 with a 68040. The joysticks are not yet tested on real
+   hardware.
  - Memory: started directly it runs with 8 MB Fast RAM; under WHDLoad it
    needs more (see Starting).
  - Sound: the game is set up as on a PC with a Sound Blaster: AdLib
@@ -124,6 +125,15 @@
 
  History:
  --------
+ version 0.7 (09.12.2026):
+ - joystick: a joystick in port 2 works as the cursor keys, its buttons
+   as the mouse buttons; ANALOGJOYSTICK (WHDLoad: Custom1) for a
+   proportional joystick, which the game calibrates at the concourse
+ - speech lines are kept in the Chip RAM the game leaves free, so a
+   repeated line starts at once
+ - the game's own data is kept in Fast RAM when there is room
+ - faster: more of flight's sprite drawing is hand-written
+
  version 0.6 (08.12.2026):
  - faster: hand-written routines for more of flight; on a 68030 a busy
    combat film plays at 180 ms per frame, 200 ms in 0.5, and the wait

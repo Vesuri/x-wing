@@ -8,7 +8,7 @@ release date it derives:
   tag      the version (0.6), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    X-Wing <version> (dd.mm.yyyy)
-  notes    the early-alpha notice and the change points of the version's history entry in
+  notes    the beta notice and the change points of the version's history entry in
            the archive's ReadMe
 Without PUBLISH=1 it only prints them. With it, it checks the GitHub account, that HEAD is
 on main on GitHub and that the tag and release do not exist, then tags, creates the release
@@ -58,7 +58,7 @@ def retry(step, done, what, tries=5):
 
 
 def notes_of(archive, version):
-    """The early-alpha notice, then the version's history entry items, as Markdown."""
+    """The beta notice, then the version's history entry items, as Markdown."""
     readme = run('lha', 'pq', str(archive), f'{PREFIX}/ReadMe').stdout
     lines = readme.split('\n')
     head = re.compile(rf'^\s*version\s+{re.escape(version)}\s*\(')
@@ -78,10 +78,10 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ("**Early alpha, partly optimized.** Expect flight to be faster than in 0.5, "
-              'busy flight scenes to slow down, and the game to stop on '
-              'paths the tests have not reached; it needs more than 8 MB Fast RAM under '
-              f'WHDLoad. Read [what to expect]({README}) before installing.\n\n')
+    notice = ("**Beta, partly optimized.** Expect busy flight scenes to slow down and the "
+              'game to stop on paths the tests have not reached; it needs 8 MB Fast RAM '
+              f'started directly, more under WHDLoad. Read [what to expect]({README}) '
+              'before installing.\n\n')
     return notice + ''.join(f'- {i}\n' for i in items) + (
         '\nThe game files are not included: the installer installs them from your own five '
         'X-Wing 1.0 PC floppies.\n')

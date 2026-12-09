@@ -11,12 +11,13 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.6 (08.12.2026), an early alpha**.
+Current Amiga release: **0.7 (09.12.2026), a beta**.
 
-## What to expect from 0.6
+## What to expect from 0.7
 
-0.6 runs the whole game, with speech, and is partly optimized. It is for people who want to
-try the port early and report what they find.
+0.7 is a beta: it runs the whole game, with music, sound effects and speech, and is
+partly optimized. What it needs now is play on more machines and more of the game than
+the tests reach.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
   and compared step by step with the PC original under DOSBox-X. At each of these points
@@ -26,12 +27,22 @@ try the port early and report what they find.
   - the Pilot Proving Ground, Historical Combat, the Tour of Duty and the tech room;
   - a training flight, a mission flight and a Tour of Duty battle;
   - the film room and film playback, including a combat film;
+  - a proportional joystick's calibration;
   - the exit to DOS.
-- **Speed:** partly optimized. On a 68030 a busy combat film plays at 180 ms per frame,
-  against 200 ms in 0.5, and flight entered from the film room's Enter Sim at about 80 ms;
-  the wait before a flight's first frame is shorter. The intro's Star Destroyer scene plays
-  at 100 ms per frame and the STAR WARS logo zoom at 100 ms, as in 0.5. Busy scenes with
-  many ships still slow down. Speed is still the port's current step.
+- **Speed:** partly optimized. Busy flight scenes with many ships, and nebulae, still
+  slow down, most on a 68030.
+- **Joystick (new):** a joystick in port 2 works as the cursor keys, its buttons as the
+  mouse buttons. For a proportional (analog) joystick add the tool type `ANALOGJOYSTICK`
+  (WHDLoad: Custom1); the game asks for it centred at the concourse. The joysticks are
+  not yet tested on real hardware.
+- **Speech:** spoken lines are kept in the Chip RAM the game leaves free, so a repeated
+  line starts at once. On a 68030 the intro runs slower than on the PC, so some of its
+  spoken lines are cut short or overlap.
+- **Machines:** tested on emulated A1200s with a 68020 (started directly), a 68030 (with
+  and without WHDLoad's `MMU` option), a 68040 and a 68060, and on a real A1200 with a
+  68040.
+- **Memory:** started directly the game runs with 8 MB Fast RAM; under WHDLoad it needs
+  more (see below), so a 68020 A1200, whose Fast RAM stops at 8 MB, starts it directly.
 - **The first start takes longer:** the sound effects are prepared once and kept in the
   file `sfx.cache` beside the game; later starts load it.
 - **Unsupported paths stop the game:** where the game does something the port does not
@@ -43,15 +54,6 @@ try the port early and report what they find.
     what you were doing.
 - **Saving:** pilots and films are written as on the PC, but saving has not been tested
   under WHDLoad yet. Keep copies of pilots you care about.
-- **Testing:** on an emulated A1200 with a 68030; 0.4 also ran correctly on a real A1200
-  with a 68040, flight included. Not yet on a 68060 or with WHDLoad's `MMU` option.
-- **Memory:** started directly the game runs with 8 MB Fast RAM; under WHDLoad it needs
-  more (see below).
-- **Speech:** on a 68030 the intro runs slower than on the PC, so some of its spoken
-  lines are cut short or overlap.
-- **Joystick:** a joystick in port 2 works as the cursor keys, its buttons as the mouse
-  buttons. For a proportional (analog) joystick add the tool type `ANALOGJOYSTICK` (WHDLoad:
-  Custom1); the game asks for it centred at the concourse.
 - **Not yet:** Roland and General MIDI music.
 - **Copy protection:** the code-name question is skipped. The game continues as if it
   had been answered correctly.
