@@ -82,8 +82,10 @@ is described in [whdload.md](whdload.md).
     their default tools, tool types and stack.
   - `make test-release-workbench` installs the package (`fresh --keep`) and Workbench
     starts the installed `X-Wing.info` from `SYS:WBStartup` (`amiga/debug.sh`
-    `XWING_WORKBENCH`) on the 68030 with 8 MiB Fast. The release image must reach the m01
-    label with the Workbench message held (`amiga/workbench.gdb.in`).
+    `XWING_WORKBENCH`) on the 68030 with 8 MiB Fast (`WORKBENCH_CPU`: 68020, the bare A1200,
+    68040 or 68060 instead). The release image must reach the m01 label with the Workbench
+    message held (`amiga/workbench.gdb.in`). MEASURED 2026-12-09 on 0.7's sources: it passes
+    on all four.
   - `make test-save-exit` (`tools/test_save_exit.py`, `amiga/save_exit.gdb`): a save
     and an exit on the 68030. The release image has no `KEYS`, so the non-release image
     runs from a Shell on the configured DOS install. Its `KEYS` script registers the

@@ -624,11 +624,13 @@ test-whdload: whdload amiga-release
 # Workbench starts its X-Wing.info (default tool data/X-Wing) on the 68030 with 8 MiB Fast;
 # the release image must reach the m01 label (amiga/workbench.gdb.in, debug.sh XWING_WORKBENCH).
 RELEASE_INSTALLED = tmp/release-installed
+# WORKBENCH_CPU: 68030 (the default), 68020 (the bare A1200), 68040 or 68060 (amiga/debug.sh).
+WORKBENCH_CPU ?= 68030
 test-release-workbench: amiga-release whdload install-data
 	@mkdir -p $(RELEASE_INSTALLED)
 	@$(ENV) python3 tools/test_release_installer.py fresh --keep $(RELEASE_INSTALLED)/X-Wing
 	sed -e "s|@LABEL@|$$(python3 tests/host_run.py --label --milestone m01-logo)|" amiga/workbench.gdb.in > $(RELEASE_INSTALLED)/workbench.gdb
-	$(ENV) cd amiga && FSUAE_RUN=.run-workbench AMIGA_CPU=68030 FAST_KB=8192 XWING_WORKBENCH=../$(RELEASE_INSTALLED)/X-Wing \
+	$(ENV) cd amiga && FSUAE_RUN=.run-workbench AMIGA_CPU=$(WORKBENCH_CPU) FAST_KB=8192 XWING_WORKBENCH=../$(RELEASE_INSTALLED)/X-Wing \
 		XWING_ELF=../build/amiga-release/out/XWing.elf ./debug.sh "" ../$(RELEASE_INSTALLED)/workbench.gdb 2>&1 | \
 		tee ../$(RELEASE_INSTALLED)/gdb.log
 	grep -q '^XWING_WORKBENCH_OK$$' $(RELEASE_INSTALLED)/gdb.log
