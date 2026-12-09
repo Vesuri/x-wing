@@ -214,6 +214,21 @@ the installer's seven modes and `make test-release-workbench`. Built by `make re
 | `X-Wing.slave` | `0a5766bfb099a28eaca4394b65d4315cd77f0cac114bf9a7364b246ddd8f0f28` |
 | `X-WingInstallData` | `3184649dde4448e8ddd5dbac35e4fa810290a1532c6615422d7c8281b35b39e5` |
 
+### 0.7
+
+The beta (`docs/design.md`, "Release 0.7"): the joystick, the speech cache in the Chip
+the game leaves and the platform's data in Fast RAM since 0.6, on 0.6's gate: `make
+release-repro`, `make test-whdload` (on the a1200-030 preset, the analog run included),
+the installer's seven modes and `make test-release-workbench`. Built by `make release` on
+09.12.2026, the source equal to `b698bf7`'s:
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-0.7.lha`, 1,515,646 bytes | `711bab718d149c708e0f28c990f832b28ecc5bd656ba76f959b0e4e262f31a3e` |
+| `X-Wing` (exe) | `a850bd9222158607c76da4759b47e50c59a258bc7b5d11aa9225f665d1b5be9f` |
+| `X-Wing.slave` | `1cb0dbb04ac289febb3a23d8f97f45d7a6796114b69a4cde65a56ac5d3d01824` |
+| `X-WingInstallData` | `68bc98e63b9db2cb94879d1c39f2be728e836cbe7d1f41e6f9f38f2f937b9ef5` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
