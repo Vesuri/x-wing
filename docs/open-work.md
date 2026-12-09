@@ -78,8 +78,10 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
          its base;
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
          of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
-         the cell walk's fills (+24A4F, 1.2%), the clipped rows (+237CF) and the
-         per-orientation step routines. Storing a span from the cell cache in the native
+         the cell walk's fills (+24A4F, 1.2%; 3.4% of the nebula's window) and the
+         per-orientation step routines. The clipped rows (+237CF) as native code did not
+         pay ([perf-method](perf-method.md#steps) step 28: the generated loop's 2.8% of the
+         nebula's window against the native's 2.7%; MEASURED). Storing a span from the cell cache in the native
          did not pay ([perf-method](perf-method.md#steps) step 22: about 40% of spans miss
          the cache, which the cell patcher drops each sprite; MEASURED): the lever is the
          patcher keeping the cache's records valid as it writes the operands, a change
