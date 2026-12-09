@@ -112,8 +112,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    - the CPU matrix on the final image: it passed under WHDLoad on 0.2's sources
      (2026-11-23, [WHDLoad](whdload.md#tests)), and 0.3 to 0.5 ran the `a1200-030` preset
      only; the start without WHDLoad has run on the 68030 only;
-   - WHDLoad on 8 MB Fast: the slave reserves 8.5 MiB of ExpMem, and on 8 MiB of Zorro II
-     WHDLoad refuses it with DOS error 103 ([WHDLoad](whdload.md#memory));
    - Fast RAM in flight: the low-water marks (2026-12-09, 789,912 bytes Fast and 134,160
      Chip free at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender,
      the logo, the intro and the attract sequence, not a flight or a start from

@@ -48,7 +48,7 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
 - **Host:** 8.5 MiB of ExpMem does not fit in an 8 MiB Zorro II board, so WHDLoad needs more
   than 8 MB Fast RAM; at the game's 7.4 MB peak plus the Kickstart image, 8 MiB less the
   system's own use cannot hold it either. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
-  (MEASURED). This misses the 8 MB target (`docs/design.md`, Memory).
+  (MEASURED). The 8 MB target is the start without WHDLoad's (`docs/design.md`, Memory).
 - **Without WHDLoad:** the same image runs to the m01 label from a Shell on the 68030 model
   with 8 MiB Fast (MEASURED, 0.1), and from the installed `X-Wing.info` by Workbench
   (`make test-release-workbench`, [release](release.md)). Its minimum Fast RAM is not
