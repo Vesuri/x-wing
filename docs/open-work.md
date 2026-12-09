@@ -23,7 +23,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    ([perf-method](perf-method.md)): the meter over m06, m12, m13 and m17, its plant caught,
    the cost model fit on the 68030, and the combat film's frames fixture, 360 ms per frame
    on the 68030 model.
-   P8 ends with steps 13 and 15 below done (step 14, the C2P, is done), the film measured as it then stands (owner
+   P8 ends with step 15 below done (steps 13, the hand natives, and 14, the C2P, are done), the film measured as it then stands (owner
    decision 2026-12-01, `docs/design.md`, which replaces the 100 ms target). Step 2, the
    EMS guard's cache, brought the film to 320 ms, step 5, video stores through DS unchecked outside listed code, to 280 ms, step 6,
    the EMS guard's cache hit checked inline, to 260 ms, and step 11, video stores through
@@ -53,19 +53,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
       141; the game waits on a timer, DERIVED from the same pace at 0 and 6.8 sprite
       decodes a frame; MEASURED), in the film still open. An intro meter window (which
       milestone: the owner's choice).
-   13. Hand natives (owner decision 2026-11-25, `docs/design.md`), each with its
-       `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
-       decoder, sprite draw and bitmap zoomer's draw, its scaled sprite row and cell operand patcher, its vertex transform, its edge
-       projection, its coverage scan and its starfield done; the line loop and scanline walk's
-       native in, the span sorts inside it). Left:
-       - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
-         of the film's window; MEASURED, [perf-method](perf-method.md#steps)): the clipped
-         rows (+237CF, 2.8% of the nebula's window), which still call the cell walk per
-         span, to take step 29's spans stored from the cells' bytes (the unclipped rows'
-         native and the cell walk 10.9% -> 7.2% of the nebula's window; MEASURED). The
-         clipped loop as native code with the walk called per span did not pay (step 28).
-       The scanline walk (`span_walk`) is not iterated further (owner decision 2026-12-09,
-       `docs/design.md`). The Macintosh survey found no donor ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). On the emulated 68040 (`tools/perf_film.py --cpu 68040
@@ -92,8 +79,8 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        1. FLIGHT's scanline walk, 21.5% (17–28%): the `span_walk` native, its span sorts,
           `vram_span` and +22541's setup; not iterated further (owner decision 2026-12-09).
        2. The scaled sprite draw, 12.9% (0–26%, the nebula the most): the cell walk's
-          fills +24A4F 4.5% (8.2% in the nebula), the largest generated routine in play,
-          +235FE 1.5%, and the `sprite_row` native 6.1%; step 13's rest of the draw.
+          fills +24A4F 4.5% (8.2% in the nebula), +235FE 1.5%, and the `sprite_row` native
+          6.1%; since step 29 the cell walk 0.5% of the nebula's window.
        3. The C2P, 7.9% (7–9%).
        4. The music driver, 7.2% (6–10%), spread over its routines, +017E0 the most (1.8%),
           with the OPL waits native in.
