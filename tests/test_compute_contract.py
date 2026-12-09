@@ -596,7 +596,7 @@ def main():
         caught('compute emission: lost independent row', lambda: emission(plant=True))
         caught('compute emission: lost loop-head resume', lambda: emission(missing_resume=True))
         caught('compute emission: body loop head kept in the sync set', lambda: emission(kept_loop=True))
-        with patch.object(compute, 'forbidden', lambda p, n: False):
+        with patch.object(compute, 'forbidden', lambda *a, **k: False):
             caught('compute contract: removed sync/effect admission guard', lambda: check(compute.validate))
         caught('compute contract: run-through exits walked as stopping exits',
                lambda: check(lambda *a, through=(), **k: compute.validate(*a, **k)))
