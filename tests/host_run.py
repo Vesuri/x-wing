@@ -67,6 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import uc as U  # noqa: E402
 import rep_replay  # noqa: E402
+import joystick_replay  # noqa: E402
 import irq_monitor  # noqa: E402
 import host_resume  # noqa: E402
 from translator import emit, image  # noqa: E402
@@ -474,7 +475,7 @@ class MemFile:
 
 class Host:
     def __init__(self, ref_root: Path, sabotage: str | None = None, elf: Path | None = None,
-                 retrace: list | None = None, dsp: dict | None = None):
+                 retrace: list | None = None, dsp: dict | None = None, joystick: list | None = None):
         self.launch = ""
         self.root = ref_root
         self.file_clock = None
@@ -531,6 +532,11 @@ class Host:
         self.retrace = list(retrace or [])
         self.retrace_i = self.retrace_used = 0
         self.retrace_bad: str | None = None
+        # gameport replay (milestone column joystick): the stick present (rt_joystick)
+        # and its two entries answered from trace/joystick.csv's runs, keyed by service
+        # event; the first mismatch stops the comparison
+        self.joystick = joystick_replay.Replay(joystick) if joystick else None
+        self.joystick_bad: str | None = None
         # DSP status replay: per port (22Ch, 22Eh) its runs, next row, reads used of it
         self.dsp = {port: [list(runs), 0, 0] for port, runs in (dsp or {}).items()}
         self.dsp_reads = 0
@@ -611,6 +617,30 @@ class Host:
                 self.platform(n)
 
         e.hook_range(U.HOOK_CODE, stub, self.syms["host_stubs"], self.syms["host_stubs_end"])
+
+        if self.joystick:
+            e.write(self.syms["rt_joystick"], b"\1")
+
+            @U.CODE_CB
+            def gameport(h, addr, size, user):
+                sp = self.r("a7")
+                write = addr == self.syms["rt_gameport_trigger"]
+                value = struct.unpack(">I", self.mem(sp + 4, 4))[0] & 0xFF if write else None
+                try:
+                    res = self.joystick.step(int(write), 1, len(self.services), value)
+                except ValueError as error:
+                    j = self.joystick
+                    self.joystick_bad = self.joystick_bad or \
+                        f"gameport {'write' if write else 'read'} at service event {len(self.services)}: " \
+                        f"{error} (record {j.index} of {len(j.runs)})"
+                    res = 0xFF
+                    self.e.stop()
+                self.e.reg_write(U.M68K["d0"], res)
+                self.e.reg_write(U.M68K["a7"], sp + 4)
+                self.e.reg_write(U.M68K["pc"], self.u32(sp))
+
+            for n in ("rt_gameport_in", "rt_gameport_trigger"):
+                e.hook_range(U.HOOK_CODE, gameport, self.syms[n], self.syms[n])
 
         # a service returns when the runtime glue's rts goes back to the
         # address after its jsr rt_int (static hooks: Unicorn retranslates
@@ -1338,6 +1368,8 @@ class Host:
             "irq_top": self.irq_top, "presents": self.presents, "display_miss": self.display_miss,
             "mouse": (self.mouse_dx, self.mouse_dy, self.mouse_buttons),
             "retrace": (self.retrace_i, self.retrace_used, self.retrace_bad, len(self.retrace)),
+            "joystick": (self.joystick.index, self.joystick.used, self.joystick_bad, len(self.joystick.runs))
+            if self.joystick else None,
             "irq_lost": self.irq_lost, "opl": (bytes(regs), bytes(edges), dict(got), n),
             "sb": ({port: (v[1], v[2], len(v[0])) for port, v in self.dsp.items()}, self.dsp_reads,
                    list(self.blocks), list(self.sb_pauses)),
@@ -1449,6 +1481,11 @@ class Host:
         self.retrace_i, self.retrace_used, self.retrace_bad, count = st["retrace"]
         if count != len(self.retrace):
             raise SystemExit("resume: the reference's VGA status reads differ from the save's")
+        joy = st.get("joystick")
+        if (joy and joy[3]) != (len(self.joystick.runs) if self.joystick else None):
+            raise SystemExit("resume: the reference's gameport accesses differ from the save's")
+        if joy:
+            self.joystick.index, self.joystick.used, self.joystick_bad, _ = joy
         self.irq_lost = st["irq_lost"]
         dsp, self.dsp_reads, blocks, pauses = st["sb"]
         if {port: n for port, (_, _, n) in dsp.items()} != {port: len(v[0]) for port, v in self.dsp.items()}:
@@ -1579,6 +1616,8 @@ class Host:
                 del self.irqs[self.irq_i:i]
                 while self.retrace_i < len(self.retrace) and self.retrace[self.retrace_i][0] < n1:
                     self.retrace_i, self.retrace_used = self.retrace_i + 1, 0
+                if self.joystick:
+                    self.joystick.skip(n1)
                 if rep is not None:
                     while rep.index < len(rep.chunks) and rep.chunks[rep.index].service < n1:
                         rep.index += 1
@@ -1889,9 +1928,10 @@ def milestone_script(name: str, bypassed: bool = False) -> dict:
     keys = []
     for k in R.keys(rows, name, bypassed):
         spec, _, key = k.rpartition("=")
-        keys.append((trigger(spec), key if key.startswith(("mx", "my", "mb")) else key_code(key)))
+        physical = joystick_replay.action(key, r["joystick"] == "1") or key.startswith(("mx", "my", "mb"))
+        keys.append((trigger(spec), key if physical else key_code(key)))
     return {"keys": keys, "snapshots": [trigger(R.site(t)) for t in r["snapshots"].split()],
-            "frame": r["vga_mode"] == "13"}
+            "frame": r["vga_mode"] == "13", "joystick": r["joystick"] == "1"}
 
 
 def milestone_row(name: str) -> dict:
@@ -2934,11 +2974,15 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     snap = trace / f"snap-{milestone}-{len(script['snapshots']) - 1}"  # where the run stops
     # REP slices (rep_replay.py): a diagnostic image with REP hooks replays the
     # reference's decoder slices, so an interrupt inside a REP lands where it did
+    # the gameport (column joystick): the reference's accesses, answered in order
+    joystick = joystick_replay.read(trace / "joystick.csv", required=script["joystick"])
+    if joystick and not script["joystick"]:
+        raise SystemExit("undeclared joystick recording: the milestone's column joystick is empty")
     chunks = rep_replay.read(trace, required=True)
     rep = rep_replay.Replay(chunks)
     script["rep"] = rep
     h = Host(INSTALL, sabotage, elf=elf or rep_replay.host_image(rep.labels),
-             retrace=retrace_runs(trace), dsp=dsp_runs(trace))
+             retrace=retrace_runs(trace), dsp=dsp_runs(trace), joystick=joystick)
     if sabotage in SPEECH and not SB:
         raise SystemExit(f"--sabotage {sabotage}: the Sound Blaster build's (XWING_DRIVER=ADLIB_W.IMS)")
     h.calendar_date, h.file_clock = reference_clocks(trace)
@@ -3062,6 +3106,10 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
         problems.append(h.retrace_bad)
     if h.stopped_at == label and h.retrace_left():
         problems.append(f"VGA status: {h.retrace_left()} reference reads not made")
+    if h.joystick_bad:
+        problems.append(h.joystick_bad)
+    if h.joystick and h.stopped_at == label and h.joystick.left():
+        problems.append(f"gameport: {h.joystick.left()} reference accesses not made")
     if SB:
         if h.stopped_at == label and h.dsp_left():
             problems.append(f"DSP status: {h.dsp_left()} reference reads not made")
@@ -3113,6 +3161,9 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
     print(f"frame presents: {h.presents}, video DS fallbacks: {falls}")
     print(f"hardware interrupts: {h.irq_i} replayed, {len(script['irqs'])} in the reference")
     print(f"VGA status reads: {sum(r[2] for r in h.retrace)} in the reference")
+    if h.joystick:
+        print(f"gameport: {sum(r.repeat for r in h.joystick.runs) - h.joystick.left()} accesses replayed, "
+              f"{sum(r.repeat for r in h.joystick.runs)} in the reference")
     if entries:     # lockstep to the last entry; no milestone compared
         k = h.entries_written
         if h.stopped_at != ENTRIES_STOP:

@@ -86,6 +86,8 @@ def read_exempt(path, name, trace):
 
 def prepare(name, out, trace, late=False, exempt=None):
     script = H.milestone_script(name, bypassed=late)
+    if script['joystick']:      # the gameport is replayed in host lockstep only
+        raise SystemExit(f'{name}: a joystick milestone (column joystick); the Amiga replay links no gameport replay')
     irqs, releases = H.reference_inputs(trace, exact_releases=True)
     reps = rep_replay.read(trace, required=True)
     summary = dict(x.split('=', 1) for x in (trace / 'summary.txt').read_text().split())

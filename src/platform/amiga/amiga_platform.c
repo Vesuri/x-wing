@@ -853,8 +853,9 @@ static int wb_options(void)
     struct DiskObject *icon = GetDiskObject((STRPTR)tool->wa_Name);
     int ok = 1;
     if (icon) {
-#ifndef XWING_RELEASE
         STRPTR *types = (STRPTR *)icon->do_ToolTypes;
+        if (FindToolType(types, (STRPTR)"ANALOGJOYSTICK")) rt_joystick = 1;
+#ifndef XWING_RELEASE
         const char *keys = (const char *)FindToolType(types, (STRPTR)"KEYS");
         if (keys) {
             ULONG n = 0;
@@ -889,12 +890,11 @@ static int wb_options(void)
 static struct RDArgs *shell_args = 0;
 
 #ifdef XWING_RELEASE
-/* The release image: no options yet. */
-#define SHELL_TEMPLATE ""
-enum { ARG_COUNT = 1 };
+#define SHELL_TEMPLATE "ANALOGJOYSTICK/S"
+enum { ARG_ANALOGJOYSTICK, ARG_COUNT };
 #else
-#define SHELL_TEMPLATE "KEYS/K"
-enum { ARG_KEYS, ARG_COUNT };
+#define SHELL_TEMPLATE "ANALOGJOYSTICK/S,KEYS/K"
+enum { ARG_ANALOGJOYSTICK, ARG_KEYS, ARG_COUNT };
 #endif
 
 static int shell_options(void)
@@ -907,6 +907,7 @@ static int shell_options(void)
         amiga_io_end();
         return 0;
     }
+    if (values[ARG_ANALOGJOYSTICK]) rt_joystick = 1;   /* proportional stick in port 2 (ports.c) */
 #ifndef XWING_RELEASE
     if (values[ARG_KEYS]) key_script = (const char *)values[ARG_KEYS];
     if (key_script && key_script[0] == '@') {

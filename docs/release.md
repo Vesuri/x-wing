@@ -24,7 +24,8 @@ is described in [whdload.md](whdload.md).
   - Nothing is stamped at build time, so `tools/check_release.py` asserts all of them.
 - **Release image:**
   - `make amiga-release` builds `build/amiga-release` with `RELEASE=1`. The `XWING_RELEASE`
-    build takes no diagnostic arguments or tool types, and has no listing.
+    build takes no diagnostic arguments or tool types, and has no listing; its one option
+    is `ANALOGJOYSTICK` (Shell template `ANALOGJOYSTICK/S`, or the icon's tool type).
   - Since 0.2 it is the Sound Blaster build (`RELEASE_DRIVER`, `XWING_DRIVER=ADLIB_W.IMS`:
     speech, P10); `build/gen` is regenerated for that driver when it holds the other.
   - It is stripped with `elf2hunk -s` to `amiga/out/XWing-release.exe`, and its RELOC32

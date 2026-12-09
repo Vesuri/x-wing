@@ -49,7 +49,7 @@
    music and sound effects, and the digitized speech, play on the Amiga.
    On a 68030 the intro runs slower than on the PC, so some of its spoken
    lines are cut short or overlap.
- - Input: keyboard and mouse. No joystick yet.
+ - Input: keyboard, mouse and joystick (digital or proportional).
  - The copy-protection question is skipped: the game continues as if it
    had been answered correctly.
 
@@ -113,9 +113,13 @@
  Playing:
  --------
  Keyboard and mouse work as in the PC original; keys are at their US
- keyboard positions. See the original manual for the controls. There is no
- joystick support yet. Quit from the game's menus. Under WHDLoad, the
- QuitKey (Help) quits immediately.
+ keyboard positions. See the original manual for the controls. A joystick
+ in port 2 works as the cursor keys; its two buttons work as the left and
+ right mouse buttons. For a proportional (analog) joystick in port 2
+ instead, set the Custom1 tooltype to 1 on the WHDLoad icon or add the
+ tooltype ANALOGJOYSTICK to the X-Wing icon: the game asks for it centred
+ with a button press at the concourse. Quit from the game's menus. Under
+ WHDLoad, the QuitKey (Help) quits immediately.
 
 
  History:

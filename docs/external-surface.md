@@ -103,7 +103,7 @@ Input is polled.
 |---|---|---|---|
 | PIC | 16 | 269,962 | 20h/21h: `ADLIB.IMS` (EOI and mask) |
 | PIT | 0 | 50 | 40h/43h: `ADLIB.IMS+009E9..00A02`, channel 0 divisor 1000h (about 291 Hz) |
-| Game port | 4,194,368 | 32 | 201h: root `+0106E..010AB`; the read loop times out at 65,536 per call without a joystick |
+| Game port | 4,194,368 | 32 | 201h: root `+0106E..010AB`; the read loop times out at 65,536 per call without a joystick. With DOSBox-X's stick (milestone `m06j-joystick-calibrated`, MEASURED) a centred axis times out after 621 reads and the full deflections after 21 and 1,220; the frontend then asks for the stick centred and a button at the concourse. The runtime's model (`src/runtime/ports.c`, Secret Weapons of the Luftwaffe's) answers FFh without `rt_joystick`; with it each axis reads 1 for its latched count after the trigger. Host lockstep replays the reference's accesses (`tests/joystick_replay.py`) |
 | AdLib | 0 | 366,820 | 388h/389h: `ADLIB.IMS+04BE1..04C11` only |
 | VGA | 23,579,354 | 1,804,399 | 3C8h/3C9h palette: `FRONTEND+17917..` and root `+013A9..`; 3DAh retrace: `FRONTEND+17908/1790D` |
 | DMA, keyboard controller, Sound Blaster (22xh), MPU-401 (330h) | 0 | 0 | never touched (the AdLib machine) |

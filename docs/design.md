@@ -44,6 +44,7 @@
 | Digital sound effects on | The release installer writes `OPTIONS.CFG` as a copy of `FASTYES.CFG`, digital sound effects on in flight, where the original installer's Sound Blaster entry copies `FASTNO.CFG` (owner decision 2026-12-03); `amiga/run.sh` stages the same, the references and the harnesses keep the original's configuration ([release](release.md)) |
 | FM level | Halved (owner decision 2026-12-01): the FM re-hoster's loops and the prerendered effects play 6 dB lower, the speech unchanged, as the owner found the Sound Blaster speech too quiet against the music and preferred the halved mix by ear ([translator design](translator-design.md#sound-d10)) |
 | Timer ticks during a long service | Counted (owner decision 2026-11-23): consecutive IRQ0 ticks posted while a runtime service holds them share one entry of the interrupt ring with a count, so every tick is kept and delivered in order after the service, keys in their place, rather than collapsed as the PC's PIC latches IRQ0 or stopping the game on a full ring |
+| Joystick | In 0.7 (owner decision 2026-12-09), copied from Secret Weapons of the Luftwaffe: a digital stick in port 2 presses the cursor keys and its buttons are the mouse buttons; a proportional one (tool type or Shell switch `ANALOGJOYSTICK`, WHDLoad Custom1) is the PC's stick A on the game port, whose POT counts plus 16 are the axis reads, and the original calibrates it |
 | Chipset and release requirements | Not decided; 256-colour mode 13h implies AGA, as in Secret Weapons of the Luftwaffe |
 
 ## Faithfulness boundary

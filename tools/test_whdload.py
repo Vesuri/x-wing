@@ -7,9 +7,10 @@
     python3 tools/test_whdload.py --mode run [--slave build/whdload/MemFree.slave]
     python3 tools/test_whdload.py --mode run --installed DIR [--setup a1200-040]
     python3 tools/test_whdload.py --mode run --setup a1200-030 [--whdload-mmu]
+    python3 tools/test_whdload.py --mode run --analog
 
 Copied from Secret Weapons of the Luftwaffe's (manifest/references.tsv) and
-adapted: no Custom options, X-Wing's oracles.
+adapted: X-Wing's oracles and its Custom1.
 
 `run` starts the game under the release slave; WHDLoad TIMEOUT (needs the moved
 VBR of a 68020) ends it with COREDUMP and the dump is judged:
@@ -20,6 +21,12 @@ VBR of a 68020) ends it with COREDUMP and the dump is judged:
   - the dump's CACR matches the slave's cache policy (docs/whdload.md, Caches):
     data cache on where WHDLoad uses the MMU (68040/060, 68030 with MMU),
     otherwise the instruction cache alone.
+  - the original's count of sticks found, DGROUP 4229h:00FEh (MEASURED: 1 in the DOS
+    reference with a stick, m06j-joystick-calibrated, 0 in m06-concourse-pilot-saved
+    without), is 1 with Custom1 (--analog: the proportional joystick, rt_joystick) and 0
+    without; FS-UAE's port 2 holds nothing, whose pots still count. The guest's linear
+    addresses are placed in the dump by an unrelocated block of the program image, loaded
+    at segment 0822h (the reference's load_seg).
 The MemFree slave's low-water marks (Chip, Fast) are read from its $100 slot.
 --installed runs an installed X-Wing drawer as it is (slave, data/X-Wing, data).
 --setup a1200-030, a1200-040 and a1200-060 are AmigaXDev's shared presets of those
@@ -55,6 +62,10 @@ FSUAE_COMMON = Path(os.environ.get('FSUAE_COMMON', AMIGA / 'fsuae_common.sh'))
 SLAVES = {'smoke': 'Smoke.slave', 'boot': 'BootTest.slave', 'load': 'LoadTest.slave', 'run': 'XWing.slave'}
 
 
+LOAD = 0x0822 * 16                 # the program image's load segment (summary.txt load_seg)
+STICKS = 0x4229 * 16 + 0xFE         # DGROUP:00FEh, the driver's count of sticks found
+
+
 def blocks(data, size=64):
     return [data[a:a + size] for a in range(0, len(data) - size + 1, size)
             if len(set(data[a:a + size])) > 8]
@@ -88,6 +99,7 @@ def main():
     p.add_argument('--cpu', default='68020')
     p.add_argument('--ticks', type=int, default=3000, help='WHDLoad TIMEOUT in PAL fields (run)')
     p.add_argument('--no-preload', action='store_true')
+    p.add_argument('--analog', action='store_true', help='set Custom1 (the proportional joystick)')
     p.add_argument('--seconds', type=int, default=600, help='host safety ceiling')
     args = p.parse_args()
     if args.installed:
@@ -129,6 +141,8 @@ def main():
         options += ['COREDUMP', f'TIMEOUT={args.ticks}']
     if args.whdload_mmu:
         options.append('MMU')
+    if args.analog:
+        options.append('CUSTOM1=1')
     command = 'WHDLoad X-Wing.slave ' + ' '.join(options)
     print('Command:', command, flush=True)
     (boot / 's/WHDLoad.prefs').write_text('Expert\nReadDelay=0\n')
@@ -220,7 +234,25 @@ def main():
             int.from_bytes(chip[0x100:0x104], 'big'), int.from_bytes(chip[0x104:0x108], 'big')))
     if found < len(image) // 2:
         raise SystemExit(f'FAIL: the game is not resident in guest RAM ({base})')
-    print('PASS: game runs under WHDLoad'
+    # guest linear L is at TOP - L; an image block k (linear LOAD + 64k) found reversed at m
+    # ends at m + 63, so TOP = m + 63 + LOAD + 64k
+    exe = (args.data / 'XWING.EXE').read_bytes()
+    header = int.from_bytes(exe[8:10], 'little') * 16
+    tops = {}
+    for a in range(header, len(exe) - 63, 64 * 16):     # every 16th block suffices
+        b = exe[a:a + 64]
+        m = memory.find(b[::-1])
+        if len(set(b)) > 8 and m >= 0 and memory.find(b[::-1], m + 1) < 0:
+            top = m + 63 + LOAD + a - header
+            tops[top] = tops.get(top, 0) + 1
+    top = max(tops, key=tops.get)
+    at = top - STICKS
+    sticks = memory[at] | memory[at - 1] << 8
+    print(f'sticks found (4229h:00FEh): {sticks}; guest top from {tops[top]} blocks')
+    if sticks != (1 if args.analog else 0):
+        raise SystemExit(f'FAIL: the game found {sticks} sticks ' + ('with' if args.analog else 'without')
+                         + f' Custom1 ({base})')
+    print('PASS: game runs under WHDLoad' + (', the proportional joystick found' if args.analog else '')
           + (f', {args.cpu} MMU' + (' in use' if dcache else ' unused') if mmu else f', {args.cpu}')
           + f', CACR={cacr:X}')
     shutil.rmtree(base)

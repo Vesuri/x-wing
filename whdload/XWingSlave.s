@@ -1,6 +1,7 @@
 ; WHDLoad/Kickstart 3.1 launcher for the Amiga port. Cross-assembled with vasm.
 ; Copied from Secret Weapons of the Luftwaffe's SwotlSlave.s
-; (manifest/references.tsv) and adapted: no Custom options. The executable uses
+; (manifest/references.tsv) and adapted: Custom1 the proportional joystick (the
+; game's ANALOGJOYSTICK argument, ahead of the line's tail). The executable uses
 ; Exec/graphics/DOS; kickfs supplies ordinary file access. The slave runs it
 ; through RunCommand, as a Shell does, so the same executable runs from a Shell.
 
@@ -38,10 +39,12 @@ slv_info dc.b "Amiga port by Vesuri",10
         dc.b "Version 0.6 (08.12.2026)",10
         dc.b "Early alpha",10
         dc.b "Help quits",0
-slv_config dc.b 0                 ; no Custom options
+slv_config dc.b "C1:B:Analog joystick in port 2;",0
         dc.b "$VER: X-Wing.slave 0.6 (08.12.2026)",0
 _program dc.b "X-Wing",0
 _args_tail dc.b 10,0
+_args_analog dc.b "ANALOGJOYSTICK ",0
+_line   ds.b 64                   ; the argument line, built at start
         EVEN
 
 _bootdos
@@ -58,6 +61,24 @@ _bootdos
         move.l #WCPUF_All,d1
         jsr (resload_SetCPU,a2)
 .cached
+        lea (_config_tags,pc),a0
+        jsr (resload_Control,a2)
+        ; The argument line, the Custom keyword then the tail, and its length
+        ; without the terminating zero.
+        lea (_line,pc),a1
+        lea (_args_analog,pc),a0
+        tst.l (_analog,pc)
+        beq .noanalog
+        bsr _append
+.noanalog
+        lea (_args_tail,pc),a0
+        bsr _append
+        clr.b (a1)
+        lea (_line,pc),a0
+        move.l a1,d0
+        sub.l a0,d0
+        lea (_argslen,pc),a1
+        move.l d0,(a1)
         IFD BOOTONLY
         pea TDREASON_OK
         jmp (resload_Abort,a2)
@@ -103,9 +124,9 @@ _bootdos
         ; -1 when it could not run the program.
         move.l d7,d1
         move.l #16384,d2
-        lea (_args_tail,pc),a0
+        lea (_line,pc),a0
         move.l a0,d3
-        moveq #1,d4
+        move.l (_argslen,pc),d4
         jsr (_LVORunCommand,a6)
         move.l d0,d6
         move.l (_oldhome,pc),d1
@@ -157,8 +178,17 @@ _failed dc.b "X-Wing stopped. It could not start, or it reached something this v
         IFD MEMFREE
 _memfreename dc.b "memfree",0
         ENDC
+        EVEN
+_append move.b (a0)+,(a1)+
+        bne _append
+        subq.l #1,a1
+        rts
 _current dc.b 0
         EVEN
+_config_tags dc.l WHDLTAG_CUSTOM1_GET
+_analog dc.l 0
+        dc.l 0
+_argslen dc.l 0
 _oldhome dc.l 0
         IFD TEST
 _bootearly

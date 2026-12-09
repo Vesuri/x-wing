@@ -49,7 +49,10 @@ try the port early and report what they find.
   more (see below).
 - **Speech:** on a 68030 the intro runs slower than on the PC, so some of its spoken
   lines are cut short or overlap.
-- **Not yet:** a joystick; Roland and General MIDI music.
+- **Joystick:** a joystick in port 2 works as the cursor keys, its buttons as the mouse
+  buttons. For a proportional (analog) joystick add the tool type `ANALOGJOYSTICK` (WHDLoad:
+  Custom1); the game asks for it centred at the concourse.
+- **Not yet:** Roland and General MIDI music.
 - **Copy protection:** the code-name question is skipped. The game continues as if it
   had been answered correctly.
 

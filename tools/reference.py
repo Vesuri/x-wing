@@ -27,6 +27,14 @@ Checks per milestone:
 
 The instruction count is reported only.
 
+`joystick` 1 runs the milestone with DOSBox-X's joystick present (`--joystick` of
+tools/pc_run.py): its keys may move the stick (jx+N, jy-N: -1000..1000) and press its
+buttons (jbN, bit 0 button 1, bit 1 button 2), and trace/joystick.csv records every
+gameport access, which host lockstep replays (tests/joystick_replay.py). The original
+finds the stick at its start and asks for it centred at the concourse. A found stick
+changes the copy-protection question's timing, so such a milestone is past the screen
+(column `bypass`).
+
 `--polls` records host references (P5, tests/host_run.py): the same runs with the
 translator's poll points (build/gen/poll-points.csv, `make gen`), so hardware interrupts
 are taken only there and logged as `irq` events, and with the VGA status reads the host
@@ -164,6 +172,8 @@ def run(base: str, rows: dict[str, dict], name: str, polls: bool = False,
         cmd += ['--bypass', bypass_spec()]
     if opl or sb:
         cmd += ['--opl']
+    if m['joystick'] == '1':
+        cmd += ['--joystick']
     if not sb:
         cmd += ['--adlib']
     for path in seeds.files(name):

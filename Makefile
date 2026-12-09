@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 ENV := . amiga/env.sh &&
 
-.PHONY: release-gen help verify-input extract-original-data reference check dos-emulator dos-disks dos-install dos-configure dos-configure-sb dos-reference dos-run dos-play map ghidra test-x86 dos-oracle gen gen-check gen-fresh gen-rep test-m68k host test-host amiga amiga-sync test-amiga test-amiga-live test-amiga-audio t-sfx-capture t-sab-sfx-capture t-amiga-sfx t-resume-plants t-sab-resume t-vram-ds-plant sound-reference sound-fm gates-audio amiga-release whdload test-whdload test-release-workbench test-save-exit install-data test-install-data release release-check release-repro publish
+.PHONY: release-gen help verify-input extract-original-data reference check dos-emulator dos-disks dos-install dos-configure dos-configure-sb dos-reference dos-run dos-play map ghidra test-x86 dos-oracle gen gen-check gen-fresh gen-rep test-m68k host test-host amiga amiga-sync test-amiga test-amiga-live test-amiga-audio t-sfx-capture t-sab-sfx-capture t-amiga-sfx t-resume-plants t-sab-resume t-vram-ds-plant t-joystick t-sab-joystick t-amiga-input t-sab-amiga-input sound-reference sound-fm gates-audio amiga-release whdload test-whdload test-release-workbench test-save-exit install-data test-install-data release release-check release-repro publish
 help:
 	@echo 'make verify-input           verify the staged demo archive'
 	@echo 'make extract-original-data  extract both forks into tmp/runtime-data'
@@ -338,7 +338,21 @@ HOST_MILESTONES = m01-logo
 t-host-%:
 	$(call RUN,host-$*,python3 tests/host_run.py --milestone $*)
 test-host: host
-	@$(MAKE) -s -k -j$(JOBS) $(HOST_MILESTONES:%=t-host-%) t-poll-sets t-sab-poll-sets
+	@$(MAKE) -s -k -j$(JOBS) $(HOST_MILESTONES:%=t-host-%) t-poll-sets t-sab-poll-sets \
+		t-joystick t-sab-joystick t-amiga-input t-sab-amiga-input t-host-m06j-joystick-calibrated
+# The gameport (tests/test_joystick_replay.py): the recording's reader and replay, the key
+# actions, and the runtime's model answering the stick's reference cycles; host lockstep
+# through the stick's calibration (m06j-joystick-calibrated, its column joystick).
+t-joystick:
+	$(call RUN,joystick,python3 tests/test_joystick_replay.py)
+t-sab-joystick:
+	$(call RUN,sabotage-joystick,python3 tests/test_joystick_replay.py --sabotage)
+# Input.cpp on the host compiler against modelled CIA-A, JOY0DAT/JOY1DAT, POTINP, POT1DAT
+# and POTGO (tests/test_amiga_input.py): keyboard, mouse, the digital and analog sticks.
+t-amiga-input:
+	$(call RUN,amiga-input,python3 tests/test_amiga_input.py)
+t-sab-amiga-input:
+	$(call RUN,sabotage-amiga-input,python3 tests/test_amiga_input.py --sabotage)
 # A reference recorded with other poll points stands where its run reached none that
 # differs (tests/host_run.py poll_problems; build/poll-sets, make gen).
 t-poll-sets:
@@ -602,8 +616,10 @@ whdload:
 	$(MAKE) -C whdload all test smoke boot-test load-test memfree
 # tools/test_whdload.py: Kickstart 3.1 A1200 + RTB, WHDLoad, tmp/dos/configured-sb/XWING.
 # The game needs more than 8 MB Fast RAM under WHDLoad: 16 MB Zorro III on the 68030.
+# --analog: Custom1, the proportional joystick, found by the game.
 test-whdload: whdload amiga-release
 	@$(ENV) for m in smoke boot load run; do python3 tools/test_whdload.py --mode $$m --z3 16384 || exit 1; done
+	@$(ENV) python3 tools/test_whdload.py --mode run --z3 16384 --analog
 # The direct start: Installer installs the package (fresh, --keep replaces the drawer) and
 # Workbench starts its X-Wing.info (default tool data/X-Wing) on the 68030 with 8 MiB Fast;
 # the release image must reach the m01 label (amiga/workbench.gdb.in, debug.sh XWING_WORKBENCH).

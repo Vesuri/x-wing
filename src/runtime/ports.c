@@ -11,6 +11,36 @@
  * non-specific EOI is answered in rt_out8 (rt_entry.s). */
 static uint8_t pic_mask = 0xf8;
 
+/* Gameport (Secret Weapons of the Luftwaffe's, the same input library): with
+ * rt_joystick, the trigger latches the axes and each read counts; an axis bit
+ * stays 1 for its latched number of reads, so the game's timing loop (root
+ * +010A0) measures the latch on any CPU. Stick B's axes never time out and its
+ * buttons read released, as the reference's. Host lockstep answers the two
+ * entries below from the reference's recorded accesses (tests/joystick_replay.py);
+ * without rt_joystick the port reads FFh, the reference's absent stick. */
+uint8_t rt_joystick;
+__attribute__((aligned(4))) volatile uint16_t rt_joystick_axis[2];
+volatile uint8_t rt_joystick_buttons;
+__attribute__((aligned(4))) static uint16_t joystick_latch[2], joystick_reads;
+
+__attribute__((noinline)) uint8_t rt_gameport_in(void)
+{
+    if (joystick_reads < 0xffff) {
+        ++joystick_reads;
+    }
+    return (uint8_t)(0xcc | (~rt_joystick_buttons & 3) << 4 |
+                     (joystick_reads <= joystick_latch[0]) |
+                     (joystick_reads <= joystick_latch[1]) << 1);
+}
+
+__attribute__((noinline)) void rt_gameport_trigger(uint8_t value)
+{
+    (void)value;                /* any write fires the one-shots */
+    joystick_latch[0] = rt_joystick_axis[0];
+    joystick_latch[1] = rt_joystick_axis[1];
+    joystick_reads = 0;
+}
+
 uint8_t rt_pic_masked(uint8_t irq)
 {
     return (uint8_t)(pic_mask >> irq & 1);
@@ -311,7 +341,7 @@ uint32_t rt_port_in(uint32_t port, uint32_t width)
     if (width == 8) {
         switch (port) {
         case 0x21: return pic_mask;
-        case 0x201: return 0xff;    /* reference: no joystick, axes never time out */
+        case 0x201: return rt_joystick ? rt_gameport_in() : 0xff;  /* no stick: axes never time out */
         case 0x3da: return plat_vga_status();
         case 0x226: case 0x22a: case 0x22c: case 0x22e: return dsp_in((uint16_t)port);
         case 0x228: return opl_sb_in();
@@ -339,7 +369,11 @@ void rt_port_out(uint32_t port, uint32_t value, uint32_t width)
             return;
         case 0x40: case 0x41: case 0x42: pit_data((uint8_t)(port - 0x40), v); return;
         case 0x43: pit_control(v); return;
-        case 0x201: return;         /* joystick one-shots: none to fire */
+        case 0x201:                 /* joystick one-shots */
+            if (rt_joystick) {
+                rt_gameport_trigger(v);
+            }
+            return;
         case 0x3c8: case 0x3c9: rt_dac_out((uint16_t)port, v); return;
         case 0x226: case 0x22a: case 0x22c: dsp_out((uint16_t)port, v); return;
         case 0x228: case 0x229: opl_sb_out((uint16_t)port, v); return;

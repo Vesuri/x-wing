@@ -19,7 +19,8 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
   - `slv_Version` 17, with `WHDLF_NoError|WHDLF_ReqAGA|WHDLF_Req68020`;
   - `BLACKSCREEN`, `INITAGA`, `SEGTRACKER` and `NO68020`;
   - no `STACKSIZE` (kick31's A600 patch);
-  - an empty `slv_config`: X-Wing has no Custom options yet.
+  - `slv_config` Custom1, the proportional joystick: `_bootdos` reads it with
+    `resload_Control` and puts `ANALOGJOYSTICK` ahead of the argument line's tail.
 - **Quit key:** Help (`$5f`), which has no entry in `Input.cpp`'s key table.
 - **Caches:** `CACHE`. `_bootdos` reads CACR and, if the instruction cache is off (WHDLoad
   without the MMU), sets `CACHECHIP`'s value.

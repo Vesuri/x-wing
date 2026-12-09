@@ -128,9 +128,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      1,321,976 Chip free at the lowest) cover the logo, the intro and the attract sequence,
      not the effect prerender at the start (since 2026-12-05) or `sfx.cache`;
    - the minimum Fast RAM without WHDLoad, which the ReadMe is to state;
-   - the input scenarios (`KEYS` feeds `Input.cpp`, not the hardware) and the joystick:
-     the port reads no joystick, as the reference has none (port 201h reads FFh), and the
-     gate's real-hardware pass names analog and digital joysticks;
    - speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay
      of the Sound Blaster build stops at the first DSP status read, m01's included, which

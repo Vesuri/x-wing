@@ -288,6 +288,15 @@ extern void *rt_deliver_code;
 extern uint8_t rt_sb_playing;       /* ports.c: block ends owed, posted or not; each IRQ 7 takes one */
 extern uint8_t rt_sb_f2;            /* ports.c: DSP F2h raised IRQ 7; its delivery clears it */
 extern uint8_t rt_sb_speaker;       /* ports.c: DSP D1h on, D3h off (Paula speech volume) */
+/* Gameport (port 201h), set by the platform before rt_start: 0 answers as the
+ * reference's absent joystick; 1 is stick A, whose axis one-shots time out
+ * after rt_joystick_axis[] (X, Y) reads following the trigger and whose
+ * buttons are rt_joystick_buttons (bit 0 button 1, bit 1 button 2). */
+extern uint8_t rt_joystick;
+extern volatile uint16_t rt_joystick_axis[2];
+extern volatile uint8_t rt_joystick_buttons;
+uint8_t rt_gameport_in(void);
+void rt_gameport_trigger(uint8_t value);
 uint8_t rt_pic_masked(uint8_t irq); /* ports.c: the PIC's mask bit of an IRQ */
 
 /* Effect capture (sfx.c, docs/translator-design.md Sound: effects R1): at the
