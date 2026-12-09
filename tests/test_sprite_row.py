@@ -10,9 +10,11 @@ a span start outside the cells: the generated dispatch), RET plants and restores
 the D16 cells admitted (compute_oracle.run cells=, native-compute "Code writes and the
 cell walk"). The native runs linked against the generated program (its cell walk and
 cache) under both EMS harness modes (compute_oracle.EMSHarness: the packet bytes in
-the frame); compare over all RAM, registers, live flags, the code, cell and VRAM write
-addresses and the video marks' coverage; the cell cache (`_cov` through `_plant`) at
-the endpoint must equal the generated body's for the case. A declined case leaves
+the frame); compare over all RAM, registers, live flags, the code and VRAM write
+addresses and the video marks' coverage; the native's writes into the cells a subset
+of the original's and its cell cache (`_cov` through `_plant`) at the endpoint one the
+walk reaches on the generated body's calls (`cached`; docs/design.md "A native's cell
+runs from their bytes": a span over MOV cells is stored from their bytes). A declined case leaves
 every register, flag and byte untouched (d7 = 0) and calls no runtime.
 
 Cases: synthetic rows (the tail, clipped, both walk setups, CX and AX extremes, DI
@@ -95,6 +97,16 @@ PLANTS = {
                 'sub.w\td6,d7\n\tmove.w\t-1(a2,d4.w),d3'),
     'overlap': ('bcs\tsr_decline4\n\tbra.s\t.apart', 'nop\n\tbra.s\t.apart'),
     'overlap-below': ('cmp.l\td6,d7\n\tbhi\tsr_decline4', 'nop'),
+    'direct-low': ('cmp.w\t#$32d4,d7\n\tbcs\tsr_plant', 'nop'),
+    'direct-high': ('cmp.w\t#$9001,d7\n\tbcc\tsr_plant', 'nop'),
+    'direct-whole': ('and.w\td6,d5\n\tbeq\tsr_cells', 'bra\tsr_cells'),
+    'direct-form': ('cmp.w\t#$8788,d5\n\tbne.s\tsr_back', 'nop'),
+    'direct-index': ('neg.w\td5\n\tmove.b\td0,(a3,d5.w)', 'neg.l\td5\n\tmove.b\td0,(a3,d5.l)'),
+    'direct-push': ('swap\td7\t\t\t; PUSH DS\n\tmove.w\td7,-1(a2,d4.w)', 'swap\td7'),
+    'direct-ds': ('movea.l\t(4,sp),a3\t\t; MOV DS,BP\n\tmove.w\t(sp),d5', 'move.w\t(sp),d5'),
+    'direct-bp': ('move.w\t(sp),d5\n\tbra\tsr_restored', 'bra\tsr_restored'),
+    'direct-back': ('swap\td7\n\tmove.w\td7,-1(a2,d4.w)\n\tmovea.l\t(4,sp),a3\n\tbra\tsr_plant',
+                    'swap\td7\n\tmovea.l\t(4,sp),a3\n\tbra\tsr_plant'),
     'tail-pop': ('move.w\t-1(a2,d4.w),d0\t\t; POP AX; JMP 803D', 'move.w\t-3(a2,d4.w),d0\t\t; POP AX; JMP 803D'),
 }
 
@@ -237,6 +249,9 @@ def synthetic_cases():
         (0x17, {'es': 0x5000, 'di': 0x4980}), (5, {'es': 0x5000, 'di': 0x4982}),
         (5, {'es': 0x5000, 'di': 0x499b}), (5, {'es': 0x5000, 'di': 0x499c}),
         (5, {'es': 0x5001, 'di': 0x4977}))]
+    # one span from a cell's start to inside a later cell (its operand's low byte):
+    # the RET planted there is executed as an operand, the run goes on to the cells' end
+    settings += [('walk-odd', 1, 3, 1, {}) for _ in range(4)]
     for index, (kind, cx, ax, direction, extra) in enumerate(settings):
         ram = bytearray(B.X.RAM)
         ram[BASE:BASE + len(raw)] = raw
@@ -281,6 +296,10 @@ def synthetic_cases():
                 word(ram, ds + 0x4985, 0)
             if kind == 'clip':
                 word(ram, ds + 0x4ada, 0x7000)
+            if kind == 'walk-odd':      # the span from table entry 2j to 2j + 1
+                word(ram, ds + 0x4985, rng.randrange(0x80) * 2)
+                ram[ds + 0x575e:ds + 0x585e] = bytes(0x100)
+                ram[regs['es'] * 16 + regs['di']] |= 1
         if walk:    # span ends grow by 0/1 per packet; DI from a table of cell starts
             for k in range(16):
                 word(ram, ds + 0x585e + 2 * k, k & 1)
@@ -300,8 +319,15 @@ def synthetic_cases():
                     start = starts[rng.randrange(len(starts))]
                 if kind == 'walk-outside' and k % 7 == 3:     # the first just past the cells
                     start = rng.choice((CELLS[0] - 1, CELLS[1] + 1, 0x8000)) if k > 3 else CELLS[1] + 1
+                if kind == 'walk-odd' and k & 1:
+                    start += 2
                 word(ram, ds + 0x3000 + 2 * k, start)
         yield f'synthetic-{index}-{kind}-cx{cx:x}', O.CapturedRAM(bytes(ram), len(ram)), regs
+        if kind == 'walk-switch' and cx == 40:
+            # its near spans in 8000h are stored from the cells' bytes, leaving the cache
+            # cold for the switch; in C000h (plain, walked) they warm it first
+            word(ram, regs['cs'] * 16 + 0xb032, 0xc000)
+            yield f'synthetic-{index}-walk-switch-high-cx{cx:x}', O.CapturedRAM(bytes(ram), len(ram)), regs
 
 
 def captured():
@@ -434,6 +460,7 @@ def run(entries=False, plant=None, predecessor='direct'):
                 m.e.write(B.SNIP, binary)
                 m.extra_stops = {int.from_bytes(binary[:4], 'big'): 'native_done'}
                 O.watch_native(m)
+                reset = watch_reset(m, addresses)
                 harness = O.EMSHarness(m, mode, O.entry_live(regs, False))
                 flags = {f: regs['flags'] >> FLAG_BIT[f] & 1 for f in FLAGS}
                 got, fl, fx, mem, outs, writes, info = m.run(B.SNIP + 4,
@@ -455,9 +482,13 @@ def run(entries=False, plant=None, predecessor='direct'):
                     actual = dict(registers=got, flags=fx | sum(fl[f] << FLAG_BIT[f] for f in FLAGS),
                                   writes=writes, ram=m.gread(0, B.X.RAM),
                                   marks=O.marked(info['ems'], False))
-                    errors = O.compare(expected, actual, p.live_in[(MODULE, at)], code(p))
+                    # the cells' writes: a subset of the original's (a span stored from
+                    # the cells' bytes makes no plant and restore; RAM is compared)
+                    errors = O.compare(expected, actual, p.live_in[(MODULE, at)], code(p) - cell_bytes())
                     check(not errors, errors)
-                    check(name not in CACHE or cache(m, addresses) == CACHE[name], 'cell cache')
+                    check(writes & cell_bytes() <= expected['writes'] & cell_bytes(), 'cell writes')
+                    check(name not in CACHE or cached(cache(m, addresses), CACHE[name], reset,
+                                                             writes & cell_bytes() == expected['writes'] & cell_bytes()), 'cell cache')
                 count += 1
             finally:
                 B.U.uc.uc_close(m.e.h)
@@ -468,6 +499,39 @@ def cache(m, addresses):
     """The cell walk's bookkeeping, `_cov` through `_plant`."""
     first = addresses['smc_walk_cov']
     return bytes(m.e.read(first, addresses['smc_walk_plant'] + 2 - first))
+
+
+COVER = (CELLS[1] - CELLS[0] + 10 + 3) & ~3     # smc.py tables: `_cov`'s bytes
+
+
+def watch_reset(m, addresses):
+    """Whether the run sets `_plant` to FFFFh (valid, none planted): the walk's reset
+    does it first, from the case's dropped cache (0)."""
+    at, seen = addresses['smc_walk_plant'], []
+
+    @O.U.MEM_CB
+    def write(h, kind, addr, size, value, user):
+        if addr == at and size == 2 and value & 0xffff == 0xffff:
+            seen.append(True)
+        return True
+
+    m.reset_hook = (write, m.e.hook(O.U.HOOK_MEM_WRITE, write))     # kept alive
+    return seen
+
+
+def cached(native, generated, reset, every):
+    """The native's cell cache is one the walk reaches on the generated body's calls
+    less those of the spans stored from the cells' bytes (they leave it as it is):
+    with every plant and restore made (`every`: no span stored from the bytes) the
+    generated body's; never reset by the native, the case's dropped cache untouched
+    (`_plant` 0, nothing covered); else each covered byte as the generated body's and
+    `_plant` the same. `_tmp` is the decode's scratch where some span was not walked."""
+    if every:
+        return native == generated
+    if not reset:
+        return native[-2:] == b'\0\0' and not any(native[:COVER])
+    return native[-2:] == generated[-2:] and all(
+        not a or a == b for a, b in zip(native[:COVER], generated[:COVER]))
 
 
 @lru_cache(maxsize=None)

@@ -57,63 +57,15 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        `annotations/hle.csv` row and oracle (the intro's compare-and-copy and sprite
        decoder, sprite draw and bitmap zoomer's draw, its scaled sprite row and cell operand patcher, its vertex transform, its edge
        projection, its coverage scan and its starfield done; the line loop and scanline walk's
-       native in, the span sorts inside it):
-       - FLIGHT's scanline walk (`span_walk`): the native runs the frame's line loop
-         (each line's edge lists built, filtered, merged and sorted, then the walk), its
-         cursors, X and top surface in registers and the surface resolver inside it up to
-         its plane test (the film's 60-frame window 592 -> 582 -> 570 fields; MEASURED,
-         [perf-method](perf-method.md#steps) steps 20 and 21). Left: the surfaces' objects
-         as host pointers in the walk's edge and depth paths, and the sort (`span_sort`,
-         1.6% of the film's capture: the keys gathered and the records moved). Not
-         worth it: the emitter's span-list cursor as a host pointer (its labels 1.64% ->
-         1.71%, the window 580 -> 581 fields: a call walks one or two entries, fewer than
-         its setup pays for; with the entry checks reworked, its merge labels 1.04% ->
-         1.11%, the entry read twice: MEASURED, [perf-method](perf-method.md#steps)
-         step 25), nor the line's rest (+22CCB..+22D2F) with the emitter on registers
-         set up and written back each line (the Enter Sim capture's region 5.54% ->
-         6.16% at best: a line's entry and exit cost more than the original's whole
-         loop; MEASURED, step 27). The owner's full redesign (2026-12-08) therefore
-         holds the walk's state in registers across the frame's lines and the event
-         loop's emitter calls, set up once an entry, with step 27's register code as
-         its base;
+       native in, the span sorts inside it). Left:
        - the rest of the scaled sprite draw (`sprite_row` in: FLIGHT.OVL+235FE 6.2% -> 0.8%
-         of the film's window, the native 3.5%; MEASURED, [perf-method](perf-method.md#steps)):
-         the cell walk's fills (+24A4F, 1.2%; 3.4% of the nebula's window) and the
-         per-orientation step routines. The clipped rows (+237CF) as native code did not
-         pay ([perf-method](perf-method.md#steps) step 28: the generated loop's 2.8% of the
-         nebula's window against the native's 2.7%; MEASURED). Storing a span from the cell cache in the native
-         did not pay ([perf-method](perf-method.md#steps) step 22: about 40% of spans miss
-         the cache, which the cell patcher drops each sprite; MEASURED): the lever is the
-         patcher keeping the cache's records valid as it writes the operands, a change
-         to the cell cache's contract (`translator/smc.py`);
-       - in-game windows as the measure (owner decision 2026-12-06, `docs/design.md`):
-         `tools/perf_film.py` windows of a mission's flight anchored to the flight's own
-         frames, a nebula in view (the owner's play: the sprite draw 26% there) and a large
-         ship close. Not replayed state: two runs of one image differ by 1 to 4 fields at
-         each checkpoint of the route and in what the cockpit shows (host-timed loading;
-         MEASURED, `tools/route_shots.py`), and no clock-seeded random choice runs on the
-         way in (the C library's srand and rand and FLIGHT's seed routine +28567 never run
-         before the first historical mission's flight; MEASURED by GDB stops), so a window
-         is judged over repeated runs. The film room's Enter Sim (owner, 2026-12-08) enters
-         flight from the film's own scene, the same in two runs (`tools/perf_film.py
-         --scene sim`, `docs/perf-method.md`). Left: which mission shows a nebula, and
-         whether its place varies;
-       - the natives that break the native-code rule (owner rule 2026-12-05, `AGENTS.md`),
-         each to be redone as 68k code or its measured cause recorded: `span_walk` runs
-         the original's instructions in its order (its source says so; `sprite_row`'s
-         packet loop and `edge_project` are 68k code). `sprite_row`'s walk loop keeps its
-         form for its callee, the generated cell walk (`smc_walk`): the walk decodes cells
-         only up to the RET the loop plants at the span's end and restores after it,
-         returns through the guest stack's word (7F62h) and stores through DS as
-         `lower.putseg` loads it, and every register but d6, d7 and a0 holds guest state at
-         the call, so the CS and DS bases stay in a stack frame. In the Enter Sim window the
-         loop takes about 2.1% (`sr_head` 0.72, `sr_ds` 0.79, `sr_planted` 0.20,
-         `smc_walk_wb` 0.26, `smc_walk` 0.07) and the cell walk's fills 1.31% (FLIGHT.OVL+24A4F,
-         already run-length longword fills from its records; MEASURED, `tools/perf_film.py
-         --scene sim --keep-capture`, `tools/profile_report.py --top 400`); the one way past
-         the contract, spans stored from the walk's records, was measured as no gain
-         ([perf-method](perf-method.md#steps) step 22: about 40% of spans miss the records);
-       The Macintosh survey found no donor for them ([Macintosh donors](mac-donors.md)).
+         of the film's window; MEASURED, [perf-method](perf-method.md#steps)): the clipped
+         rows (+237CF, 2.8% of the nebula's window), which still call the cell walk per
+         span, to take step 29's spans stored from the cells' bytes (the unclipped rows'
+         native and the cell walk 10.9% -> 7.2% of the nebula's window; MEASURED). The
+         clipped loop as native code with the walk called per span did not pay (step 28).
+       The scanline walk (`span_walk`) is not iterated further (owner decision 2026-12-09,
+       `docs/design.md`). The Macintosh survey found no donor ([Macintosh donors](mac-donors.md)).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). On the emulated 68040 (`tools/perf_film.py --cpu 68040
@@ -138,7 +90,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        step's commit). The image was the tree at `7a2f625` with the object scan native,
        not taken, added. Ranked by pooled share, the range over the three windows after it:
        1. FLIGHT's scanline walk, 21.5% (17–28%): the `span_walk` native, its span sorts,
-          `vram_span` and +22541's setup; step 13's redesign.
+          `vram_span` and +22541's setup; not iterated further (owner decision 2026-12-09).
        2. The scaled sprite draw, 12.9% (0–26%, the nebula the most): the cell walk's
           fills +24A4F 4.5% (8.2% in the nebula), the largest generated routine in play,
           +235FE 1.5%, and the `sprite_row` native 6.1%; step 13's rest of the draw.

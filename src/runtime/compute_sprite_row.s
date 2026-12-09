@@ -23,8 +23,10 @@
 ; Here: the packet bytes are read through the EMS guard (rt_ems_es) once for the
 ; row's CX bytes and walked by a host pointer; the span end's fraction ([4987h]) and
 ; the packet count ([499Ah]) are held in registers and stored once after the loop
-; (packet bytes meeting them are declined). The walk loop:
-; per span the RET plant and restore through the cell cache's store bookkeeping
+; (packet bytes meeting them are declined). The walk loop: a span whose cells from
+; DX to the RET's cell are all MOV [BX+w],AL, in a row segment 32D4h..9000h, is
+; stored from the cells' guest bytes (sr_cells; docs/design.md "A native's cell runs
+; from their bytes"); any other span takes the RET plant and restore through the cell cache's store bookkeeping
 ; (lower.code_store, inline; smc_walk_wb otherwise), the row's segment popped as
 ; lower.putseg loads it (smc_expose for a window reaching the cells, rt_vram_ds
 ; for one meeting the screen, rt_ems_seg in the EMS frame) and DS restored, and
@@ -262,6 +264,23 @@ sr_head:
 	move.w	-1(a3,d7.w),d6
 	add.w	($7ffe-$49ba,a3),d6
 	movea.w	d6,a5
+; A span over MOV cells only in a plain window: their stores from the cells' guest
+; bytes, without the plant, the call or the cache (sr_cells).
+	moveq	#0,d7			; the row's segment (POP DS): 32D4h..9000h
+	move.w	-1(a2,d4.w),d7
+	cmp.w	#$32d4,d7
+	bcs	sr_plant
+	cmp.w	#$9001,d7
+	bcc	sr_plant
+	cmp.w	#CP_END+1,d6		; DX to the RET's cell: whole cells inside the run
+	bcc	sr_plant
+	sub.w	d2,d6
+	bcs	sr_plant
+	moveq	#3,d5
+	and.w	d6,d5
+	beq	sr_cells
+sr_plant:
+	move.w	a5,d6
 	move.w	#$7fff,d7		; MOV AH,CS:[DI]; MOV BYTE CS:[DI],C3
 	sub.w	d6,d7
 	movea.l	8(sp),a0
@@ -332,6 +351,56 @@ sr_done:
 	bsr	sr_si
 	moveq	#SR_TAIL,d7
 	rts
+; sr_cells: the span's cells, d6 bytes from DX to the RET's cell DI, run as the call
+; would: CALL DX's return word in the stack's slot, per cell its bytes matched as
+; MOV [BX+w],AL (88h 87h w) and AL stored at DS:(BX + w) of the row's segment d7,
+; then the RET (the slot still the return word) and PUSH DS. AH is CS:[DI] as the
+; plant reads it; no CS store is made, so the cell cache is left as it is. Any
+; other cell, or a store that reached the slot, writes the segment back and runs
+; the span by the plant and the walk (sr_plant): its stores are the same again
+; (the row's window does not reach the cells: the bytes stay).
+sr_cells:
+	move.l	d7,d5			; the segment's base
+	lsl.l	#4,d5
+	lea	-$7fff(a6),a3
+	suba.l	d5,a3
+	swap	d7			; d7: the segment high, 7FFFh - BX low
+	move.w	#$7fff,d7
+	sub.w	d3,d7
+	movea.l	8(sp),a0		; AH: CS:[DI]
+	move.w	#$7fff,d5
+	sub.w	a5,d5
+	rol.w	#8,d0
+	move.b	(a0,d5.w),d0
+	rol.w	#8,d0
+	move.w	#$8000,d5		; a0: past DX's cell (its bytes descend from -1)
+	sub.w	d2,d5
+	adda.w	d5,a0
+	move.w	#RET_IP,-1(a2,d4.w)	; CALL DX
+	lsr.w	#2,d6
+	bra.s	sr_cell0
+sr_cell:
+	move.l	-(a0),d5		; the operand word high, 88h 87h low
+	cmp.w	#$8788,d5
+	bne.s	sr_back
+	swap	d5
+	sub.w	d7,d5
+	neg.w	d5
+	move.b	d0,(a3,d5.w)		; MOV [BX+w],AL
+sr_cell0:
+	dbra	d6,sr_cell
+	cmp.w	#RET_IP,-1(a2,d4.w)	; RET
+	bne.s	sr_back
+	swap	d7			; PUSH DS
+	move.w	d7,-1(a2,d4.w)
+	movea.l	(4,sp),a3		; MOV DS,BP
+	move.w	(sp),d5
+	bra	sr_restored
+sr_back:
+	swap	d7
+	move.w	d7,-1(a2,d4.w)
+	movea.l	(4,sp),a3
+	bra	sr_plant
 sr_planthook:
 	jsr	smc_walk_wb
 	bra	sr_planted
