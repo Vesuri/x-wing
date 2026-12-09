@@ -107,8 +107,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        resource reader +18856, 178 before its chunk copies went native (`chunk_copy`,
        `chunk_copy_4a`, owner decision 2026-12-05; MEASURED: FS-UAE probes of the fire
        scene's keys on the 68030 model, the first flight frame at field 9357, 9431
-       before). Whether P8's end
-       waits for this step is the owner's call.
+       before). P8's end does not wait for this step (owner decision 2026-12-09).
 
    The census puts about 28% of the film's generated model cycles in translation
    overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
