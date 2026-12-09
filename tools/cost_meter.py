@@ -11,7 +11,10 @@ Copied from Secret Weapons of the Luftwaffe's tools/cost_meter.py
 of the milestone (--bypass, and --resume from its save at the flight's start where it
 has one), and any lockstep problem refuses the result. Its window is the milestone's
 first snapshot trigger to its last (reference/milestones.csv; m12-training-flight:
-the 50 frames after frame 300 of the training flight). A C block hook
+the 50 frames after frame 300 of the training flight), or from the run's start to a
+one-snapshot milestone's snapshot (m02i-intro-played: the logo and the whole intro,
+the intro meter window, owner decision 2026-12-09); --bypass only for a milestone
+past the copy-protection screen (the column bypass). A C block hook
 (tests/host_meter.c) counts executions of every translated block and every taken
 transfer (and its target: `targets`); blocks expand to executed 68k instructions over
 the disassembly of the image that ran: the host image with tests/rep_replay.py's
@@ -290,8 +293,8 @@ def hook_library():
 
 
 def run(milestone: str, timeout: int, elf: Path | None = None, resume: bool = True):
-    """The host lockstep check of the milestone (tests/host_run.py check, --bypass,
-    and --resume for a milestone with a resume point), with a block hook counting from
+    """The host lockstep check of the milestone (tests/host_run.py check, --bypass past
+    the screen, and --resume for a milestone with a resume point), with a block hook counting from
     its first snapshot trigger to its last. Block counts {(addr, size): n}, taken counts
     {block: n}, taken transfers {(block, target): n} (meta["into"]) and the ELF that ran
     (the host image with the diagnostic REP hooks of tests/rep_replay.py). Any lockstep
@@ -316,7 +319,9 @@ def run(milestone: str, timeout: int, elf: Path | None = None, resume: bool = Tr
                 on.value = int(window["open"] <= value < window["close"])
 
         def run(self, script, timeout):
-            window["open"] = len(script["keys"]) + 1        # past the first snapshot trigger
+            # past the first snapshot trigger; a milestone with one snapshot (the intro's
+            # m02i-intro-played) from the run's start
+            window["open"] = len(script["keys"]) + 1 if len(script["snapshots"]) > 1 else 0
             window["close"] = len(script["keys"]) + len(script["snapshots"])
             window["host"] = self
             self.e.hook_range(8, lib.meter_block, 0x10000, self.code[1])   # UC_HOOK_BLOCK
@@ -329,7 +334,7 @@ def run(milestone: str, timeout: int, elf: Path | None = None, resume: bool = Tr
     H.Host, H.harness_hash = MeterHost, lambda: pinned
     t0 = time.time()
     try:
-        problems = H.check(milestone, timeout, None, None, elf=elf, bypass=True,
+        problems = H.check(milestone, timeout, None, None, elf=elf, bypass=bool(H.milestone_row(milestone)["bypass"]),
                            resume=resume and milestone in host_resume.POINTS)
     finally:
         H.Host, H.harness_hash = original, harness

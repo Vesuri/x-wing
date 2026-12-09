@@ -48,11 +48,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    Each is one commit with its meter and frames figures; below about 5% the frames fixture
    cannot resolve a step and the meter decides.
    3. Instruments. The film is re-profiled for the costs only the Amiga has: C2P, the present
-      and the FM render. The reference's own frame interval is the ceiling: in the intro
-      103 ms in every scene but one (median over 3,519 frames, 51.5 ms in one stretch of
-      141; the game waits on a timer, DERIVED from the same pace at 0 and 6.8 sprite
-      decodes a frame; MEASURED), in the film still open. An intro meter window (which
-      milestone: the owner's choice).
+      and the FM render, against the reference's own frame interval, the ceiling
+      ([perf-method](perf-method.md#instruments): the intro 103 ms, the film's window
+      23.1 ms).
    15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
        68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
        2026-12-01). On the emulated 68040 (`tools/perf_film.py --cpu 68040

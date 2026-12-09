@@ -27,7 +27,13 @@ hold the reasons behind them. The steps and their gate are in the
     from the save at the flight's start where the milestone has one), so every meter run is
     also a fidelity check. Any lockstep problem refuses the result.
   - **Window:** the milestone's first snapshot trigger to its last
-    (`reference/milestones.csv`). A C block hook (`tests/host_meter.c`) counts every
+    (`reference/milestones.csv`); for a milestone with one snapshot, the run from its
+    start to it. The intro's window is m02i-intro-played (owner decision 2026-12-09):
+    the logo and the whole intro, run from boot without the bypass. Its baseline
+    (MEASURED, one run, the image at `f9f381e`, 15,392 s of host time): 288,438,762,979
+    model cycles; generated and walk 129.9G (13.14 per guest instruction over 9,886,160,521),
+    runtime 157.5G (54.6%), platform 1.0G; poll tests 1.24%; in lockstep with 105,456
+    interrupts, 105,745 OPL writes, 44 Sound Blaster blocks and 5,097 presents, 0 problems. A C block hook (`tests/host_meter.c`) counts every
     translated block and taken transfer in it.
   - **Model:** per executed 68k instruction its code bytes, inside or outside a cached loop
     of at most 256 bytes; its data reads and writes; its taken transfers; and its mul/div.
@@ -123,6 +129,21 @@ hold the reasons behind them. The steps and their gate are in the
   the return check, flags, the sync image's poll tests, the guest's own work). Each label's
   model cycles are shared among its instructions by the cost model's weights, so the role
   totals are DERIVED; per label they equal the meter's.
+- **Reference frame interval** (`tools/frame_interval.py MILESTONE [--from 0]`): the DOS
+  reference's own pace, the ceiling of the Amiga's. A milestone's `tools/pc_run.py` run on
+  the Sound Blaster machine (386 at fixed 30,000 cycles/ms), its keys, snapshots and
+  bypass as `tools/reference.py` runs it, no poll points, with call probes at a site
+  entered once a frame and at its steps' sites; entries under 5 ms apart are one frame,
+  a gap over 300 ms ends a stretch, `--from 0` keeps the meter's window. MEASURED:
+  - the intro (m02i, the compare-and-copy FRONTEND.OVL+165D9): 103 ms in every stretch
+    between scene loads (3,519 frames, means 102.2 to 107.1 ms) but one of 141 frames at
+    51.5 ms; the game waits on a timer, DERIVED from the same pace at 0 and 6.8 sprite
+    decodes a frame;
+  - the combat film (m17, `FLT_1B7D2`): in the meter's window (its 50 frames) median
+    23.1 ms, mean 24.0 ms, range 19.8–29.4 ms; over the film's first 100 frames, before
+    the keys, every interval 16.0 ms (a timer's pace, DERIVED from its constancy), and
+    over all 243 intervals median 17.3 ms, mean 19.0 ms. The window's intervals above
+    16.0 ms are the 386's work, not the wait (INFERRED).
 
 ## Cost model
 
