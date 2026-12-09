@@ -20,7 +20,10 @@ struct GfxBase* GfxBase = 0;
 
 void* operator new(unsigned long n)
 {
-    unsigned long* p = (unsigned long*)AllocMem(n + sizeof(unsigned long), MEMF_ANY | MEMF_CLEAR);
+    unsigned long* p = (unsigned long*)AllocMem(n + sizeof(unsigned long), MEMF_FAST | MEMF_CLEAR);
+    if (!p) {
+        p = (unsigned long*)AllocMem(n + sizeof(unsigned long), MEMF_ANY | MEMF_CLEAR);
+    }
     if (!p) {
         return 0;
     }

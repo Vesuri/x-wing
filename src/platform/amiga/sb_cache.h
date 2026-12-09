@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define SB_CACHE_PAGE 4096u
-#define SB_CACHE_PAGES_MAX 256u
+#define SB_CACHE_PAGES_MAX 512u   /* 2 MiB: all the Chip there is */
 #define SB_CACHE_ENTRIES 128u
 
 /* The arena: `bytes` of Chip (a whole number of pages, at least

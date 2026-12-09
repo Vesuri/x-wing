@@ -61,15 +61,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        68030 model 180 ms, 555 to 559 fields), the Enter Sim window median 60 ms, mean
        65.8 ms, 194 fields (the 68030 model 80 ms, 222 and 233; MEASURED, one run
        each). Left: a play of the final P8 image on the 68040, and gate 7's checklist.
-   17. Sound Blaster blocks kept in Chip RAM (owner, 2026-12-02): the Chip cache of
-       converted blocks is in, 512 KiB ([translator design](translator-design.md), Speech:
-       play). Left: its budget, the owner's call (the game's 108 clips are 1.3 MB,
-       BLAST.LFD and SFX.LFD 367 KB of them; MEASURED: the LFD files' BLAS entries), and a
-       hit measured in the game: every block the references start to m12, m14 and m17 is
-       a different one (address and length; MEASURED, `tests/host_run.py`
-       `reference_blocks`), so no pinned window hits, and a hit's cost, the check's Fast
-       RAM reads, is INFERRED.
-
    18. The flight's top costs in the owner's play (2026-12-04): PC samples of three 15 s
        windows of a historical mission, a nebula, a large vector ship and a hyperspace
        jump, 1,687 samples pooled; FS-UAE's 68030 at full speed, not cycle exact, so the
@@ -123,9 +114,10 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      only; the start without WHDLoad has run on the 68030 only;
    - WHDLoad on 8 MB Fast: the slave reserves 8.5 MiB of ExpMem, and on 8 MiB of Zorro II
      WHDLoad refuses it with DOS error 103 ([WHDLoad](whdload.md#memory));
-   - Fast RAM in flight: the low-water marks (2026-12-03, 1,423,080 bytes Fast and
-     1,321,976 Chip free at the lowest) cover the logo, the intro and the attract sequence,
-     not the effect prerender at the start (since 2026-12-05) or `sfx.cache`;
+   - Fast RAM in flight: the low-water marks (2026-12-09, 789,912 bytes Fast and 134,160
+     Chip free at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender,
+     the logo, the intro and the attract sequence, not a flight or a start from
+     `sfx.cache`;
    - the minimum Fast RAM without WHDLoad, which the ReadMe is to state;
    - speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay

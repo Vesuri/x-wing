@@ -11,6 +11,10 @@ extern "C" {
 struct WBStartup;
 extern struct WBStartup *amiga_wb_startup;
 
+/* AllocMem of Fast RAM, else of any memory (amiga_platform.c); `flags` besides the
+ * memory type (MEMF_CLEAR, MEMF_REVERSE). Exec rules: inside an I/O window. */
+void *amiga_alloc_fast(uint32_t bytes, uint32_t flags);
+
 /* The translated program's lifetime (amiga_platform.c). open: dos.library,
  * the arguments (from Workbench the icon's tool types and drawer), guest
  * memory, the machine model and the PIT; 0 on failure; call it before the

@@ -53,9 +53,19 @@ int32_t file_buffer_raw_seek(int32_t f, int32_t offset, int32_t whence)
     return Seek((BPTR)f, 0, OFFSET_CURRENT);    /* Seek returns the old position */
 }
 
+/* Fast RAM first, any memory if Fast has no room: an allocation made MEMF_ANY lands in
+ * Chip when Chip has room (MEASURED under WHDLoad: the Chip the speech cache left was
+ * taken after it in proportion, 121 to 414 KiB), which leaves the system none and puts
+ * the game's data in slower memory. */
+void *amiga_alloc_fast(uint32_t bytes, uint32_t flags)
+{
+    void *p = AllocMem(bytes, flags | MEMF_FAST);
+    return p ? p : AllocMem(bytes, flags | MEMF_ANY);
+}
+
 uint8_t *file_buffer_raw_alloc(void)
 {
-    return (uint8_t *)AllocMem(FILE_BUFFER_BYTES, MEMF_ANY | MEMF_REVERSE);
+    return (uint8_t *)amiga_alloc_fast(FILE_BUFFER_BYTES, MEMF_REVERSE);
 }
 
 void file_buffer_raw_free(uint8_t *data)
@@ -82,7 +92,10 @@ static uint8_t *guest_stack = 0;
 void *plat_alloc(uint32_t bytes)
 {
     amiga_io_begin();
-    void *p = AllocVec(bytes, MEMF_ANY);
+    void *p = AllocVec(bytes, MEMF_FAST);
+    if (!p) {
+        p = AllocVec(bytes, MEMF_ANY);
+    }
     amiga_io_end();
     return p;
 }
@@ -948,8 +961,8 @@ int amiga_guest_open(void)
 #endif
     /* Guest RAM, the state block below it and the EMS store after it; Fast RAM
      * when present (D15). */
-    guest_block = (uint8_t *)AllocMem(RT_STATE_BYTES + RT_GUEST_BYTES + RT_EMS_BYTES, MEMF_ANY | MEMF_CLEAR);
-    guest_stack = (uint8_t *)AllocMem(GUEST_STACK_BYTES, MEMF_ANY);
+    guest_block = (uint8_t *)amiga_alloc_fast(RT_STATE_BYTES + RT_GUEST_BYTES + RT_EMS_BYTES, MEMF_CLEAR);
+    guest_stack = (uint8_t *)amiga_alloc_fast(GUEST_STACK_BYTES, 0);
     if (!guest_block || !guest_stack) {
         plat_log("X-Wing not enough memory");
         return 0;

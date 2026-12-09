@@ -63,14 +63,17 @@ static volatile bool effects = false;
 static int8_t* pool = 0;
 static const int8_t* silence = 0;
 static struct fm_voice pending[FM_VOICES];
-// Speech: the Chip cache of converted blocks (sb_cache.c), SB_CACHE_BYTES; or, if
-// that much Chip is not free, two Chip blocks, the next converted while the last
-// may still be latched on Paula
+// Speech: two Chip blocks from the start, the next converted while the last may
+// still be latched on Paula; at the first block after the effects' stage (the
+// driver's 1-byte DSP probe comes before it) they give way to the Chip cache of
+// converted blocks (sb_cache.c), which takes the largest free Chip but
+// SB_CHIP_RESERVE (owner decision 2026-12-09: the Chip the rest of the game leaves,
+// the prerendered effects in it), if that is at least SB_CACHE_MIN_BYTES
 static int8_t* sbChip = 0;
 static uint32_t sbChipBytes = 0;
-static bool sbCached = false;
+static bool sbCached = false, sbSized = false, effectsSettled = false;
 static uint8_t sbNext = 0;
-#define SB_CACHE_BYTES (512u * 1024u)   // the owner's to change (docs/translator-design.md)
+#define SB_CHIP_RESERVE (128u * 1024u)  // the system's Chip (requesters, the hand-back)
 #define SB_CHIP_BYTES (2 * SB_BLOCK_BYTES)
 static volatile bool fresh = false;
 static bool running = false;
@@ -94,6 +97,7 @@ volatile uint32_t amiga_audio_onsets_late = 0;    // started after it
 volatile uint32_t amiga_audio_effect_fields = 0;  // fields the prerender took (diagnostics)
 volatile uint32_t amiga_audio_effect_bytes = 0;   // its Chip bytes (diagnostics)
 volatile uint8_t amiga_audio_effect_cached = 0;   // 1 loaded from the cache, 2 written to it, 3 digital effects on (diagnostics)
+volatile uint32_t amiga_sb_cache_bytes = 0;     // the speech cache's arena, 0 the two blocks (diagnostics)
 }
 
 static_assert(sizeof(struct rt_sfx_write) == sizeof(struct fm_write), "capture and fm_effect write layouts");
@@ -106,14 +110,9 @@ bool Audio::begin()
     silence = pool + POOL_BYTES;
     fm_init(pool, POOL_BYTES);
 #ifdef XWING_SB
-    sbChipBytes = SB_CACHE_BYTES;
+    sbChipBytes = SB_CHIP_BYTES;
     sbChip = (int8_t*)AllocMem(sbChipBytes, MEMF_CHIP | MEMF_CLEAR);
-    sbCached = sb_cache_init(sbChip, sbChipBytes);
-    if (!sbCached) {
-        if (sbChip) FreeMem(sbChip, sbChipBytes);
-        sbChipBytes = SB_CHIP_BYTES;
-        sbChip = (int8_t*)AllocMem(sbChipBytes, MEMF_CHIP | MEMF_CLEAR);
-    }
+    sbCached = sbSized = effectsSettled = false;
     if (!sbChip) return false;
 #endif
     return true;
@@ -198,7 +197,7 @@ static uint8_t* readFile(const char* name, uint32_t* bytes, uint32_t* alloc)
     if (!f) return 0;
     LONG n = -1;
     if (Seek(f, 0, OFFSET_END) >= 0) n = Seek(f, 0, OFFSET_BEGINNING);
-    if (n > 0 && (data = (uint8_t*)AllocMem((ULONG)n, MEMF_ANY)) != 0 && Read(f, data, n) != n) {
+    if (n > 0 && (data = (uint8_t*)amiga_alloc_fast((ULONG)n, 0)) != 0 && Read(f, data, n) != n) {
         FreeMem(data, (ULONG)n);
         data = 0;
     }
@@ -234,7 +233,7 @@ static bool readSources(uint32_t* key, uint32_t* bytes, uint8_t* count, uint16_t
     amiga_io_begin();
     uint8_t* lfd = readFile(EFFECTS_NAME, &lfdBytes, &lfdAlloc);
     uint8_t* drv = readFile(driver_name, &drvBytes, &drvAlloc);
-    if (lfd && drv && (payload = (uint8_t*)AllocMem(lfdBytes, MEMF_ANY)) != 0) {
+    if (lfd && drv && (payload = (uint8_t*)amiga_alloc_fast(lfdBytes, 0)) != 0) {
         payloadAlloc = lfdBytes;
         uint32_t at = 0, out = 0;
         uint8_t n = 0;
@@ -324,7 +323,7 @@ static void saveCache(uint32_t key)
         total += sizeof e + e.bytes;
     }
     amiga_io_begin();
-    uint8_t* image = (uint8_t*)AllocMem(total, MEMF_ANY);
+    uint8_t* image = (uint8_t*)amiga_alloc_fast(total, 0);
     amiga_io_end();
     if (!image) return;
     uint8_t* p = image;
@@ -359,6 +358,7 @@ const uint8_t* Audio::effectSources(uint32_t* bytes, uint8_t* count, uint16_t* s
 {
     if (!pool || effects || payload) return 0;
     uint32_t start = amiga_frames, key;
+    effectsSettled = true;          // unless a capture is wanted (renderEffects settles it)
     if (digitalEffects()) {
         amiga_audio_effect_cached = 3;
         return 0;
@@ -372,6 +372,7 @@ const uint8_t* Audio::effectSources(uint32_t* bytes, uint8_t* count, uint16_t* s
         return 0;
     }
     sourceKey = key;
+    effectsSettled = false;
     return payload;
 }
 
@@ -382,11 +383,12 @@ const uint8_t* Audio::effectSources(uint32_t* bytes, uint8_t* count, uint16_t* s
 void Audio::renderEffects(bool captured)
 {
     uint32_t start = amiga_frames;
+    effectsSettled = true;          // the effects' Chip taken below, before any speech
     freePayload();
     if (!pool || !captured) return;
     freeEffects();
     amiga_io_begin();
-    int16_t* render = (int16_t*)AllocMem(FX_EFFECT_BYTES * 2, MEMF_ANY);
+    int16_t* render = (int16_t*)amiga_alloc_fast(FX_EFFECT_BYTES * 2, 0);
     amiga_io_end();
     if (!render) return;
     bool ok = true;
@@ -443,7 +445,7 @@ void Audio::end()
     freeEffects();
     sb_clear();
     sb_cache_init(0, 0);
-    sbCached = false;
+    sbCached = sbSized = false;
     if (sbChip) FreeMem(sbChip, sbChipBytes);
     sbChip = 0;
     if (pool) FreeMem(pool, POOL_BYTES + SILENCE_BYTES);
@@ -673,6 +675,27 @@ extern "C" void amiga_audio_tick(void)
     Audio::tick();
 }
 
+// The cache in place of the two blocks, once, at the first block: nothing plays yet.
+static void sizeCache()
+{
+    sbSized = true;
+    amiga_io_begin();
+    uint32_t largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
+    uint32_t bytes = largest > SB_CHIP_RESERVE ? (largest - SB_CHIP_RESERVE) & ~(SB_CACHE_PAGE - 1) : 0;
+    if (bytes > SB_CACHE_PAGES_MAX * SB_CACHE_PAGE) bytes = SB_CACHE_PAGES_MAX * SB_CACHE_PAGE;
+    int8_t* arena = bytes >= SB_CACHE_MIN_BYTES ? (int8_t*)AllocMem(bytes, MEMF_CHIP | MEMF_CLEAR) : 0;
+    if (arena && sb_cache_init(arena, bytes)) {
+        FreeMem(sbChip, sbChipBytes);
+        sbChip = arena;
+        sbChipBytes = bytes;
+        sbCached = true;
+        amiga_sb_cache_bytes = bytes;
+    } else if (arena) {
+        FreeMem(arena, bytes);
+    }
+    amiga_io_end();
+}
+
 // DSP 14h (ports.c, plat_sb_block): the block's guest bytes (unsigned, guest
 // RAM byte-reversed as runtime.h rd8 reads it) converted to signed in Chip, padded
 // with a zero to an even length (sb_cache.c: once while its bytes stay, else in the
@@ -685,6 +708,9 @@ extern "C" void amiga_audio_sb_block(uint32_t linear, uint32_t length, uint32_t 
     // In flight the game plays blocks from the EMS page frame (the Sound Blaster
     // m14 reference: E9741h, 1C09h): its pages are copied in first (runtime.h rt_frame).
     rt_frame(linear, length);
+    if (!sbSized && effectsSettled) {
+        sizeCache();
+    }
     const uint8_t* src = rt_guest - linear;
     const int8_t* chip;
     if (sbCached) {

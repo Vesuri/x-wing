@@ -32,21 +32,22 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
 - **Release image (MEASURED):**
   - `.text` 4,130,108 bytes, `.rodata` 6,508 and `.bss` 420,528;
   - guest RAM 1,114,128 bytes with the state block, and the EMS store 1,048,576.
-- **Free low-water marks (MEASURED, 2026-12-03):**
+- **Free low-water marks (MEASURED, 2026-12-09):**
   - Setup: the `MemFree` slave, 68030 without MMU, 8 MiB Zorro II plus 16 MiB Zorro III
-    Fast, Kickstart 40.68, 3,000 fields.
-  - The lowest largest free chunk was 1,423,080 bytes Fast and 1,321,976 bytes Chip, with
-    the Sound Blaster block cache's 512 KiB of Chip held.
-  - Without input, that run covers the logo, the intro and the attract sequence. It
-    predates the effect prerender's move to the start (2026-12-05), so its temporaries
-    are not in it: the 256 KiB render buffer, `SFXADL.LFD` and the driver's file read
-    for the cache key, and the `sfx.cache` image.
+    Fast, Kickstart 40.68, 6,000 fields from a fresh drawer, so the effects' prerender
+    (its 256 KiB render buffer, `SFXADL.LFD`, the driver's file and the `sfx.cache`
+    image) is in it.
+  - The lowest largest free chunk was 789,912 bytes Fast and 134,160 bytes Chip, with the
+    prerendered effects and the speech cache in Chip, the cache taking all but 128 KiB
+    (`SB_CHIP_RESERVE`, translator design, Speech: play). The game used about 7.4 MB of
+    the 8 MiB, so the reservation is not padding.
+  - Without input, that run covers the logo, the intro and the attract sequence, not a
+    flight.
   - The file read-ahead buffers (8 KiB per open handle) come from the top of memory
     (`MEMF_REVERSE`), so freeing them leaves no hole below those large allocations.
-    Taking them from the top changed neither mark in this run (MEASURED, the same
-    run with `MEMF_ANY` only).
 - **Host:** 8.5 MiB of ExpMem does not fit in an 8 MiB Zorro II board, so WHDLoad needs more
-  than 8 MB Fast RAM. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
+  than 8 MB Fast RAM; at the game's 7.4 MB peak plus the Kickstart image, 8 MiB less the
+  system's own use cannot hold it either. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
   (MEASURED). This misses the 8 MB target (`docs/design.md`, Memory).
 - **Without WHDLoad:** the same image runs to the m01 label from a Shell on the 68030 model
   with 8 MiB Fast (MEASURED, 0.1), and from the installed `X-Wing.info` by Workbench

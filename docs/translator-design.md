@@ -1106,8 +1106,19 @@ code drives the card. The AdLib build's generated code is unchanged by it.
 - Play (`src/platform/amiga/sb_play.c`): `plat_sb_block` converts the block's bytes to
   signed in Chip RAM a long at a time (`Audio.cpp`, `sb_cache.c`; a block in the EMS page
   frame, which flight plays from, has its frame pages copied in first: the m14
-  reference's E9741h) and keeps it there: a Chip cache of converted blocks, 512 KiB
-  (`SB_CACHE_BYTES`, the owner's to change), in 4 KiB pages. Its key is the block's linear
+  reference's E9741h) and keeps it there: a Chip cache of converted blocks in 4 KiB
+  pages. It starts as two 64 KiB Chip blocks; at the first block after the effects'
+  stage (the driver's 1-byte DSP probe comes before it, and sizing there left the
+  effects no Chip: MEASURED) it takes the largest free Chip block but 128 KiB
+  (`SB_CHIP_RESERVE`, for the system's own; owner decision 2026-12-09: the Chip the rest
+  of the game leaves, the prerendered effects in it), at most 2 MiB. On the 68030 model
+  from a Shell it takes 1,015,808 bytes beside the effects' 548,554, and the intro to
+  m02i plays 44 blocks after the probe, 14 of them hits, 30 misses, none stale
+  (MEASURED, `make test-amiga-speech`, `XWING_SPEECH_CACHE`). The platform's own
+  allocations ask for Fast RAM first (`amiga_alloc_fast`). The game's 108 clips are 1.3 MB (MEASURED: the LFD files' BLAS
+  entries); every block the references start to m12, m14 and m17 is a different one
+  (MEASURED, `tests/host_run.py` `reference_blocks`), and a hit's cost, the check's Fast
+  RAM reads, is INFERRED. Its key is the block's linear
   address and length; a hit also needs a 64-bit check of the guest bytes (two rotating
   sums over its longs and tail bytes, Fast RAM reads only) equal to the one taken when it
   was converted, as the game can load another clip at the same place: a stale entry is
@@ -1116,7 +1127,8 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   68030 model a miss converts the intro's first block (24,519 bytes) in 6,663 µs, the
   byte loop before it 17,757 µs (MEASURED, `tools/perf_film.py --scene speech`,
   [perf method](perf-method.md#steps)). Without
-  512 KiB of Chip free it falls back to two 64 KiB Chip blocks used in turn. `make
+  `SB_CACHE_MIN_BYTES` (192 KiB) of Chip to spare it keeps the two 64 KiB Chip blocks it
+  starts with, used in turn. `make
   t-sb-cache` (in `make gates-audio`) checks it on synthetic guest bytes (the conversion at every start modulo 4,
   hits, a byte changed anywhere, the latched block, LRU, a random run of 3,000 blocks)
   and `t-sab-sb-cache` plants nine faults. The player plays it on Paula voice 3 (the effects take voices 0–2), in chunks of at
