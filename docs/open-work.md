@@ -1,126 +1,71 @@
 # Open work
 
-Steps of the [port plan](port-plan.md), in order. The repo rules (P0),
-the reference loop (P1: `make dos-reference` passes 21 pinned milestones, the combat film
-m17 among them), the static and live map (P2), x86 semantics (P3: `make test-x86`), the 68020 backend (P4: `make test-m68k`) and the
-first vertical slice (P5: `make test-amiga`, the Amiga replay and the host lockstep to m01)
-and the whole game (P6: host lockstep and the Amiga replay over every pinned milestone,
-gate 6) are in place, and P7's music and prerendered effects play on Paula (`make gates-audio`,
-`make test-amiga-audio`, `make t-amiga-sfx`). Host lockstep to a flight milestone resumes
-from a save at the flight's start (`make t-resume-<milestone>`). P9's releases are packaged
-(`make release`, [release](release.md)) on reduced gates: 0.1 on its own (owner decision
-2026-11-19), the latest, 0.7, a beta, on 0.6's (owner decision 2026-12-09). Everything
-still listed below was deferred past 0.7 by the owner (2026-12-09, `docs/design.md`,
-"Release 0.7").
-P10, worked ahead of P8 and P9 (owner decision 2026-11-20), is done: the Sound Blaster build
-(the default since 2026-11-27, when the owner dropped the AdLib setup) matches the Sound Blaster references' DSP commands and blocks
-in host lockstep over every pinned milestone, the exit included, with the AdLib gates
-unchanged, and plays the intro's speech on Paula on the 68030 (`make test-amiga-speech`;
-[translator design](translator-design.md), Speech); the pinned milestones are its speech
-scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaster-p10)).
+Steps of the [port plan](port-plan.md), in order. P0 to P7 and P10 are done: the
+reference loop (`make dos-reference`, 21 pinned milestones, the combat film m17 among
+them), the static and live map, x86 semantics (`make test-x86`), the 68020 backend
+(`make test-m68k`), the first vertical slice (`make test-amiga`), the whole game (host
+lockstep and the Amiga replay over every pinned milestone, gate 6; flight milestones
+resume from a save at the flight's start, `make t-resume-<milestone>`), the music and
+prerendered effects on Paula (`make gates-audio`, `make test-amiga-audio`,
+`make t-amiga-sfx`) and the Sound Blaster build, the default, with the intro's speech on
+Paula (`make test-amiga-speech`; [translator design](translator-design.md), Speech).
+Releases are packaged on reduced gates (`make release`, [release](release.md)); the
+latest is 0.7, a beta (`docs/design.md`, "Release 0.7").
 
-1. P8, speed ([port plan](port-plan.md#p8-speed-gate-7)): the fidelity checks it reruns at
-   every step resume from a flight's start (`make t-resume-<milestone>`), and its combat
-   window is the combat film, m17 (owner decision 2026-11-19). The instruments are in place
-   ([perf-method](perf-method.md)): the meter over m06, m12, m13 and m17, its plant caught,
-   the cost model fit on the 68030, and the combat film's frames fixture, 360 ms per frame
-   on the 68030 model.
-   P8 ends with step 15 below done (steps 13, the hand natives, and 14, the C2P, are done), the film measured as it then stands (owner
-   decision 2026-12-01, `docs/design.md`, which replaces the 100 ms target). Step 2, the
-   EMS guard's cache, brought the film to 320 ms, step 5, video stores through DS unchecked outside listed code, to 280 ms, step 6,
-   the EMS guard's cache hit checked inline, to 260 ms, and step 11, video stores through
-   SS unchecked, to 240 ms ([perf-method](perf-method.md#steps)). The intro has no target yet (the owner's to set).
-   Whether the film's playback costs what the same flight would live is still open: m13's
-   window shows another scene.
-   Where the film's cost lies, in step 2's m17 meter: generated code 85.4% of the model
-   cycles, about 61% of that in code bytes (DERIVED from the meter's counts and weights).
-   The EMS ES guard ran 1,785,854 times with 861,401 flag saves around it, about 5.5%, and
-   `rt_ems_es` takes 6.75%.
-   A second window, the frames fixture's intro scene ([perf method](perf-method.md)): the
-   intro's full-screen Star Destroyer scene runs at about one frame a second on the 68030
-   model, the rest of the intro at about seven
-   (MEASURED: 2 presents in a 100-field profile from field 10,000 of the Sound Blaster
-   image's intro; poll points 0.7%). The compare-and-copy FRONTEND 1A5E:0119 is native
-   since step 13 (the scene's frame 440 → 200 ms), and so is the sprite decoder FRONTEND
-   1B58:007A (+174DA; 200 → 120 ms, and walking each sprite once since step 16, 120 →
-   100 ms, [perf method](perf-method.md#steps)); the two natives and their helpers now
-   take about 48% of the scene's profile.
-   The steps, the biggest priced win first (the order agreed with the owner 2026-11-23,
-   re-ranked at step 9's profile 2026-11-25).
-   Each is one commit with its meter and frames figures; below about 5% the frames fixture
-   cannot resolve a step and the meter decides.
-   3. Instruments. The film is re-profiled for the costs only the Amiga has: C2P, the present
-      and the FM render, against the reference's own frame interval, the ceiling
-      ([perf-method](perf-method.md#instruments): the intro 103 ms, the film's window
-      23.1 ms).
-   15. The 68040 check and gate 7. Release 0.4 runs correctly on a real A1200 with a
-       68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (owner,
-       2026-12-01). On the emulated 68040 (`tools/perf_film.py --cpu 68040
-       --no-profile`, FS-UAE's 68040 without a cycle-exact preset, the image of
-       `0bbb84e`): the combat film median 160 ms, mean 154.6 ms, 456 fields (the
-       68030 model 180 ms, 555 to 559 fields), the Enter Sim window median 60 ms, mean
-       65.8 ms, 194 fields (the 68030 model 80 ms, 222 and 233; MEASURED, one run
-       each). The 0.7 test archive (SHA-256 `aedb21ba…`, `1f18b8c` with the 0.7 version
-       strings) works on the owner's real A1200 with a 68040 (owner, 2026-12-09). Left: gate
-       7's checklist.
-   18. The flight's top costs in the owner's play (2026-12-04): PC samples of three 15 s
-       windows of a historical mission, a nebula, a large vector ship and a hyperspace
-       jump, 1,687 samples pooled; FS-UAE's 68030 at full speed, not cycle exact, so the
-       shares are indicative and below about 2% are noise (MEASURED; the method in this
-       step's commit). The image was the tree at `7a2f625` with the object scan native,
-       not taken, added. Ranked by pooled share, the range over the three windows after it:
-       1. FLIGHT's scanline walk, 21.5% (17–28%): the `span_walk` native, its span sorts,
-          `vram_span` and +22541's setup; not iterated further (owner decision 2026-12-09).
-       2. The scaled sprite draw, 12.9% (0–26%, the nebula the most): the cell walk's
-          fills +24A4F 4.5% (8.2% in the nebula), +235FE 1.5%, and the `sprite_row` native
-          6.1%; since step 29 the cell walk 0.5% of the nebula's window.
-       3. The C2P, 7.9% (7–9%).
-       4. The music driver, 7.2% (6–10%), spread over its routines, +017E0 the most (1.8%),
-          with the OPL waits native in.
-       5. Loading in hyperspace, 6.1% (16.6% of its window): XWING.EXE+02670, the C
-          library's byte read from a buffer, 4.2% of the window; FLIGHT.OVL+30EF8, the
-          file loader around it, 7.0%; and the refills through `XWing::beginIO` and INT
-          21h. Native since (`getc_loop`, owner decision 2026-12-04): the byte loop copies
-          a run of the buffer in one block, the refills stay generated; its gain is not
-          measured (the meter's windows hold no load).
-       6. The polygon and object routines still generated, about 6%, none above 1.2%:
-          +1C288, +26A20, +1D846, +1A1FE, +03710, +1F751.
-       7. The starfield native, 3.6%.
-       8. The coverage scan native, 3.1% (6.0% in the nebula).
-       9. The edge projection, native and its generated callers, 2.8%.
-       10. The proximity native, 2.3% (4.1% in the nebula).
-       The object scan +06344 took 1.2% with its native in, outside the ten. Items 7 to 10
-       and parts of 1 and 2 are natives already, and a native that transcribes the
-       original saves at most about a fifth of its routine without moving the frame time
-       ([perf-method](perf-method.md#steps)), so their gains need other algorithms. Beside
-       the frame: entering the flight. The effects' prerender is at the game's first start
-       (210 fields of capture and 682 of render on the 68030 model, then `sfx.cache`,
-       loaded in 10 fields after; none with digital effects on), and the hold left before
-       the first flight frame is 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
-       resource reader +18856, 178 before its chunk copies went native (`chunk_copy`,
-       `chunk_copy_4a`, owner decision 2026-12-05; MEASURED: FS-UAE probes of the fire
-       scene's keys on the 68030 model, the first flight frame at field 9357, 9431
-       before). P8's end does not wait for this step (owner decision 2026-12-09).
-
-   The census puts about 28% of the film's generated model cycles in translation
-   overhead (DERIVED), but the smaller translator items, priced at under 4% of m17, are
-   dropped (owner decision 2026-12-04, `docs/design.md`), and the ES guard's cache hit on
-   the main path cost m17 3.2%
-   ([perf-method](perf-method.md#steps)); the film's further gains need the natives.
+1. P8, speed ([port plan](port-plan.md#p8-speed-gate-7)). The instruments, the steps
+   taken and their figures are in [perf-method](perf-method.md). The combat film, m17,
+   is the combat window (owner decision 2026-11-19); its frames fixture is at a median of
+   about 180 ms per frame on the 68030 model (MEASURED, [perf-method](perf-method.md#steps)).
+   P8 ends with step 15 done and the film measured as it then stands (owner decision
+   2026-12-01, `docs/design.md`). The intro has no target yet (the owner's to set).
+   Smaller translator items, priced under 4% of m17, are dropped (owner decision
+   2026-12-04); further gains need natives with other algorithms, as a native that
+   transcribes the original saves at most about a fifth of its routine.
+   1. Step 3, instruments: re-profile the film for the costs only the Amiga has, the C2P,
+      the present and the FM render, against the reference's own frame interval, the
+      ceiling (the intro 103 ms, the film's window 23.1 ms;
+      [perf-method](perf-method.md#instruments)). Also open: whether the film's playback
+      costs what the same flight would live (m13's window shows another scene).
+   2. Step 15, the 68040 check and gate 7: the release works on the owner's real A1200
+      with a 68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (0.4 and
+      the 0.7 test archive, owner 2026-12-01 and 2026-12-09). On FS-UAE's 68040 (not
+      cycle exact, the image of `0bbb84e`): the combat film median 160 ms, the Enter Sim
+      window 60 ms (MEASURED, one run each). Left: gate 7's checklist.
+   3. Step 18, the flight's top costs in the owner's play (PC samples of three 15 s
+      windows: a nebula, a large vector ship, a hyperspace jump; FS-UAE's 68030 at full
+      speed, so below about 2% is noise; the image `7a2f625`). By pooled share:
+      1. FLIGHT's scanline walk, 21.5% (`span_walk`); not iterated further (owner
+         decision 2026-12-09).
+      2. The scaled sprite draw, 12.9% (up to 26% in the nebula): the cell walk's fills
+         +24A4F, +235FE and the `sprite_row` native.
+      3. The C2P, 7.9%.
+      4. The music driver, 7.2%, spread over its routines.
+      5. Loading in hyperspace, 6.1% (16.6% of its window); the byte loop is native
+         since (`getc_loop`), its gain unmeasured, as the meter's windows hold no load.
+      6. Generated polygon and object routines, about 6%, none above 1.2%: +1C288,
+         +26A20, +1D846, +1A1FE, +03710, +1F751.
+      7. Natives already: the starfield 3.6%, the coverage scan 3.1%, the edge
+         projection 2.8%, the proximity test 2.3%, the object scan 1.2%.
+      Entering the flight holds 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
+      resource reader +18856 before the first flight frame (MEASURED, the 68030 model);
+      P8's end does not wait for it (owner decision 2026-12-09).
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
-   archive allowlist and original-bytes scan, the version strings, the reproducible image,
-   the installer's seven modes and the Workbench start (each release's gate, [release](release.md)),
-   and save and exit (`make test-save-exit`, 2026-11-23). Still open:
-   - Fast RAM in flight: the low-water marks (2026-12-09, 789,912 bytes Fast and 134,160
-     Chip free at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender,
-     the logo, the intro and the attract sequence, not a flight or a start from
-     `sfx.cache`;
-   - the minimum Fast RAM without WHDLoad, which the ReadMe is to state;
-   - speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
-     pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay
-     of the Sound Blaster build stops at the first DSP status read, m01's included, which
-     it records none of (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
-   - a real-hardware pass: the 0.7 test archive works on a real A1200 with a 68040, the
-     mouse included (owner, 2026-12-09; step 15); the gate's analog and digital joystick
-     checks are left.
+   archive allowlist and original-bytes scan, the version strings, the reproducible
+   image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
+   ([WHDLoad](whdload.md)) and save and exit (`make test-save-exit`;
+   [release](release.md)). Still open:
+   1. Fast RAM in flight: the low-water marks (789,912 bytes Fast and 134,160 Chip free
+      at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender, the logo,
+      the intro and the attract sequence, not a flight or a start from `sfx.cache`.
+   2. The minimum Fast RAM without WHDLoad, for the ReadMe: 8 MiB passes on the 68020,
+      68030 and 68060; runs below it need the harness to attach gdb to FS-UAE without a
+      preset, which fails today.
+   3. Speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
+      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga
+      replay of the Sound Blaster build stops at the first DSP status read
+      (`plat_dsp_status`; MEASURED, `make test-amiga` at m01).
+   4. Saving under WHDLoad: `make test-save-exit` runs without WHDLoad, and the README
+      says saving is untested there.
+   5. The real-hardware pass: the game and the mouse work on the owner's A1200 with a
+      68040; the digital and proportional joystick checks are left.
    Acceptance: the P9 gate in the port plan.
