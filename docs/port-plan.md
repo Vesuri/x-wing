@@ -232,7 +232,9 @@ Gate: rules and copied docs committed; AmigaXDev's docs carry the lessons.
   - pointer state: none (X-Wing keeps no pointer state for `pointer_guest`);
   - REP slices: the reference records where DOSBox-X restarts a REP
     (`tools/reference.py --polls` adds `--rep-chunks`), and `tests/rep_replay.py`
-    replays them in a diagnostic host image so an interrupt inside a REP lands where it did;
+    replays them in a diagnostic host image so an interrupt inside a REP lands where it did,
+    its generated directory `make gen-rep`'s build/gen-rep (a hook at every REP poll point),
+    which a selection by `x86tr affected` compares with `--gen build/gen-rep`;
   - the Amiga replay (SWOTL's `tests/amiga_replay.*`, owner decision 2026-11-06): a
     diagnostic image (`XWING_REPLAY`, sync mode) delivers the reference's interrupts at
     their recorded poll points, its REP slices, VGA status reads (`trace/retrace.csv`)

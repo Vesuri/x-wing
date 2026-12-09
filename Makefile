@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 ENV := . amiga/env.sh &&
 
-.PHONY: release-gen help verify-input extract-original-data reference check dos-emulator dos-disks dos-install dos-configure dos-configure-sb dos-reference dos-run dos-play map ghidra test-x86 dos-oracle gen gen-check gen-fresh test-m68k host test-host amiga amiga-sync test-amiga test-amiga-live test-amiga-audio t-sfx-capture t-sab-sfx-capture t-amiga-sfx t-resume-plants t-sab-resume t-vram-ds-plant sound-reference sound-fm gates-audio amiga-release whdload test-whdload test-release-workbench test-save-exit install-data test-install-data release release-check release-repro publish
+.PHONY: release-gen help verify-input extract-original-data reference check dos-emulator dos-disks dos-install dos-configure dos-configure-sb dos-reference dos-run dos-play map ghidra test-x86 dos-oracle gen gen-check gen-fresh gen-rep test-m68k host test-host amiga amiga-sync test-amiga test-amiga-live test-amiga-audio t-sfx-capture t-sab-sfx-capture t-amiga-sfx t-resume-plants t-sab-resume t-vram-ds-plant sound-reference sound-fm gates-audio amiga-release whdload test-whdload test-release-workbench test-save-exit install-data test-install-data release release-check release-repro publish
 help:
 	@echo 'make verify-input           verify the staged demo archive'
 	@echo 'make extract-original-data  extract both forks into tmp/runtime-data'
@@ -23,6 +23,7 @@ help:
 	@echo 'make gen                    translate the in-scope modules -> build/gen (audit, coverage)'
 	@echo 'make gen-check              G1: headers, digests and byte-identical regeneration of build/gen'
 	@echo 'make gen-fresh              G1 headers and digests only (what make host and make amiga run)'
+	@echo 'make gen-rep                the host lockstep diagnostic REP generation, build/gen-rep (make host)'
 	@echo 'make t-assemble-gen         the generated object (tools/assemble_gen.py): unit order, cache (t-sab-assemble-gen: plants)'
 	@echo 'make test-m68k              gate 4: gen-check, then 68020 differential, blocks, guards, sabotage'
 	@echo 'make host                   link generated program + runtime for Unicorn 68020 -> build/host/xwing.elf'
@@ -326,7 +327,12 @@ build/host/%.o: src/runtime/%.c src/runtime/runtime.h src/runtime/platform.h
 	@$(ENV) $(CROSS)gcc $(RT_CFLAGS) -c -o $@ $<
 build/host/xwing.elf: $(HOST_OBJ)
 	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start -Map=$(@:.elf=.map) -o $@ $(HOST_OBJ)
-host: gen-fresh build/host/xwing.elf
+host: gen-fresh gen-rep build/host/xwing.elf
+# The host lockstep's diagnostic REP image's generated directory (tests/rep_replay.py):
+# build/gen with a REP hook at every REP poll point, regenerated when stale; x86tr
+# affected compares it with --gen build/gen-rep.
+gen-rep:
+	@$(ENV) python3 tests/rep_replay.py --generate
 
 HOST_MILESTONES = m01-logo
 t-host-%:
