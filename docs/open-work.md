@@ -118,6 +118,7 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay
      of the Sound Blaster build stops at the first DSP status read, m01's included, which
      it records none of (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
-   - a real-hardware pass: the 0.7 test archive works on a real A1200 with a 68040 (owner,
-     2026-12-09; step 15); the gate's mouse, analog and digital joystick checks are left.
+   - a real-hardware pass: the 0.7 test archive works on a real A1200 with a 68040, the
+     mouse included (owner, 2026-12-09; step 15); the gate's analog and digital joystick
+     checks are left.
    Acceptance: the P9 gate in the port plan.
