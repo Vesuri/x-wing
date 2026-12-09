@@ -358,8 +358,9 @@ Gate: rules and copied docs committed; AmigaXDev's docs carry the lessons.
     copied, as the Installer writes the icon under test.
 - Gate (the 0.1 early alpha passed a reduced gate, `docs/design.md`):
   - the CPU matrix (030, 030+MMU, 040, 060) with CACR checks;
-  - WHDLoad on 8 MB Fast; the version started without WHDLoad measured down to its minimum
-    Fast RAM, which the ReadMe states;
+  - the version started without WHDLoad on 8 MB Fast, measured down to its minimum Fast
+    RAM, which the ReadMe states; WHDLoad with more (owner decision 2026-12-09,
+    `docs/design.md`, Memory);
   - save, exit and input scenarios;
   - the archive allowlist and the original-bytes scan;
   - a real-hardware pass for mouse, analog and digital joystick.

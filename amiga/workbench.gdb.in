@@ -24,7 +24,7 @@ commands
 end
 break @LABEL@
 continue
-printf "XWING_WORKBENCH_LABEL message=%d chip_free=%u chip_largest=%u\n", amiga_wb_startup != 0, amiga_chip_free, amiga_chip_largest
+printf "XWING_WORKBENCH_LABEL message=%d chip_free=%u chip_largest=%u effects=%u speech_cache=%u\n", amiga_wb_startup != 0, amiga_chip_free, amiga_chip_largest, amiga_audio_effect_cached, amiga_sb_cache_bytes
 if amiga_wb_startup == 0
   quit 1
 end
