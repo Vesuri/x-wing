@@ -109,9 +109,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
    archive allowlist and original-bytes scan, the version strings, the reproducible image,
    the installer's seven modes and the Workbench start (each release's gate, [release](release.md)),
    and save and exit (`make test-save-exit`, 2026-11-23). Still open:
-   - the CPU matrix on the final image: it passed under WHDLoad on 0.2's sources
-     (2026-11-23, [WHDLoad](whdload.md#tests)), and 0.3 to 0.5 ran the `a1200-030` preset
-     only; the start without WHDLoad has run on the 68030 only;
+   - the CPU matrix without WHDLoad: under WHDLoad it passed on 0.7's sources on the
+     68030 (with and without the MMU option), 68040 and 68060 (2026-12-09,
+     [WHDLoad](whdload.md#tests)); the start without WHDLoad has run on the 68030 only;
    - Fast RAM in flight: the low-water marks (2026-12-09, 789,912 bytes Fast and 134,160
      Chip free at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender,
      the logo, the intro and the attract sequence, not a flight or a start from

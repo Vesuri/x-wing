@@ -84,14 +84,17 @@ Each mode's options:
 Measured on 2026-11-19 on the 68030 without MMU: smoke, boot, load and run pass, with CACR
 2011 and 332 of 608 blocks resident.
 
-The CPU matrix (gate 8), the `run` mode with `--z3 16384`, MEASURED on 2026-11-23 on the
-release image of 0.2's sources:
+The CPU matrix (gate 8), the `run` mode with `--z3 16384`, MEASURED on 2026-12-09 on the
+release image of 0.7's sources (`b0d371a`):
 
 | Setup | CACR | Blocks resident |
 |---|---|---|
-| `a1200-030 --whdload-mmu` | 2111 | 332 of 608 |
+| `a1200-030` | 2011 | 331 of 608 |
+| `a1200-030 --whdload-mmu` | 2111 | 331 of 608 |
 | `a1200-040` | 80008000 | 332 of 608 |
 | `a1200-060` | A0808000 | 332 of 608 |
 
-Each passes: the run ends by the timeout and the CACR matches the slave's cache policy.
+Each passes: the run ends by the timeout, the CACR matches the slave's cache policy and the
+game found no stick. `--setup a1200`, the 68020 with 8 MiB of Fast, cannot run it: WHDLoad
+cannot allocate the 8.5 MiB of ExpMem and does not return ([Memory](#memory)).
 The start without WHDLoad has run on the 68030 only.
