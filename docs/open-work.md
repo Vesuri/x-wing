@@ -58,7 +58,9 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
        `0bbb84e`): the combat film median 160 ms, mean 154.6 ms, 456 fields (the
        68030 model 180 ms, 555 to 559 fields), the Enter Sim window median 60 ms, mean
        65.8 ms, 194 fields (the 68030 model 80 ms, 222 and 233; MEASURED, one run
-       each). Left: a play of the final P8 image on the 68040, and gate 7's checklist.
+       each). The 0.7 test archive (SHA-256 `aedb21ba…`, `1f18b8c` with the 0.7 version
+       strings) works on the owner's real A1200 with a 68040 (owner, 2026-12-09). Left: gate
+       7's checklist.
    18. The flight's top costs in the owner's play (2026-12-04): PC samples of three 15 s
        windows of a historical mission, a nebula, a large vector ship and a hyperspace
        jump, 1,687 samples pooled; FS-UAE's 68030 at full speed, not cycle exact, so the
@@ -116,7 +118,6 @@ scenes (owner decision 2026-11-22, [DOS reference](dos-reference.md#sound-blaste
      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga replay
      of the Sound Blaster build stops at the first DSP status read, m01's included, which
      it records none of (`plat_dsp_status`; MEASURED, `make test-amiga` at m01);
-   - a real-hardware pass: release 0.4 ran correctly on a real A1200 with a 68040, flight
-     included (owner, 2026-12-01; step 15); the gate's mouse, analog and digital joystick
-     checks are left.
+   - a real-hardware pass: the 0.7 test archive works on a real A1200 with a 68040 (owner,
+     2026-12-09; step 15); the gate's mouse, analog and digital joystick checks are left.
    Acceptance: the P9 gate in the port plan.
