@@ -49,6 +49,34 @@ latest is 0.7, a beta (`docs/design.md`, "Release 0.7").
       Entering the flight holds 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
       resource reader +18856 before the first flight frame (MEASURED, the 68030 model);
       P8's end does not wait for it (owner decision 2026-12-09).
+   4. The owner's nebula film (`ref/films/NEBULAE.CLP`): the costs of its two windows,
+      `tools/perf_film.py --scene nebulae` (three nebulae in view, about 180 ms per frame)
+      and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
+      200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
+      (MEASURED, one run each; inclusive shares from `tools/profile_tree.py`). The
+      scanline walk, 17.9% and 19.6%, stays as it is (owner decision 2026-12-09).
+      1. The scaled sprite draw's clipped loop, in progress: its generated code
+         (FLIGHT.OVL+237CF..+2386A) is 8.9% of the nebulae window, and it calls into the
+         generated cell walk +24A4F (2.6% in all). The nebulae extend past the screen's
+         edges, so most of their rows are clipped. Next: the native (the `sprite_row` row
+         extended to +2386A, `src/runtime/compute_sprite_row.s`) passes its differential,
+         its plants and host lockstep at m12 and m17, then an A/B on `--scene nebulae`.
+      2. The `sprite_row` native's own costs in the nebulae window: the packet decode,
+         `sr_head` 3.4% and `sr_packet` 3.3%, and the span stores, `sr_cells`, `sr_cell0`
+         and `sr_cell`, 3.4%. Re-profile after 1, then choose.
+      3. The polygon objects: FLIGHT.OVL+1C288 is 22.0% of the explosion window
+         inclusive (433 calls, about 43 a frame; its self 3.4%), under the object draw
+         +15D80. Below it: the edges +21DF8 4.7% (the `edge_project` native 3.7%), +202C0
+         3.9%, +1E900 3.3%, +21CDA 1.8%, the `vertex_transform` native 1.7%; +20873 and
+         +1F751 under both +202C0 and +1E900. In the nebulae window +1C288's self is 2.4%.
+      4. The music driver, ADLIB_W.IMS: 10.1% of the explosion window, where the film
+         plays with its music after P, against 0.42% of the nebulae window, where no P is
+         pressed (7.2% pooled in the owner's play, step 18). Translated code at 13.7
+         cycle units per guest instruction; only its OPL write waits are native
+         (`opl_wait`). Its top routines by self: +007D8 1.4%, +00AA2 1.0%, +04E9A 0.9%
+         (3,096 calls in 100 fields), +017E0 0.9%, +01DBE 0.8%. Its entry +00000 holds
+         only 1.1% inclusive: the rest runs outside any caller's scope, most likely from
+         the timer interrupt (INFERRED).
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
