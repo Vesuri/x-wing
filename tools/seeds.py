@@ -36,20 +36,22 @@ def files(milestone: str) -> list[Path]:
         name = after[name]
     with TABLE.open() as f:
         names = [r['file'] for r in csv.DictReader(f) if r['milestone'] in chain]
+    return [pinned(name) for name in names]
+
+
+def pinned(name: str) -> Path:
+    """A file under ref/films/, verified against its pin in manifest/films.sha256."""
     pins = {}
     for line in PINS.read_text().splitlines():
         digest, path = line.split(maxsplit=1)
         pins[Path(path).name] = digest
-    out = []
-    for name in names:
-        path = FILMS / name
-        if not path.is_file():
-            raise SystemExit(f'seed file missing: {path.relative_to(REPO)} (supplied by the owner)')
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        if pins.get(name) != digest:
-            raise SystemExit(f'seed file {name}: sha256 {digest} is not its pin in {PINS.relative_to(REPO)}')
-        out.append(path)
-    return out
+    path = FILMS / name
+    if not path.is_file():
+        raise SystemExit(f'seed file missing: {path.relative_to(REPO)} (supplied by the owner)')
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if pins.get(name) != digest:
+        raise SystemExit(f'seed file {name}: sha256 {digest} is not its pin in {PINS.relative_to(REPO)}')
+    return path
 
 
 def place(paths: list[Path], directory: Path) -> None:

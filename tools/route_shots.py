@@ -97,6 +97,8 @@ def main() -> int:
     ap.add_argument("--every", type=int, default=250)
     ap.add_argument("--until", type=int, default=8000)
     ap.add_argument("--seeds", default="m17-combat-film")
+    ap.add_argument("--film", action="append", default=[],
+                    help="also place this pinned file of ref/films/ (e.g. NEBULAE.CLP)")
     ap.add_argument("--exe", type=Path, default=ROOT / "amiga/out/XWing.exe")
     ap.add_argument("--elf", type=Path, default=ROOT / "amiga/out/XWing.elf")
     ap.add_argument("--timeout", type=int, default=1800)
@@ -110,6 +112,7 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
     if args.seeds:
         seeds.place(seeds.files(args.seeds), seed)
+    seeds.place([seeds.pinned(name) for name in args.film], seed)
     if args.keys:
         (seed / "KEYS.TXT").write_text(args.keys + "\n")    # KEYS=@file: no Shell line limit
     (out / "shots.gdb").write_text(GDB.replace("@UNTIL@", str(args.until)).replace(

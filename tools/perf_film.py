@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|sim|fire|nebula|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|sim|fire|nebula|nebulae|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -52,6 +52,10 @@ intervals of 16 and 17 fields followed (MEASURED: the field of every plat_presen
 mark is the 57th published frame, the zoom's second (its frames are the 56th to about
 the 100th, MEASURED: the field of every plat_present call); the frames are the next
 FRAMES plat_present calls (default 30), from the large logo down.
+
+--scene nebulae: the owner's nebula film (NEBULAE.CLP, placed beside COMBAT.CLP) loaded
+in the film room and playing, the mouse turning the camera onto two or three nebulae
+(NEBULAE_KEYS); the profile over 150 fields from the mark at field 3,398.
 
 Output OUT/: gdb.log, fixture.gdb, frames.json (fields per frame, the frame-interval
 median and spread in ms), profile.txt. Emulated fields, never wall time; the 68030
@@ -118,6 +122,17 @@ NEBULA_KEYS = (COMMON + ",2050:down,2070:right,2090:enter,2480:up,2500:enter"
                + "".join(f",{2811 + 6 * k}:right" for k in range(3)) + ",2828:shot"
                + "".join(f",{2829 + 6 * k}:right" for k in range(20)))
 
+# The owner's nebula film (NEBULAE.CLP, ref/films/; owner, 2026-12-10): loaded in the film
+# room (Down Enter Enter in Load Mission Film, COMBAT first in the list), it plays by itself
+# from about field 2,800 with the camera on Red 2. The mouse turns the camera as the owner
+# did in the film's recording: down (2,500 counts to field 3,396), the nebulae above and
+# below the ship by 3,363, then right and up (20 and 10 counts every 4 fields), two or three
+# nebulae in view to 3,700 (route scouted with tools/route_shots.py --film NEBULAE.CLP).
+# The mark at 3,398, the profile over the 150 fields from it.
+NEBULAE_KEYS = (COMMON + ",2050:down,2070:right,2090:enter,2480:down,2500:enter,2560:enter"
+                + "".join(f",{2900 + 4 * k}:my+20" for k in range(125)) + ",3398:shot"
+                + "".join(f",{3400 + 4 * k}:mx+20,{3402 + 4 * k}:my-10" for k in range(75)))
+
 # Per scene: the KEYS script, the milestone whose seed files are placed, the frame
 # label (one visit per frame), the default frame count, the name printed and, for a
 # window gdb finds itself, the commands that replace the wait for the KEYS mark.
@@ -129,6 +144,8 @@ SCENES = {
                 name="Enter Sim from the combat film"),
     "nebula": dict(keys=NEBULA_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=0, fields=62,
                    name="film room, the X-Wing and a nebula turning"),
+    "nebulae": dict(keys=NEBULAE_KEYS, seeds="m17-combat-film", films=["NEBULAE.CLP"], label="FLT_1B7D2",
+                    frames=0, fields=150, name="the owner's nebula film, the camera turning on two or three nebulae"),
     "intro": dict(keys="", seeds=None, label="plat_present", frames=30,
                   name="intro's Star Destroyer scene", mark="""\
 break plat_present
@@ -231,6 +248,7 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
     if scene["seeds"]:
         seeds.place(seeds.files(scene["seeds"]), seed)
+    seeds.place([seeds.pinned(name) for name in scene.get("films", [])], seed)
     keys = f"KEYS={scene['keys']}" if scene["keys"] else ""
     if len(keys) > 200:
         # the Shell refuses a long line (MEASURED: 635 characters "Command too long", 190
