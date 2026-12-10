@@ -359,6 +359,12 @@ one fixed modification time, in the DOS reference, host lockstep and the Amiga r
   150 frames later only distant craft remain, and the film ends about 450 frames after P
   ("At end of film"). The milestone stops at its last snapshot.
 
+### Nebula film
+
+`NEBULAE.CLP`, a film the owner recorded on the Amiga port with `amiga/run.sh`
+(2026-12-10, nebulae in view): pinned in `manifest/films.sha256` and kept in ignored
+`ref/films/`, for debugging the scaled sprite draw. No milestone or seed uses it yet.
+
 A film is `START.RPY` (26,505 bytes) followed by the recorded input (`INPUT.SPL`), so the
 playback appears to run the flight again from its start state (INFERRED from the sizes;
 not yet compared with a live flight's executed code or cost).
