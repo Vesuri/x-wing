@@ -19,7 +19,8 @@ from pathlib import Path
 from package_release import ORIGINAL_HASHES, PREFIX, ROOT, crc16, members
 
 DATE = '11.12.2026'
-STAMP = (((2026 - 1980) << 9) | (12 << 5) | 8) << 16
+_D, _M, _Y = (int(x) for x in DATE.split('.'))
+STAMP = (((_Y - 1980) << 9) | (_M << 5) | _D) << 16   # the DOS date of DATE, time 0
 INSTALL = Path(os.environ.get('XWING_REFERENCE', ROOT / 'tmp/dos/configured-sb/XWING'))
 IMAGES = Path(os.environ.get('XWING_IMAGES', ROOT / 'tmp/dos/disks'))
 SIZE = 64
