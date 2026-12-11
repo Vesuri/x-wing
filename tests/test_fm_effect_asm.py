@@ -31,6 +31,7 @@ import uc as U  # noqa: E402
 from host_run import elf_load  # noqa: E402
 
 SRC = ROOT / "src/platform/amiga"
+AUDIO = ROOT / "src/audio"          # AmigaXDev's shared audio, vendored
 CAPTURE = ROOT / "tmp/sound/sfx-writes.csv"
 MAX = 10 * 16572                    # FM_EFFECT_RATE: the capture's 8 s and the tail
 WRITES = 4096
@@ -84,11 +85,11 @@ def build_68k(out, asm_source):
     (out / "fx_test.c").write_text(HARNESS)
     (out / "fm_effect_run.s").write_text(asm_source)
     subprocess.run(["vasmm68k_mot", "-m68020", "-Felf", "-quiet", "-x", "-no-opt", "-nowarn=62",
-                    "-o", str(out / "fm_effect_run.o"), str(out / "fm_effect_run.s")], check=True)
+                    "-I" + str(SRC), "-o", str(out / "fm_effect_run.o"), str(out / "fm_effect_run.s")], check=True)
     subprocess.run([str(TOOLS / "m68k-amiga-elf-gcc"), "-m68020", "-msoft-float", "-O2", "-ffreestanding",
                     "-nostdlib", "-fomit-frame-pointer", "-fno-tree-loop-distribute-patterns", "-Wall",
-                    "-Wextra", "-Werror", "-DFM_EFFECT_ASM", "-I" + str(SRC),
-                    str(SRC / "fm_paula.c"), str(out / "fx_test.c"), str(out / "fm_effect_run.o"),
+                    "-Wextra", "-Werror", "-DFM_EFFECT_ASM", "-I" + str(SRC), "-I" + str(AUDIO),
+                    str(AUDIO / "fm_paula.c"), str(out / "fx_test.c"), str(out / "fm_effect_run.o"),
                     "-Wl,-Ttext=0x10000", "-Wl,-e,fx_init", "-o", str(out / "fx.elf")], check=True)
     return out / "fx.elf"
 
@@ -124,7 +125,7 @@ class Native:
     def __init__(self, out):
         lib = out / "fx_native.dylib"
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                        "-I", str(SRC), str(SRC / "fm_paula.c"), "-o", str(lib)], check=True)
+                        "-I", str(SRC), "-I", str(AUDIO), str(AUDIO / "fm_paula.c"), "-o", str(lib)], check=True)
         self.lib = C.CDLL(str(lib))
         self.pool = (C.c_int8 * 65536)()
         self.lib.fm_init(self.pool, len(self.pool))
@@ -156,7 +157,7 @@ def cases(asm_source):
 
 
 def main():
-    source = (SRC / "fm_effect_run.s").read_text()
+    source = (AUDIO / "fm_effect_run.s").read_text()
     problems = cases(source)
     print("effect loop:", "ok" if not problems else problems[0])
     if problems:

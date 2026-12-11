@@ -853,25 +853,27 @@ the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) 
 `ADLIB.IMS` runs translated; its OPL2 writes reach `rt_out8` (the register file `rt_opl`
 the key-on edges `rt_opl_keyon` and, per channel, the IRQ0 run of its last edge
 `rt_opl_keyon_at` in `src/runtime/ports.c`), and `check_opl` holds them
-to the reference's writes in every host run. The FM re-hoster
-(`src/platform/amiga/fm_paula.c`, Secret Weapons of the Luftwaffe's, its
-`docs/sound-plan.md`) turns them into four Paula voices once a field: the field task runs
-it from `plat_service`, and the vertical blank stages its commands
-(`src/platform/amiga/Audio.cpp`, Secret Weapons of the Luftwaffe's without its TFH
-samples). Voices 0 and 3 play left, 1 and 2 right; an effect takes the voice the effect
-player gives it. A music key-on's restart starts from the CIA tick 9 after its key-on's
-(AmigaXDev's `share/dos-runtime/PORT.md` note timing, adapted from Test Drive 3), so notes
-keep the driver's 291.3 Hz grid (divisor 1000h; MEASURED on the intro's Sound Blaster
-reference: a 28-tick beat fell on 4 or 5 fields, up to 20 ms of onset jitter) with a 31 ms
-latency. The field task runs at a poll point, which long main-thread work delays: a
-key-on it meets past its tick starts at once, and one older than 12 ticks, the effects'
-and the speech block's voices start at the vertical blank.
+to the reference's writes in every host run. The FM re-hoster and the Paula backend are
+AmigaXDev's shared audio (`src/audio/`, vendored unedited by `amigaxdev.dosaudio`, its
+`VENDOR` naming the commit; options in `src/platform/amiga/port_config.h` and
+`port_entry.i`, AmigaXDev's `share/dos-runtime/PORT.md`, "Audio"): `fm_paula.c` turns the
+registers into four Paula voices once a field, from `plat_service` (`Audio.cpp`, Secret
+Weapons of the Luftwaffe's without its TFH samples), and `paula_out.c` plays them. Voices
+0 and 3 play left, 1 and 2 right; the effect player and the speech player lend voices,
+which play at the next vertical blank. Every FM command plays a fixed delay after the field
+task that made it (`PO_DELAY` 0: the next vertical blank), a key-on's restart at its CIA
+tick's time plus 1.5 fields, so notes keep the driver's 291.3 Hz grid (divisor 1000h;
+MEASURED on the intro's Sound Blaster reference: a 28-tick beat fell on 4 or 5 fields, up to
+20 ms of onset jitter) and their lengths. The re-hoster's quarter-field steps are off
+(`po_init` steps 0, owner decision: the smoother attacks not worth about twice the loop
+renders). The music never sets rhythm mode (MEASURED: no BDh write with bit 5 in the sound
+references), so the drums' key-on counts stay 0 and the runtime counts only the channels'.
 
 Changed for `ADLIB.IMS`:
 - Additive channels (C0 bit 0): the music uses them (271 of its 1,905 C0 writes over the
   sound references, mostly feedback 3) and Secret Weapons of the Luftwaffe's effects
   never did. Its loop held the carrier at 0 dB and the modulator at its own level, halved,
-  at the louder operator's volume: 7–9 dB too quiet on 2,787 of 2,884 additive fields (MEASURED: `fm_check`). A loop
+  at the louder operator's volume: 7–9 dB too quiet on 2,787 of 2,884 additive fields (MEASURED: X-Wing's former `fm_check`). A loop
   key's high word now holds each operator's level relative to the louder (`ADD_MOD`,
   `ADD_CAR`), the modulator's feedback still runs at its own level, and the volume takes
   back the halved sum's 6 dB. FM patches keep a zero high word and their loops.
@@ -882,27 +884,39 @@ Changed for `ADLIB.IMS`:
   peak of −2.5 dBFS, 22 reaching 0 or 255; MEASURED over the installed `BLAS` entries),
   and on the card a full OPL2 channel peaks near an eighth of the DAC's range
   (INFERRED), where the loops had played one voice at the speech's full scale.
-- `tools/fm_check.cpp` measures pitch on patches with shallow vibrato or tremolo (on most
-  of the music's; at most 6.8 cents), not on a note released or one whose registers
-  changed within the measured field (its header states the evidence).
+- Both are now the shared re-hoster's (`FM_LEVEL_SHIFT` 6). X-Wing's traces also found two
+  of its faults (AmigaXDev ca169f1): channels playing two instruments on one note grouped as
+  one unison voice, and a hit keyed on and off within a field given the key-on peak.
 
-Checks (`make gates-audio`): `t-fm` runs the re-hoster on the OPL logs of four milestone
-runs (`make sound-reference`: `tools/reference.py --opl`, `ref/dosbox/runs/sound-*`)
-against Nuked OPL per channel, level within 3 dB on 95% of fields and pitch within 10
-cents on 99% of the measured ones. MEASURED (level; pitch): m01 99.4%, 100% of 94; m02
-99.7%, 100% of 167; m06 98.1%, 100% of 342; m13 97.7%, 99.8% of 2,807. Secret Weapons of
-the Luftwaffe's unchanged re-hoster fails the same check at 78.0% (m01) and 92.0% (m13)
-level. `t-sab-fm` plants a pitch and a level fault. The render, phase, envelope,
-allocation, cache and quality gates and their plants are Secret Weapons of the
-Luftwaffe's; the render gate's reference model also renders the additive levels, and
-its additive cases at 0 dB carrier keep their samples. On the Amiga, `make test-amiga-audio` runs the production
-image on the 68030 model to m02's label and 1,500 fields past it (the title's music; m01's
-window holds 17 key-ons), and requires OPL key-ons, re-hoster renders and Paula restarts,
-and key-on restarts on their CIA tick with at most 1 late for 4 on it (MEASURED: 587
-key-ons, 1,148 renders, 434 restarts, 230 on their tick and 41 late; the field task's age
-of a key-on, in ticks: 231 of 349 within 1 to 7, the rest to 63). `make t-sab-amiga-onsets`
-builds the image with every restart at the field again and requires the check to fail
-(MEASURED: 0 on their tick).
+Checks (`make gates-audio`): `audio-verify` holds `src/audio/` to its `VENDOR` hashes;
+`t-fm` runs AmigaXDev's `tools/fm-check` on the OPL logs of four milestone runs (`make
+sound-reference`: `tools/reference.py --opl`, `ref/dosbox/runs/sound-*`) against Nuked OPL:
+each voice's level within 3 dB of the channels it plays on 95% of fields, its pitch within
+10 cents on 99% of the measured ones. MEASURED at AmigaXDev 0cd405e (level; pitch): m01
+99.4%, 100% of 93; m02 99.7%, 100% of 156; m06 98.1%, 99.7% of 350; m13 97.1%, 99.5% of
+2,881. X-Wing's former re-hoster passed the same checker at 97.7% on m13, the shared one
+before ca169f1 failed it at 93.8%. `t-sab-fm` plants a pitch and a level fault on m06 (the
+title's music holds a level plant at 97.0%). The re-hoster's unit tests (render, phase,
+envelope, allocation, cache, quality) run in AmigaXDev's checks against the canonical
+code. On the Amiga, `make test-amiga-audio` runs the production image on the 68030 model to
+m02's label and 1,500 fields past it (the title's music; m01's window holds 17 key-ons),
+and requires OPL key-ons, re-hoster renders and Paula restarts, and key-on restarts on
+their time (`po_stats`) with at most 1 late for 4 on it (MEASURED at 0cd405e: 602 key-ons,
+733 renders, 473 restarts, 248 on their time, 0 late, 0 untimed; X-Wing's former
+backend, its restarts 9 CIA ticks after the key-on's: 230 on their tick and 41 late).
+`make t-sab-amiga-onsets` builds the image with every key-on untimed (at its field's
+vertical blank) and requires the check to fail (MEASURED: 0 on their time, 248 untimed).
+
+Cost on the 68030 (MEASURED, `tools/perf_film.py` combat film, one 100-field profile per
+build, self time per function in `fm_paula.c` and `paula_out.c`): at 0cd405e the loop
+render 1.25%, `fm_field` 2.25%, `loop_for` 0.26%, `paula_out`'s service 0.54%, the
+envelopes 0.71%; the former re-hoster's render 1.95%, `fm_field` 1.80%, `loop_for` 0.82%.
+Frames: median 180 ms, mean 182.7 ms, against 180 and 183.7 on the former. The shared code
+at b7e3412 had cost 200 and 202.4 ms; the film's profiles found its cache evicting keys
+that recurred, chip-rate renders of quiet feedback, and a tick stamped a field ahead that
+kept every later tick ahead (a scan of the queue on every tick), all fixed in AmigaXDev;
+`beamLine` reads VPOSR and VHPOSR as one longword (PORT.md), its two word reads gave line
+256 for line 0 at the field's end.
 
 Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Luftwaffe's
 (its `docs/sound-plan.md`). In place:
@@ -933,8 +947,9 @@ Effects are prerendered (owner decision 2026-11-15), as Secret Weapons of the Lu
   `fm_effect` on each snapshot's captures). A capture from the freshly initialised
   driver is one such state; every prerendered play approximates the driver's state at
   the time.
-- Render (`fm_effect`, `src/platform/amiga/fm_paula.c`; its inner loop
-  `fm_effect_run.s` on the Amiga): changed from Secret Weapons of the Luftwaffe's for
+- Render (`fm_effect`, the shared `src/audio/fm_paula.c` with `FM_EFFECT_FIXES` 1, its
+  newer `FM_EFFECT_ATTACK_END` and `FM_EFFECT_SHORT_FADE` off, so the render and its
+  version 3 cache key are X-Wing's; its inner loop `fm_effect_run.s` on the Amiga): changed from Secret Weapons of the Luftwaffe's for
   `ADLIB.IMS`: writes at its 291.3 Hz tick (512/9 samples); each channel's output shifted
   so nine fit the 16-bit mix; the envelope at each tick's middle, slow rates (below
   12) stepped at Nuked's envelope-timer values with the render split at each step;
@@ -1103,7 +1118,8 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   and 3,647 status reads replayed; at m01 every runtime plant but `song-requests` is
   caught, and `song-requests` is at m07 (the front end's load into the song and voice
   buffer racing the handler's reads).
-- Play (`src/platform/amiga/sb_play.c`): `plat_sb_block` converts the block's bytes to
+- Play (the shared `src/audio/sb_play.c`, `SB_QUEUE` 1: a block at the playing one's rate is
+  queued behind its last chunk, no restart): `plat_sb_block` converts the block's bytes to
   signed in Chip RAM a long at a time (`Audio.cpp`, `sb_cache.c`; a block in the EMS page
   frame, which flight plays from, has its frame pages copied in first: the m14
   reference's E9741h) and keeps it there: a Chip cache of converted blocks in 4 KiB

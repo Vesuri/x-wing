@@ -5,7 +5,7 @@
 # stop per frame outside any capture, then a @FIELDS@-field instruction profile (100 but
 # for --scene speech). SB_COUNT: the Sound Blaster blocks started and ended, the Chip
 # cache's hits and misses and the fields inside I/O windows, at the mark and the window's
-# end. @FRAMES@, @LABEL@, @FIELDS@ and @OUT@ are filled by tools/perf_film.py.
+# end. PO_STATS: paula_out's counters at the profile's start and end. @FRAMES@, @LABEL@, @FIELDS@ and @OUT@ are filled by tools/perf_film.py.
 set pagination off
 set confirm off
 break plat_exit
@@ -41,7 +41,9 @@ end
 delete $bpnum
 printf "SB_COUNT end started %u ended %u hits %u misses %u io_fields %u\n", sb_started, sb_ended, sb_cache_hits, sb_cache_misses, amiga_io_frames
 printf "PROFILE_START field %u\n", amiga_frames
+printf "PO_STATS start fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale
 monitor profile @FIELDS@ "" "@OUT@"
 printf "PROFILE_END field %u\n", amiga_frames
+printf "PO_STATS end fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale
 printf "XWING_PERF_OK\n"
 quit 0

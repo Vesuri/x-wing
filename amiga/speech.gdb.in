@@ -42,6 +42,6 @@ break Audio::verticalBlank()
 ignore $bpnum @FIELDS@
 continue
 delete $bpnum
-printf "XWING_SPEECH fields=%u started=%u ended=%u restarts=%u\n", rt_fields, sb_started, sb_ended, amiga_audio_restarts
+printf "XWING_SPEECH fields=%u started=%u ended=%u restarts=%u\n", rt_fields, sb_started, sb_ended, po_stats.restarts
 printf "XWING_SPEECH_CACHE arena=%u hits=%u misses=%u stale=%u effects=%u effect_bytes=%u\n", amiga_sb_cache_bytes, sb_cache_hits, sb_cache_misses, sb_cache_stale, amiga_audio_effect_cached, amiga_audio_effect_bytes
 quit 0

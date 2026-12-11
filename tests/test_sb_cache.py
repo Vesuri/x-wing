@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'           # AmigaXDev's shared audio, vendored
 PAGE, MIN = 4096, 3 * 65536
 GUEST = 1 << 20
 
@@ -162,7 +163,7 @@ def main():
             path.write_text(text)
             dll = Path(tmp) / 'sbc.so'
             subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(SRC), str(path), '-o', str(dll)], check=True)
+                            '-I', str(SRC), '-I', str(AUDIO), str(path), '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))
             except AssertionError as e:

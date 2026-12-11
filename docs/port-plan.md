@@ -324,6 +324,12 @@ Gate: rules and copied docs committed; AmigaXDev's docs carry the lessons.
   render (`fm_effect`, `fm_effect_run.s`), and the player (`fx_play.c`, from SWOTL's
   `tfh_paula.c`) with its cache, played from the driver's players; 549,044 Chip bytes
   for the 32 one-shot effects (MEASURED, `make t-amiga-sfx`).
+- Now shared: the re-hoster, the Paula backend, the speech player, the effect loop and the
+  file read-ahead are AmigaXDev's shared audio (`src/audio/`, vendored by
+  `amigaxdev.dosaudio`), which took in X-Wing's additive channels, halved level and effect
+  render; X-Wing keeps `Audio.cpp`, the effect player, the speech cache and the options
+  (`src/platform/amiga/port_config.h`); `t-fm` is AmigaXDev's `fm-check`
+  ([translator design](translator-design.md#sound-d10)).
 
 ### P8. Speed (gate 7)
 

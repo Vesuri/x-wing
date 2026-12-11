@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The read-ahead's size (src/platform/amiga/file_buffer.h FILE_BUFFER_BYTES) swept
+"""The read-ahead's size (src/platform/amiga/port_config.h FILE_BUFFER_BYTES, src/audio/file_buffer.c) swept
 over a reference run's own file calls (docs/perf-method.md, "File read-ahead").
 
   python3 tools/file_buffer_sweep.py EVENTS.csv.gz GAME_DIR [--sizes 1,2,4,8,16,32]
@@ -28,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'
 MAX_FILES = 32
 
 HOOKS = r'''
@@ -212,8 +213,8 @@ def main():
             hooks.write_text(HOOKS)
             dll = Path(tmp) / f'sweep{kib}.so'
             subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                            f'-DFILE_BUFFER_BYTES={kib * 1024}u', '-I', str(SRC),
-                            str(SRC / 'file_buffer.c'), str(hooks), '-o', str(dll)], check=True)
+                            f'-DFILE_BUFFER_BYTES={kib * 1024}u', '-I', str(SRC), '-I', str(AUDIO),
+                            str(AUDIO / 'file_buffer.c'), str(hooks), '-o', str(dll)], check=True)
             r = replay(C.CDLL(str(dll)), run)
             w = r['read_windows'] + r['seek_windows']
             print(f'{kib:>4} {w:>8} {r["read_windows"]:>6} {r["end_windows"]:>6} {r["seek_windows"]:>6} {r["raw_reads"]:>7} '

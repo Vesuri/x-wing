@@ -162,6 +162,7 @@ static void play_field(struct play *p, struct fm_voice *v, uint32_t field)
     const struct effect *e = p->e;
     uint32_t at, volume;
     v->channel = -1;
+    v->steps = 0;
     v->restart = p->segment == 0;
     v->period = fm_ntsc ? EFFECT_PERIOD_NTSC : EFFECT_PERIOD_PAL;
     if (p->segment) {

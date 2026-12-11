@@ -25,9 +25,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from test_fm_quality import Voice  # noqa: E402
+from fm_voice import Voice  # noqa: E402
 
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'           # AmigaXDev's shared audio, vendored
 PERIOD = {0: 214, 1: 216}           # FM_EFFECT_RATE on PAL, NTSC
 FIELD = {0: 71051 / 214, 1: 119665 / 2 / 216}   # samples a field
 FIELD8 = 256 * 71051 // 214         # fx_play.c's 24.8 samples a PAL field
@@ -217,7 +218,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='fx-play-', dir=ROOT / 'tmp') as tmp:
             paths = []
             for filename in ('fm_paula.c', 'fx_play.c'):
-                text = (SRC / filename).read_text()
+                text = (SRC if filename == 'fx_play.c' else AUDIO).joinpath(filename).read_text()
                 if plant and filename == 'fx_play.c':
                     assert plant[0] in text, name
                     text = text.replace(plant[0], plant[1])
@@ -228,7 +229,7 @@ def main():
                 paths.append(str(path))
             dll = Path(tmp) / 'fx.so'
             subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(SRC), *paths, '-o', str(dll)], check=True)
+                            '-I', str(SRC), '-I', str(AUDIO), *paths, '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))
             except AssertionError as e:

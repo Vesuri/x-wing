@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The read-ahead for the game's files (src/platform/amiga/file_buffer.c) against a
+"""The read-ahead for the game's files (src/audio/file_buffer.c) against a
 memory file with dos.library's semantics, synthetic bytes, no game files.
 
   python3 tests/test_file_buffer.py [--sabotage]
@@ -24,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'           # AmigaXDev's shared audio, vendored
 BYTES = 8192
 
 HOOKS = r'''
@@ -300,20 +301,21 @@ def main():
               'error-count': ('        if (r < 0) return -1;\n        b->ended',
                               '        if (r < 0) break;\n        b->ended'),
               'moved': ('    b->pos = b->start = (uint32_t)at;\n    return 0;', '    return 0;'),
-              'end-keeps': ('    b->pos = b->start = (uint32_t)at;\n    b->fill = 0;\n    b->ended = 0;\n    return at;',
+              'end-keeps': ('    b->pos = b->start = (uint32_t)at;\n    FILL_DROP(b);\n    return at;',
                             '    b->pos = (uint32_t)at;\n    b->ended = 0;\n    return at;'),
               'ended-full': ('b->ended = (uint32_t)r < FILE_BUFFER_BYTES;', 'b->ended = 1;'),
               'ended-never': ('b->ended = (uint32_t)r < FILE_BUFFER_BYTES;', 'b->ended = 0;'),
               'ended-direct': ('b->ended = (uint32_t)r < want;', 'b->ended = 1;'),
-              'ended-sync': ('    b->fill = 0;\n    b->ended = 0;\n    return 0;\n}\n\nint32_t file_buffer_moved',
-                             '    b->fill = 0;\n    return 0;\n}\n\nint32_t file_buffer_moved'),
-              'ended-seek': ('    b->fill = 0;\n    b->ended = 0;\n    return at;', '    b->fill = 0;\n    return at;')}
+              'ended-sync': ('    b->start = b->pos;\n    FILL_DROP(b);\n    return 0;',
+                             '    b->start = b->pos;\n    b->fill = 0;\n    return 0;'),
+              'ended-seek': ('    b->pos = b->start = (uint32_t)at;\n    FILL_DROP(b);\n    return at;',
+                             '    b->pos = b->start = (uint32_t)at;\n    b->fill = 0;\n    return at;')}
     cases = plants.items() if '--sabotage' in sys.argv else [('normal', None)]
     missed = []
     (ROOT / 'tmp').mkdir(exist_ok=True)
     for name, plant in cases:
         with tempfile.TemporaryDirectory(prefix='file-buffer-', dir=ROOT / 'tmp') as tmp:
-            text = (SRC / 'file_buffer.c').read_text()
+            text = (AUDIO / 'file_buffer.c').read_text()
             if plant:
                 assert text.count(plant[0]) == 1, name
                 text = text.replace(plant[0], plant[1])
@@ -323,7 +325,7 @@ def main():
             hooks.write_text(HOOKS)
             dll = Path(tmp) / 'fb.so'
             subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(SRC), str(path), str(hooks), '-o', str(dll)], check=True)
+                            '-I', str(SRC), '-I', str(AUDIO), str(path), str(hooks), '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))
             except AssertionError as e:

@@ -500,10 +500,19 @@ test-amiga-speech: amiga
 	grep -Eq '^XWING_SPEECH fields=[0-9]+ started=[0-9]+ ended=([2-9]|[1-9][0-9]+) restarts=[1-9][0-9]*$$' \
 		$(AMIGA_CAPTURE)/speech.log
 
-# AdLib FM on Paula (P7), copied from Secret Weapons of the Luftwaffe's Makefile: the
-# re-hoster (src/platform/amiga/fm_paula.c) on the OPL logs of milestone runs
-# (tools/reference.py --opl, named sound-<milestone>), checked against Nuked OPL from the
-# DOSBox-X tree (tools/build_dosbox_x.sh).
+# AdLib FM on Paula (P7): AmigaXDev's shared re-hoster (src/audio/fm_paula.c, vendored by
+# amigaxdev.dosaudio, its options in src/platform/amiga/port_config.h) on the OPL logs of
+# milestone runs (tools/reference.py --opl, named sound-<milestone>), checked against Nuked
+# OPL from the DOSBox-X tree (tools/build_dosbox_x.sh) by AmigaXDev's tools/fm-check: each
+# voice's level within 3 dB of the channels it plays on 95% of fields, its pitch within 10
+# cents on 99%. The re-hoster's unit tests (render, phase, envelope, allocation, cache,
+# quality) run in AmigaXDev's checks against the canonical code.
+AUDIO_SRC = src/audio
+AUDIO_CFG = src/platform/amiga
+DOS_RUNTIME_TOOLS ?= $(HOME)/.local/share/amiga/dos-runtime/tools
+FM_CHECK = $(DOS_RUNTIME_TOOLS)/fm-check -c $(AUDIO_CFG) -a $(AUDIO_SRC) -k $(NUKED)
+audio-verify:
+	PYTHONPATH=$(AMIGA_PYLIB) python3 -m amigaxdev.dosaudio verify .
 DOSBOX_X_SRC ?= $(or $(XWING_DOSBOX_X_SRC),$(HOME)/.local/src/xwing-dosbox-x)
 NUKED = $(DOSBOX_X_SRC)/src/hardware
 FM_RUNS = m01-logo m02-title m06-concourse-pilot-saved m13-mission-flight
@@ -511,18 +520,14 @@ FM_OPL = ref/dosbox/runs/sound-$(1)/trace/opl.csv
 build/tools/opl_render: tools/opl_render.cpp
 	mkdir -p build/tools
 	c++ -O2 -std=c++17 -I$(NUKED) -o $@ $< $(NUKED)/nukedopl.cpp
-build/tools/fm_check: tools/fm_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
-	mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_paula.o src/platform/amiga/fm_paula.c
-	c++ -O2 -std=c++17 -Isrc/platform/amiga -I$(NUKED) -o $@ $< build/tools/fm_paula.o $(NUKED)/nukedopl.cpp
 sound-reference: build/tools/opl_render
 	python3 tools/reference.py --adlib --opl --jobs 2 --name sound $(FM_RUNS)
 	mkdir -p tmp/sound
 	for r in $(FM_RUNS); do build/tools/opl_render $(call FM_OPL,$$r) tmp/sound/$$r-fm.wav || exit 1; done
-build/tools/fm_effect_check: tools/fm_effect_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
+build/tools/fm_effect_check: tools/fm_effect_check.cpp $(AUDIO_SRC)/fm_paula.c $(AUDIO_SRC)/fm_paula.h $(AUDIO_CFG)/port_config.h
 	@mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_effect_paula.o src/platform/amiga/fm_paula.c
-	c++ -O2 -std=c++17 -Isrc/platform/amiga -I$(NUKED) -o $@ $< build/tools/fm_effect_paula.o $(NUKED)/nukedopl.cpp
+	cc -O2 -std=c99 -Wall -Wextra -Werror -I$(AUDIO_CFG) -I$(AUDIO_SRC) -c -o build/tools/fm_effect_paula.o $(AUDIO_SRC)/fm_paula.c
+	c++ -O2 -std=c++17 -I$(AUDIO_CFG) -I$(AUDIO_SRC) -I$(NUKED) -o $@ $< build/tools/fm_effect_paula.o $(NUKED)/nukedopl.cpp
 # Prerendered effects against Nuked OPL on the original driver's captures
 # (tools/sfx_capture.py from the m13 reference snapshot); WAVs in tmp/sound/sfx-wav.
 tmp/sound/sfx-writes.csv: tools/sfx_capture.py
@@ -537,20 +542,15 @@ t-fm-effect-asm: tmp/sound/sfx-writes.csv
 	$(call RUN,fm-effect-asm,. amiga/env.sh && python3 tests/test_fm_effect_asm.py)
 t-sab-fm-effect-asm: tmp/sound/sfx-writes.csv
 	$(call RUN,sabotage-fm-effect-asm,. amiga/env.sh && python3 tests/test_fm_effect_asm.py --sabotage)
-sound-fm: build/tools/fm_check
+sound-fm:
 	mkdir -p tmp/sound
-	-for r in $(FM_RUNS); do build/tools/fm_check $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav; done
-t-fm: build/tools/fm_check
+	-for r in $(FM_RUNS); do $(FM_CHECK) $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav; done
+t-fm:
 	$(call RUN,fm-paula,mkdir -p tmp/sound && for r in $(FM_RUNS); do \
-		build/tools/fm_check $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav || exit 1; done)
-t-sab-fm: build/tools/fm_check
-	$(call RUN,sabotage-fm-paula,for s in pitch level; do \
-		! build/tools/fm_check $(call FM_OPL,m13-mission-flight) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done)
-FM_UNITS = quality render phase envelope allocation cache
-t-fm-%:
-	$(call RUN,fm-$*,python3 tests/test_fm_$*.py)
-t-sab-fm-%:
-	$(call RUN,sabotage-fm-$*,python3 tests/test_fm_$*.py --sabotage)
+		$(FM_CHECK) $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav || exit 1; done)
+t-sab-fm:
+	$(call RUN,sabotage-fm-paula,mkdir -p tmp/test && for s in pitch level; do \
+		! $(FM_CHECK) $(call FM_OPL,m06-concourse-pilot-saved) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done)
 # The effect player (src/platform/amiga/fx_play.c) on synthetic driver states.
 t-fx-play:
 	$(call RUN,fx-play,python3 tests/test_fx_play.py)
@@ -568,7 +568,7 @@ t-c2p-vga:
 	$(call RUN,c2p-vga,python3 tests/test_c2p_vga.py)
 t-sab-c2p-vga:
 	$(call RUN,sabotage-c2p-vga,python3 tests/test_c2p_vga.py --sabotage)
-# The Sound Blaster speech player (src/platform/amiga/sb_play.c, P10) on synthetic blocks.
+# The Sound Blaster speech player (src/audio/sb_play.c, P10) on synthetic blocks.
 t-sb-play:
 	$(call RUN,sb-play,python3 tests/test_sb_play.py)
 t-sab-sb-play:
@@ -579,7 +579,7 @@ t-sb-cache:
 	$(call RUN,sb-cache,python3 tests/test_sb_cache.py)
 t-sab-sb-cache:
 	$(call RUN,sabotage-sb-cache,python3 tests/test_sb_cache.py --sabotage)
-# The read-ahead for the game's files (src/platform/amiga/file_buffer.c) against a
+# The read-ahead for the game's files (src/audio/file_buffer.c) against a
 # memory file with dos.library's semantics.
 t-file-buffer:
 	$(call RUN,file-buffer,python3 tests/test_file_buffer.py)
@@ -592,7 +592,7 @@ t-amiga-sfx: host
 	$(ENV) AMIGA_CPU=$(AMIGA_CPU) python3 tests/amiga_replay.py --milestone $(SFX_MILESTONE) --screen --sfx
 # Isolated audio changes: the sound checks and their plants.
 gates-audio:
-	@$(MAKE) -s -k -j$(JOBS) t-fm t-sab-fm $(FM_UNITS:%=t-fm-%) $(FM_UNITS:%=t-sab-fm-%) \
+	@$(MAKE) -s -k -j$(JOBS) audio-verify t-fm t-sab-fm \
 		t-fm-effect t-sab-fm-effect t-fm-effect-asm t-sab-fm-effect-asm t-fx-play t-sab-fx-play \
 		t-sb-play t-sab-sb-play t-sb-cache t-sab-sb-cache
 

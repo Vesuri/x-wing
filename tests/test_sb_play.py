@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sound Blaster speech playback (src/platform/amiga/sb_play.c) with synthetic
+"""Sound Blaster speech playback (src/audio/sb_play.c) with synthetic
 blocks, no game bytes; the shape of tests/test_fx_play.py.
 
   python3 tests/test_sb_play.py [--sabotage]
@@ -23,9 +23,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from test_fm_quality import Voice  # noqa: E402
+from fm_voice import Voice  # noqa: E402
 
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'           # AmigaXDev's shared audio, vendored
 VOICE, VOLUME = 3, 64                           # sb_play.h SB_VOICE, SB_VOLUME
 CLOCK = {0: 3546895, 1: 3579545}                # Paula's colour clock, PAL and NTSC
 FIELD_CLOCKS = {0: 313 * 227, 1: 263 * 227.5}   # colour clocks a field
@@ -122,18 +123,25 @@ def checks(lib):
     ends = [n for n, f in enumerate(out) if f[1]]
     want = next(n for n in range(1, 2000) if at + (n * field8(8000, 0) >> 8) >= 20000)
     assert ends == [want], f'after the continue: ended at {ends}, not [{want}]'
-    # A new block replaces the one playing; a clear stops it.
+    # A new block at another rate replaces the one playing; one at the same rate is queued
+    # behind it (SB_QUEUE, port_config.h: no restart, the playing block's chunk stays latched);
+    # a clear stops it.
+    lib.sb_block(pcm, 20000, 8000, r.silence)
+    r.field()
+    lib.sb_block(pcm, 1000, 11025, r.silence)
+    assert r.field()[2:5] == (1, base, 1000), 'a new block at another rate did not restart the voice'
     lib.sb_block(pcm, 20000, 8000, r.silence)
     r.field()
     lib.sb_block(pcm, 1000, 8000, r.silence)
-    assert r.field()[2:5] == (1, base, 1000), 'a new block did not restart the voice'
+    f = r.field()
+    assert f[2] == 0 and f[3] == base, f'a block at the same rate restarted the voice: {f}'
     lib.sb_clear()
     assert r.field()[:2] == (0, 0), 'a cleared block still plays'
     print('speech play: restart, period, speaker, end field, chunks, pad, pause, continue, PAL/NTSC: ok')
 
 
 def main():
-    plants = {'end': ('if (b.base + at >= b.bytes) {', 'if (b.base + at > b.bytes + 512) {'),
+    plants = {'end': ('if (at >= 0 && b.base + (uint32_t)at >= b.bytes) {', 'if (at >= 0 && b.base + (uint32_t)at > b.bytes + 512) {'),
               'latch': ('* b.chunk + (field >> 8)', '* b.chunk'),
               'chunk': ('(left + LOOP_BYTES - 1) / LOOP_BYTES', '1'),
               'pad': ('b.bytes = (bytes + 1) & ~1u;', 'b.bytes = bytes;'),
@@ -148,7 +156,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='sb-play-', dir=ROOT / 'tmp') as tmp:
             paths = []
             for filename in ('fm_paula.c', 'sb_play.c'):
-                text = (SRC / filename).read_text()
+                text = (AUDIO / filename).read_text()
                 if plant and filename == 'sb_play.c':
                     assert plant[0] in text, name
                     text = text.replace(plant[0], plant[1])
@@ -157,7 +165,7 @@ def main():
                 paths.append(str(path))
             dll = Path(tmp) / 'sb.so'
             subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(SRC), *paths, '-o', str(dll)], check=True)
+                            '-I', str(SRC), '-I', str(AUDIO), *paths, '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))
             except AssertionError as e:

@@ -6,6 +6,7 @@
 extern "C" {
 #include "runtime.h"
 #include "fm_paula.h"
+#include "paula_out.h"
 #include "fx_play.h"
 #include "sb_play.h"
 #include "sb_cache.h"
@@ -17,42 +18,26 @@ extern volatile ULONG amiga_ticks;   // amiga_platform.c: CIA ticks
 
 // AdLib FM on Paula and the prerendered effects, copied from Secret Weapons of
 // the Luftwaffe's Audio.cpp (commit pinned in manifest/references.tsv)
-// without its TFH samples. Voice v plays on Paula channel v: 0 and 3 left, 1
-// and 2 right; an effect takes the voice fx_play gives it, a Sound Blaster
-// block (XWING_SB, the ADLIB_W.IMS build) voice SB_VOICE (sb_play.c).
+// without its TFH samples. AmigaXDev's shared audio (src/audio/, vendored) renders the
+// FM (fm_paula.c) and plays it on Paula (paula_out.c); voice v plays on Paula channel v:
+// 0 and 3 left, 1 and 2 right. An effect takes the voice fx_play gives it, a Sound
+// Blaster block (XWING_SB, the ADLIB_W.IMS build) voice SB_VOICE (sb_play.c): both are
+// lent voices, played at the next vertical blank.
 #define POOL_BYTES (FM_POOL_BYTES)
-#define SILENCE_BYTES 4
+#define SILENCE_BYTES PO_SILENCE_BYTES
 #define AUDIO_DMA (DMAF_AUD0 | DMAF_AUD1 | DMAF_AUD2 | DMAF_AUD3)
-#define PERIOD_FLOOR 124
-// A restart's DMA-off window: Paula goes idle only at the end of a period in
-// its second-byte state, up to two outgoing periods (AUDxPER does not cut a
-// countdown short; Revs, Rescue on Fractalus, Vette), capped; a loop
-// restarted late still plays valid samples (fm_paula.c keeps the last
-// field's loops).
-#define RESTART_LINES_MAX 16
-// Note timing (rt_opl_keyon_at, AmigaXDev share/dos-runtime/PORT.md; adapted from Test Drive
-// 3's Audio.cpp): a music key-on's restart starts ONSET_TICKS CIA ticks after the tick it came
-// in, fired from the tick (Audio::tick), so notes keep the music driver's grid (291.3 Hz,
-// divisor 1000h) with a constant 31 ms latency instead of starting at the next field's
-// vertical blank (up to 20 ms of onset jitter: a 28-tick beat on 4 or 5 fields, MEASURED on
-// the intro's Sound Blaster reference). 9 ticks leave the field task (after the next vertical
-// blank, at most 5.8 ticks later) 3 ticks to stage it; the field task runs at the next poll
-// point (runtime video.c), which long main-thread work delays past that, and a key-on it meets
-// past its tick starts at once (MEASURED on the title's music, ages at the field task in ticks:
-// 231 of 349 within 1 to 7, the rest to 63, a 95% cover 27). A restart whose key-on is older than
-// ONSET_SPAN ticks (a voice moved to another channel), and the effects' and the speech
-// block's voices, start at the vertical blank as before.
-#define ONSET_TICKS 9
-#define ONSET_SPAN 12
-#define ENTRY_RING 64
-
-// AUDxLC, LEN, PER, VOL, DAT, 16 bytes a channel
-struct Channel {
-    const int8_t* volatile lc;
-    volatile uint16_t len, per, vol, dat;
-    uint16_t pad[2];
-};
-#define PAULA ((volatile Channel*)aud0ptrPointer)
+// Note timing (paula_out.c): every command plays PO_DELAY fields after the field task that
+// made it, a key-on's restart at its tick's time plus PO_DELAY + 1.5 fields, so notes keep
+// the music driver's grid (291.3 Hz, divisor 1000h) instead of the fields' (up to 20 ms of
+// onset jitter: a 28-tick beat on 4 or 5 fields, MEASURED on the intro's Sound Blaster
+// reference). The field task runs at the next poll point after the vertical blank (runtime
+// video.c), which long main-thread work delays.
+#ifndef PO_DELAY
+#define PO_DELAY 0
+#endif
+#define PO_STEPS 0                  // no re-hoster steps: the owner found the smoother attacks not worth
+                                    // their cost (about twice the loop renders; AmigaXDev PORT.md)
+#define PAULA ((volatile struct po_channel*)aud0ptrPointer)
 
 static int8_t* effectChip[RT_SFX_IDS];
 static uint32_t effectBytes[RT_SFX_IDS];
@@ -62,7 +47,6 @@ static uint32_t effectKey = 0;
 static volatile bool effects = false;
 static int8_t* pool = 0;
 static const int8_t* silence = 0;
-static struct fm_voice pending[FM_VOICES];
 // Speech: two Chip blocks from the start, the next converted while the last may
 // still be latched on Paula; at the first block after the effects' stage (the
 // driver's 1-byte DSP probe comes before it) they give way to the Chip cache of
@@ -75,25 +59,9 @@ static bool sbCached = false, sbSized = false, effectsSettled = false;
 static uint8_t sbNext = 0;
 #define SB_CHIP_RESERVE (128u * 1024u)  // the system's Chip (requesters, the hand-back)
 #define SB_CHIP_BYTES (2 * SB_BLOCK_BYTES)
-static volatile bool fresh = false;
 static bool running = false;
-static const int8_t* shownLoop[FM_VOICES];
-static uint16_t shownBytes[FM_VOICES], shownPeriod[FM_VOICES];
-// rt_irq0_runs at each CIA tick's entry (by tick & ENTRY_RING - 1): a key-on stamped run r came
-// in the latest tick whose entry count is below r.
-static volatile uint32_t tickEntry[ENTRY_RING];
-// A voice's restart waiting for its tick; the vertical blank leaves the channel alone meanwhile.
-struct Onset {
-    struct fm_voice v;
-    uint32_t tick;
-    volatile bool armed;
-};
-static Onset onset[FM_VOICES];
 
 extern "C" {
-volatile uint32_t amiga_audio_restarts = 0;   // channel restarts (diagnostics)
-volatile uint32_t amiga_audio_onsets = 0;     // key-on restarts started at their tick (the note timing check)
-volatile uint32_t amiga_audio_onsets_late = 0;    // started after it
 volatile uint32_t amiga_audio_effect_fields = 0;  // fields the prerender took (diagnostics)
 volatile uint32_t amiga_audio_effect_bytes = 0;   // its Chip bytes (diagnostics)
 volatile uint8_t amiga_audio_effect_cached = 0;   // 1 loaded from the cache, 2 written to it, 3 digital effects on (diagnostics)
@@ -108,6 +76,7 @@ bool Audio::begin()
     pool = (int8_t*)AllocMem(POOL_BYTES + SILENCE_BYTES, MEMF_CHIP | MEMF_CLEAR);
     if (!pool) return false;
     silence = pool + POOL_BYTES;
+    po_init(PAULA, silence, PO_DELAY, PO_STEPS);
     fm_init(pool, POOL_BYTES);
 #ifdef XWING_SB
     sbChipBytes = SB_CHIP_BYTES;
@@ -455,16 +424,9 @@ void Audio::end()
 void Audio::takeOver()
 {
     if (!pool) return;
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        PAULA[c].vol = 0;
-        PAULA[c].lc = silence;
-        PAULA[c].len = SILENCE_BYTES / 2;
-        PAULA[c].per = PERIOD_FLOOR;
-        shownLoop[c] = silence;
-        shownBytes[c] = SILENCE_BYTES;
-        shownPeriod[c] = PERIOD_FLOOR;
-        onset[c].armed = false;
-    }
+    Disable();
+    po_start();
+    Enable();
     AmigaHardware::setDMAChannels(AUDIO_DMA, true);
     running = true;
 }
@@ -472,43 +434,60 @@ void Audio::takeOver()
 void Audio::handBack()
 {
     running = false;
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        PAULA[c].vol = 0;
-        onset[c].armed = false;
-    }
+    Disable();
+    po_stop();
+    Enable();
     AmigaHardware::setDMAChannels(AUDIO_DMA, false);
 }
 
-static void waitLines(uint16_t lines);
-static void start(uint16_t c);
-
-// The CIA tick of the key-on stamped run r (rt_opl_keyon_at), or -1 past ONSET_SPAN ticks.
-static int32_t keyTick(uint32_t r)
+// paula_out.c's: a DMACON write and a busy wait of raster lines.
+extern "C" void plat_paula_dma(uint16_t bits)
 {
-    uint32_t now = amiga_ticks;
-    for (uint32_t k = 1; k <= ONSET_SPAN && k <= now; ++k) {
-        uint32_t t = now - k;
-        if ((int32_t)(r - tickEntry[t & (ENTRY_RING - 1)]) > 0) return (int32_t)t;
+    *dmaconPointer = bits;
+}
+
+extern "C" void plat_paula_wait(uint16_t lines)
+{
+    uint16_t line = *vhposrPointer >> 8;
+    while (lines) {
+        uint16_t now = *vhposrPointer >> 8;
+        if (now != line) {
+            line = now;
+            --lines;
+        }
     }
-    return -1;
+}
+
+static inline uint16_t beamLine()
+{
+    // VPOSR and VHPOSR as one longword: V8 and the line from one moment (AmigaXDev's PORT.md)
+    return (uint16_t)((*(volatile uint32_t *)vposrPointer >> 8) & 511u);
 }
 
 void Audio::service()
 {
     if (!running) return;
     // The OPL state between two ticks' writes (Secret Weapons of the Luftwaffe's docs/irq-plan.md I5): the
-    // field task runs at interrupt level, the tick masked for the copy.
+    // field task runs at interrupt level, the tick masked for the copy. The music never sets
+    // rhythm mode (MEASURED: no BDh write with bit 5 in the sound references), so the drums'
+    // key-on counts stay 0 and their source's stamp untimed.
     typedef uint32_t __attribute__((may_alias)) Long;
     static uint8_t opl[256] __attribute__((aligned(4)));
-    static uint8_t keyon[9], starts[RT_SFX_IDS] __attribute__((aligned(4)));
+    static uint8_t keyon[FM_KEYS], starts[RT_SFX_IDS] __attribute__((aligned(4)));
+    static uint32_t keyonAt[FM_SOURCES];
     static struct fx_driver driver;
     Disable();
     for (uint16_t k = 0; k < 256; k += 4) *(Long*)(opl + k) = *(const Long*)(rt_opl + k);
     for (uint16_t k = 0; k < 9; ++k) keyon[k] = rt_opl_keyon[k];
+    for (uint16_t k = 0; k < 9; ++k) keyonAt[k] = rt_opl_keyon_at[k];
     for (uint16_t k = 0; k < RT_SFX_IDS; k += 4) *(Long*)(starts + k) = *(const Long*)(rt_sfx_starts + k);
     bool play = effects && rt_sfx_read(driver.active, driver.id, driver.volume, driver.owner);
     uint8_t speaker = rt_sb_speaker;
     Enable();
+    keyonAt[FM_DRUMS] = 0xffffffffu;
+#ifdef XWING_PLANT_FIELD_ONSETS     // the note timing's plant (make t-sab-amiga-onsets): every restart untimed, at the field
+    for (uint16_t k = 0; k < FM_SOURCES; ++k) keyonAt[k] = 0xffffffffu;
+#endif
     // The effects and the speech block first: they take their OPL channels
     // and Paula voices (the effects voices 0-2, the block SB_VOICE).
     struct fm_voice v[FM_VOICES], t[FM_VOICES];
@@ -522,147 +501,31 @@ void Audio::service()
         (void)ended;    // IRQ 7 comes from the DSP's own time (amiga_platform.c)
     }
     fm_field(opl, keyon, mask | sb, v);
+    uint8_t lent = 0;
     for (uint16_t k = 0; k < FM_VOICES; ++k) {
-        if ((mask | sb) & FM_RESERVE(k)) v[k] = t[k];
+        if ((mask | sb) & FM_RESERVE(k)) {
+            v[k] = t[k];
+            lent |= (uint8_t)(1u << k);
+        }
     }
     Disable();
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        if (onset[c].armed) {
-            if (!v[c].restart) {
-                // the waiting restart starts with this field's settings
-                v[c].restart = 1;
-                onset[c].v = v[c];
-                pending[c] = v[c];
-                pending[c].restart = 0;
-                continue;
-            }
-            start(c);           // a newer key-on: the older one starts now
-            ++amiga_audio_onsets_late;
-        }
-        // a restart the vertical blank has not staged yet still happens
-        if (fresh && pending[c].restart) v[c].restart = 1;
-        pending[c] = v[c];
-#ifdef XWING_PLANT_FIELD_ONSETS     // the note timing's plant (make test-amiga-audio): every restart at the field
-        if (false) {
-#else
-        if (v[c].restart && v[c].channel >= 0 && !((mask | sb) & FM_RESERVE(c))) {
-#endif
-            int32_t k = keyTick(rt_opl_keyon_at[(uint8_t)v[c].channel]);
-            if (k >= 0) {
-                onset[c].v = v[c];
-                onset[c].tick = (uint32_t)k + ONSET_TICKS;
-                onset[c].armed = true;
-                pending[c].restart = 0;
-                if ((int32_t)(amiga_ticks - onset[c].tick) > 0) {
-                    start(c);   // its tick has passed
-                    ++amiga_audio_onsets_late;
-                }
-            }
-        }
-    }
-    fresh = true;
+    po_field(v, lent, keyon, keyonAt);
     Enable();
 }
 
-static void waitLines(uint16_t lines)
-{
-    uint16_t line = *vhposrPointer >> 8;
-    while (lines) {
-        uint16_t now = *vhposrPointer >> 8;
-        if (now != line) {
-            line = now;
-            --lines;
-        }
-    }
-}
-
-// A waiting restart now (the tick, or the field task under Disable): the channel's DMA
-// off for up to two outgoing periods, its loop, then on.
-static void start(uint16_t c)
-{
-    const struct fm_voice& v = onset[c].v;
-    onset[c].armed = false;
-    if (!v.loop) {
-        PAULA[c].vol = 0;
-        return;
-    }
-    *dmaconPointer = DMAF_AUD0 << c;
-    PAULA[c].vol = 0;
-    uint16_t lines = (2u * shownPeriod[c] + 226) / 227 + 2;
-    waitLines(lines < RESTART_LINES_MAX ? lines : RESTART_LINES_MAX);
-    PAULA[c].lc = v.loop;
-    PAULA[c].len = v.bytes / 2;
-    PAULA[c].per = v.period;
-    PAULA[c].vol = v.volume;
-    shownLoop[c] = v.loop;
-    shownBytes[c] = v.bytes;
-    shownPeriod[c] = v.period;
-    ++amiga_audio_restarts;
-    *dmaconPointer = DMAF_SETCLR | (DMAF_AUD0 << c);
-}
-
-// Each CIA tick's entry, before the game's IRQ0 runs (amiga_platform.c cia_tick): the
-// runs count for keyTick, then the restarts due at this tick.
+// Each CIA tick's entry, before the game's IRQ0 runs (amiga_platform.c cia_tick, level 6).
 void Audio::tick()
 {
-    uint32_t t = amiga_ticks;
-    tickEntry[t & (ENTRY_RING - 1)] = rt_irq0_runs;
-    if (!running) return;
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        if (!onset[c].armed) continue;
-        int32_t late = (int32_t)(t - onset[c].tick);
-        if (late < 0) continue;
-        start(c);
-        if (late) ++amiga_audio_onsets_late; else ++amiga_audio_onsets;
-    }
+    po_tick(rt_irq0_runs, beamLine());
 }
 
+// The vertical blank (level 3; in I/O windows Exec's VERTB chain): the tick masked.
 void Audio::verticalBlank()
 {
-    if (!running || !fresh) return;
-    fresh = false;
-    uint16_t restart = 0, outgoing = 0;
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        if (onset[c].armed) continue;   // the tick starts it
-        const struct fm_voice& v = pending[c];
-        if (!v.loop) {
-            PAULA[c].vol = 0;   // silence: the loop plays on, unheard
-            continue;
-        }
-        // A silent attack still starts its PCM and latches its repeat segment.
-        if (v.restart) {
-            restart |= DMAF_AUD0 << c;
-            if (shownPeriod[c] > outgoing) outgoing = shownPeriod[c];
-            PAULA[c].vol = 0;
-            continue;
-        }
-        if (v.loop != shownLoop[c] || v.bytes != shownBytes[c]) {
-            PAULA[c].lc = v.loop;   // latched at the running loop's end
-            PAULA[c].len = v.bytes / 2;
-        }
-        PAULA[c].per = v.period;
-        PAULA[c].vol = v.volume;
-        shownLoop[c] = v.loop;
-        shownBytes[c] = v.bytes;
-        shownPeriod[c] = v.period;
-    }
-    if (!restart) return;
-    *dmaconPointer = restart;
-    uint16_t lines = (2u * outgoing + 226) / 227 + 2;
-    waitLines(lines < RESTART_LINES_MAX ? lines : RESTART_LINES_MAX);
-    for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        if (!(restart & (DMAF_AUD0 << c))) continue;
-        const struct fm_voice& v = pending[c];
-        PAULA[c].lc = v.loop;
-        PAULA[c].len = v.bytes / 2;
-        PAULA[c].per = v.period;
-        PAULA[c].vol = v.volume;
-        shownLoop[c] = v.loop;
-        shownBytes[c] = v.bytes;
-        shownPeriod[c] = v.period;
-        ++amiga_audio_restarts;
-    }
-    *dmaconPointer = DMAF_SETCLR | restart;
+    if (!running) return;
+    Disable();
+    po_vblank();
+    Enable();
 }
 
 extern "C" void amiga_audio_service(void)

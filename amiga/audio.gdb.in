@@ -38,6 +38,6 @@ while $k < 9
   set $keyons = $keyons + rt_opl_keyon[$k]
   set $k = $k + 1
 end
-printf "XWING_AUDIO fields=%u irq0=%u keyons=%u renders=%u restarts=%u\n", rt_fields, rt_irq0_runs, $keyons, fm_renders, amiga_audio_restarts
-printf "XWING_ONSETS on_tick=%u late=%u\n", amiga_audio_onsets, amiga_audio_onsets_late
+printf "XWING_AUDIO fields=%u irq0=%u keyons=%u renders=%u restarts=%u\n", rt_fields, rt_irq0_runs, $keyons, fm_renders, po_stats.restarts
+printf "XWING_ONSETS on_tick=%u late=%u untimed=%u lines_max=%u steps=%u stale=%u\n", po_stats.timed, po_stats.late, po_stats.untimed, po_stats.lines_max, po_stats.steps, po_stats.stale
 quit 0

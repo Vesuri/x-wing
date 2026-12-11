@@ -21,6 +21,7 @@ AMIGA_PYLIB ?= $(HOME)/.local/share/amiga/pylib
 AMIGA_SRC = $(REPO)/src/platform/amiga
 FRAMEWORK = $(AMIGA_SRC)/framework
 RUNTIME   = $(REPO)/src/runtime
+AUDIO     = $(REPO)/src/audio
 GEN       = $(REPO)/build/gen
 
 CCFLAGS  = -g -MP -MMD -m68020 -msoft-float -O2 -nostdlib \
@@ -32,7 +33,7 @@ CPPFLAGS = $(CCFLAGS) -fno-rtti -fno-exceptions -fno-use-cxa-atexit -fcheck-new 
 	-Wno-ignored-qualifiers -Wno-sign-compare \
 	-Wno-parentheses -Wno-unused-parameter \
 	-include "$(FRAMEWORK)/SASCCompat.h" \
-	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RUNTIME)"
+	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(AUDIO)" -I"$(RUNTIME)"
 ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
 # Generated code: vasm picks branch sizes (translator/emit.py output, never edited);
@@ -46,7 +47,7 @@ OBJECTS = obj/start.o obj/main.o obj/XWing.o obj/Input.o obj/Audio.o obj/GCCRunt
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o obj/palette_copper.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/amiga_platform.o obj/fm_paula.o obj/fx_play.o obj/sb_play.o obj/sb_cache.o obj/file_buffer.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p_vga_030.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o obj/compute_stars.o obj/compute_opl.o obj/compute_proximity.o obj/compute_objscan.o obj/compute_getc.o obj/compute_chunk.o \
+	obj/amiga_platform.o obj/fm_paula.o obj/paula_out.o obj/fx_play.o obj/sb_play.o obj/sb_cache.o obj/file_buffer.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p_vga_030.o obj/rt_entry.o obj/compute_screen.o obj/compute_sprite.o obj/compute_spans.o obj/compute_walk.o obj/compute_sprite_row.o obj/compute_vertex.o obj/compute_edges.o obj/compute_coverage.o obj/compute_stars.o obj/compute_opl.o obj/compute_proximity.o obj/compute_objscan.o obj/compute_getc.o obj/compute_chunk.o \
 	$(patsubst $(RUNTIME)/%.c,obj/rt_%.o,$(wildcard $(RUNTIME)/*.c)) obj/program.o
 
 # Sync image (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8): the
@@ -175,24 +176,29 @@ obj/memory.o: $(AMIGA_SRC)/memory.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
 obj/amiga_platform.o: $(AMIGA_SRC)/amiga_platform.c $(DRIVER_STAMP) | obj
-	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -c -o $@ $<
+	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -I"$(AUDIO)" -c -o $@ $<
 
-obj/fm_paula.o: $(AMIGA_SRC)/fm_paula.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -DFM_EFFECT_ASM -c -o $@ $<
+# AmigaXDev's shared audio (src/audio/, vendored: amigaxdev.dosaudio), its options in
+# port_config.h and port_entry.i.
+AUDIO_CC = $(CC) $(CCFLAGS) -ffreestanding -I"$(AMIGA_SRC)" -I"$(AUDIO)"
+obj/fm_paula.o: $(AUDIO)/fm_paula.c $(AUDIO)/fm_paula.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_CC) -DFM_EFFECT_ASM -c -o $@ $<
+obj/paula_out.o: $(AUDIO)/paula_out.c $(AUDIO)/paula_out.h $(AUDIO)/fm_paula.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_CC) -c -o $@ $<
 
-obj/fx_play.o: $(AMIGA_SRC)/fx_play.c $(AMIGA_SRC)/fx_play.h $(AMIGA_SRC)/fm_paula.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+obj/fx_play.o: $(AMIGA_SRC)/fx_play.c $(AMIGA_SRC)/fx_play.h $(AUDIO)/fm_paula.h | obj
+	$(AUDIO_CC) -c -o $@ $<
 obj/palette_copper.o: $(AMIGA_SRC)/palette_copper.c | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
-obj/sb_play.o: $(AMIGA_SRC)/sb_play.c $(AMIGA_SRC)/sb_play.h $(AMIGA_SRC)/fm_paula.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+obj/sb_play.o: $(AUDIO)/sb_play.c $(AUDIO)/sb_play.h $(AUDIO)/fm_paula.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_CC) -c -o $@ $<
 obj/sb_cache.o: $(AMIGA_SRC)/sb_cache.c $(AMIGA_SRC)/sb_cache.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
-obj/file_buffer.o: $(AMIGA_SRC)/file_buffer.c $(AMIGA_SRC)/file_buffer.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+	$(AUDIO_CC) -c -o $@ $<
+obj/file_buffer.o: $(AUDIO)/file_buffer.c $(AUDIO)/file_buffer.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_CC) -c -o $@ $<
 
-obj/fm_effect_run.o: $(AMIGA_SRC)/fm_effect_run.s | obj
-	$(VASM) $(VASMFLAGS) -o $@ $<
+obj/fm_effect_run.o: $(AUDIO)/fm_effect_run.s $(AMIGA_SRC)/port_entry.i | obj
+	$(VASM) $(VASMFLAGS) -I"$(AMIGA_SRC)" -o $@ $<
 
 obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
@@ -221,12 +227,13 @@ $(OUT).elf: $(OBJECTS) | out verify-runtime
 	$(CC) $(CCFLAGS) $(LDFLAGS) $(OBJECTS) -o $@
 	@test "$$($(OBJDUMP) -t $@ | awk '$$NF == "_start" && $$4 == ".text" { print $$1 }')" = 00000000 || \
 		{ echo "_start is not at the hunk start" >&2; rm -f $@; exit 1; }
-	@# A restart's DMA-off window polls VHPOSR between the two DMACON writes
-	@# (a non-volatile poll compiled to nothing: 0.91 on a 68040).
-	@$(OBJDUMP) -d -C --no-show-raw-insn $@ | awk '/<Audio::verticalBlank\(\)>:/ { f = 1; next } \
-		f && /^$$/ { exit } f && /dff096/ { d++ } f && d == 1 && /dff006/ { w = 1 } \
-		END { exit !(d >= 2 && w) }' || \
-		{ echo "Audio::verticalBlank: no VHPOSR wait between the DMACON writes" >&2; rm -f $@; exit 1; }
+	@# A restart's DMA-off window (paula_out.c, between its two plat_paula_dma calls) is
+	@# plat_paula_wait's VHPOSR poll (a non-volatile poll compiled to nothing: 0.91 on a 68040),
+	@# and plat_paula_dma writes DMACON.
+	@$(OBJDUMP) -d -C --no-show-raw-insn $@ | awk '/<plat_paula_wait>:/ { f = 1; next } \
+		/<plat_paula_dma>:/ { g = 1; next } /^$$/ { f = g = 0 } f && /dff006/ { w++ } g && /dff096/ { d = 1 } \
+		END { exit !(w >= 2 && d) }' || \
+		{ echo "plat_paula_wait: no VHPOSR poll, or plat_paula_dma no DMACON write" >&2; rm -f $@; exit 1; }
 	$(if $(LISTING),$(OBJDUMP) --disassemble --no-show-raw-ins -S $@ > $(OUT).s 2>/dev/null || true)
 
 # Kickstart 3.1's LoadSeg reads at most 65535 offsets per RELOC32 block (tools/hunk_relocs.py).
