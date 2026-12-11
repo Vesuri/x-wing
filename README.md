@@ -11,11 +11,11 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.7 (09.12.2026), a beta**.
+Current Amiga release: **0.8 (11.12.2026), a beta**.
 
-## What to expect from 0.7
+## What to expect from 0.8
 
-0.7 is a beta: it runs the whole game, with music, sound effects and speech, and is
+0.8 is a beta: it runs the whole game, with music, sound effects and speech, and is
 partly optimized. What it needs now is play on more machines and more of the game than
 the tests reach.
 
@@ -31,7 +31,7 @@ the tests reach.
   - the exit to DOS.
 - **Speed:** partly optimized. Busy flight scenes with many ships, and nebulae, still
   slow down, most on a 68030.
-- **Joystick (new):** a joystick in port 2 works as the cursor keys, its buttons as the
+- **Joystick:** a joystick in port 2 works as the cursor keys, its buttons as the
   mouse buttons. For a proportional (analog) joystick add the tool type `ANALOGJOYSTICK`
   (WHDLoad: Custom1); the game asks for it centred at the concourse. The joysticks are
   not yet tested on real hardware.

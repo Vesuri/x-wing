@@ -7,5 +7,5 @@
 | Keep the date hardcoded so identical source trees produce identical builds.
 	.section .rodata.version,"aR"
 	.balign 2
-	.asciz "$VER: X-Wing 0.7 (09.12.2026)"
+	.asciz "$VER: X-Wing 0.8 (11.12.2026)"
 	.balign 2

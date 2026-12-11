@@ -36,11 +36,11 @@ slv_CurrentDir dc.b "data",0
 slv_name dc.b "X-Wing",0
 slv_copy dc.b "1993 LucasArts",0
 slv_info dc.b "Amiga port by Vesuri",10
-        dc.b "Version 0.7 (09.12.2026)",10
+        dc.b "Version 0.8 (11.12.2026)",10
         dc.b "Beta",10
         dc.b "Help quits",0
 slv_config dc.b "C1:B:Analog joystick in port 2;",0
-        dc.b "$VER: X-Wing.slave 0.7 (09.12.2026)",0
+        dc.b "$VER: X-Wing.slave 0.8 (11.12.2026)",0
 _program dc.b "X-Wing",0
 _args_tail dc.b 10,0
 _args_analog dc.b "ANALOGJOYSTICK ",0

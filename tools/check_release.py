@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 from package_release import ORIGINAL_HASHES, PREFIX, ROOT, crc16, members
 
-DATE = '09.12.2026'
+DATE = '11.12.2026'
 STAMP = (((2026 - 1980) << 9) | (12 << 5) | 8) << 16
 INSTALL = Path(os.environ.get('XWING_REFERENCE', ROOT / 'tmp/dos/configured-sb/XWING'))
 IMAGES = Path(os.environ.get('XWING_IMAGES', ROOT / 'tmp/dos/disks'))
