@@ -17,8 +17,8 @@
 ; gets a RET, the row's segment (CS:[B032h] or CS:[B036h], BX CS:[B034h] or
 ; CS:[B038h], by [5712h] and [570Ah]) is popped into DS and the self-modified
 ; cell run (+24A4F.., D16) is called at the span's start: it stores AL into the
-; row. A span of colour [497Ch] is skipped. The clipped row (+237CF) stays
-; generated: the exit (d7 = 1).
+; row. A span of colour [497Ch] is skipped. A row outside the bounds is drawn by the
+; clipped loop (+237CF..+2386A, cl_loop below): the spans clamped to the bounds.
 ;
 ; Here: the packet bytes are read through the EMS guard (rt_ems_es) once for the
 ; row's CX bytes and walked by a host pointer; the span end's fraction ([4987h]) and
@@ -33,7 +33,7 @@
 ; the generated cell walk called with the guest return 7F62h pushed; a return
 ; elsewhere goes to rt_ret_mismatch as the generated return check does. A span
 ; start outside the cells or DF set resumes at the loop head +2376C (the
-; generated call dispatches).
+; generated call dispatches), in the clipped loop at its head +237CF (the exit).
 ;
 ; Declined (d7 = 0) before any guard call or write: DS above 9000h or below
 ; CS + 1000h (its window reaches no code: no store meets the cells or the RET
@@ -64,8 +64,56 @@
 SR_CLIPPED	equ	1		; +237CF: the clipped row (the exit)
 SR_TAIL		equ	2		; +2386D: the row's tail (the continuation)
 SR_WALK		equ	4		; +2376C: the walk loop head
+RET_IPC		equ	$8025		; +23855: the clipped loop's cell call's return
 CSW		equ	LOADSEG+$200e	; FLIGHT.OVL's code segment here
 RET_IP		equ	$7f62		; +23792: the cell call's return
+
+; CELLRUN ret,push,next: sr_cells' body for a span whose call returns to the guest IP
+; `ret`, then PUSH DS when `push` is 1 (its word where the RET popped the return),
+; else SP past the popped return; then on to `next`.
+CELLRUN	macro
+	move.l	d7,d5			; the segment's base
+	lsl.l	#4,d5
+	lea	-$7fff(a6),a3
+	suba.l	d5,a3
+	swap	d7			; d7: the segment high, 7FFFh - BX low
+	move.w	#$7fff,d7
+	sub.w	d3,d7
+	movea.l	8(sp),a0		; AH: CS:[DI]
+	move.w	#$7fff,d5
+	sub.w	a5,d5
+	rol.w	#8,d0
+	move.b	(a0,d5.w),d0
+	rol.w	#8,d0
+	move.w	#$8000,d5		; a0: past DX's cell (its bytes descend from -1)
+	sub.w	d2,d5
+	adda.w	d5,a0
+	move.w	#\1,-1(a2,d4.w)	; CALL DX
+	lsr.w	#2,d6
+	bra.s	sr_cell0\@
+sr_cell\@:
+	move.l	-(a0),d5		; the operand word high, 88h 87h low
+	cmp.w	#$8788,d5
+	bne	sr_back
+	swap	d5
+	sub.w	d7,d5
+	neg.w	d5
+	move.b	d0,(a3,d5.w)		; MOV [BX+w],AL
+sr_cell0\@:
+	dbra	d6,sr_cell\@
+	cmp.w	#\1,-1(a2,d4.w)	; RET
+	bne	sr_back
+	ifne	\2
+	swap	d7			; PUSH DS
+	move.w	d7,-1(a2,d4.w)
+	endc
+	ifeq	\2
+	subq.w	#2,d4			; the RET's pop (no PUSH DS)
+	endc
+	movea.l	(4,sp),a3		; MOV DS,BP
+	move.w	(sp),d5
+	bra	\3
+	endm
 
 	section	.text,code
 
@@ -231,9 +279,15 @@ sr_packet:
 ; the guest stack's word and stores through DS as lower.putseg loads it, and at the
 ; call every register but d6, d7 and a0 holds guest state, so the bases stay in the
 ; frame (docs/open-work.md, step 13: the loop's and the walk's measured shares).
-; Frame: 0(sp) BP's form of DS (MOV BP,DS), 2(sp) DS, 4(sp) its base, 8(sp) CS's base. SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
+; Frame: 0(sp) BP's form of DS (MOV BP,DS), 2(sp) DS, 4(sp) its base, 8(sp) CS's base,
+; 12(sp) the cell call's return word, 15(sp) 0 here, 1 in the clipped loop; the clipped
+; loop's: 16(sp) the SI pointer after its last drawn span, 20(sp) DI at its end, 22(sp)
+; DI after its last drawn span (at first DI at its entry). SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
 ; 2D89h: SI never wraps), so -(a4) reads DS:SI and steps SI by 2; SI is set back
 ; on leaving.
+	clr.l	-(sp)
+	clr.l	-(sp)
+	move.l	#RET_IP<<16,-(sp)
 	move.l	a0,-(sp)
 	move.l	a3,-(sp)
 	move.w	G_DS(a6),d7
@@ -265,7 +319,9 @@ sr_head:
 	add.w	($7ffe-$49ba,a3),d6
 	movea.w	d6,a5
 ; A span over MOV cells only in a plain window: their stores from the cells' guest
-; bytes, without the plant, the call or the cache (sr_cells).
+; bytes, without the plant, the call or the cache (sr_cells; the clipped loop's
+; cl_cells). Both loops come here: d6 = a5 the RET's cell, d2 DX.
+sr_direct:
 	moveq	#0,d7			; the row's segment (POP DS): 32D4h..9000h
 	move.w	-1(a2,d4.w),d7
 	cmp.w	#$32d4,d7
@@ -278,7 +334,7 @@ sr_head:
 	bcs	sr_plant
 	moveq	#3,d5
 	and.w	d6,d5
-	beq	sr_cells
+	beq	sr_cellsel
 sr_plant:
 	move.w	a5,d6
 	move.w	#$7fff,d7		; MOV AH,CS:[DI]; MOV BYTE CS:[DI],C3
@@ -304,7 +360,7 @@ sr_planted:
 	move.w	(sp),d5			; MOV BP,DS
 	moveq	#0,d6			; POP DS; CALL DX (the same stack word)
 	move.w	-1(a2,d4.w),d6
-	move.w	#RET_IP,-1(a2,d4.w)
+	move.w	12(sp),-1(a2,d4.w)
 	move.w	d6,G_DS(a6)		; the segment as lower.putseg loads it
 	cmp.w	#$32d4,d6
 	bcs	sr_low
@@ -316,10 +372,13 @@ sr_ds:	lsl.l	#4,d6
 	moveq	#0,d7
 	move.w	d2,d7
 	jsr	smc_walk
-	cmp.w	#RET_IP,d7
+	cmp.w	12(sp),d7
 	bne	sr_mismatch
+	tst.b	15(sp)			; the clipped loop: no PUSH DS
+	bne.s	.nopush
 	addq.w	#2,d4			; PUSH DS
 	move.w	G_DS(a6),-1(a2,d4.w)
+.nopush:
 	move.w	2(sp),G_DS(a6)		; MOV DS,BP (32D4h..9000h: a plain load)
 	movea.l	4(sp),a3
 	move.w	#$7fff,d7		; MOV CS:[DI],AH
@@ -331,17 +390,20 @@ sr_ds:	lsl.l	#4,d6
 	move.w	a5,d6			; the restore (lower.code_store)
 	sub.w	#$921e,d6
 	cmp.w	#$1816,d6
-	bcc	sr_restored
+	bcc	sr_prest
 	cmp.w	smc_walk_plant,d6
 	bne	sr_restorehook
 	tst.w	d6
-	beq	sr_restored
+	beq	sr_prest
 	move.w	d0,d7
 	lsr.w	#8,d7
 	lea	smc_walk_cov-1,a0
 	cmp.b	(a0,d6.w),d7
 	bne	sr_restorehook
 	move.w	#-1,smc_walk_plant
+sr_prest:
+	tst.b	15(sp)
+	bne	cl_drawn
 sr_restored:
 	subq.w	#1,d1			; LOOP
 	bne	sr_head
@@ -359,43 +421,11 @@ sr_done:
 ; other cell, or a store that reached the slot, writes the segment back and runs
 ; the span by the plant and the walk (sr_plant): its stores are the same again
 ; (the row's window does not reach the cells: the bytes stay).
+sr_cellsel:
+	tst.b	15(sp)			; the clipped loop's run: its return, no PUSH DS
+	bne	cl_cells
 sr_cells:
-	move.l	d7,d5			; the segment's base
-	lsl.l	#4,d5
-	lea	-$7fff(a6),a3
-	suba.l	d5,a3
-	swap	d7			; d7: the segment high, 7FFFh - BX low
-	move.w	#$7fff,d7
-	sub.w	d3,d7
-	movea.l	8(sp),a0		; AH: CS:[DI]
-	move.w	#$7fff,d5
-	sub.w	a5,d5
-	rol.w	#8,d0
-	move.b	(a0,d5.w),d0
-	rol.w	#8,d0
-	move.w	#$8000,d5		; a0: past DX's cell (its bytes descend from -1)
-	sub.w	d2,d5
-	adda.w	d5,a0
-	move.w	#RET_IP,-1(a2,d4.w)	; CALL DX
-	lsr.w	#2,d6
-	bra.s	sr_cell0
-sr_cell:
-	move.l	-(a0),d5		; the operand word high, 88h 87h low
-	cmp.w	#$8788,d5
-	bne.s	sr_back
-	swap	d5
-	sub.w	d7,d5
-	neg.w	d5
-	move.b	d0,(a3,d5.w)		; MOV [BX+w],AL
-sr_cell0:
-	dbra	d6,sr_cell
-	cmp.w	#RET_IP,-1(a2,d4.w)	; RET
-	bne.s	sr_back
-	swap	d7			; PUSH DS
-	move.w	d7,-1(a2,d4.w)
-	movea.l	(4,sp),a3		; MOV DS,BP
-	move.w	(sp),d5
-	bra	sr_restored
+	CELLRUN	RET_IP,1,sr_restored
 sr_back:
 	swap	d7
 	move.w	d7,-1(a2,d4.w)
@@ -406,7 +436,7 @@ sr_planthook:
 	bra	sr_planted
 sr_restorehook:
 	jsr	smc_walk_wb
-	bra	sr_restored
+	bra	sr_prest
 sr_low:	cmp.w	#$2152,d6		; a window reaching the cells
 	bcs	sr_ds
 	jsr	smc_expose
@@ -446,7 +476,7 @@ sr_si:					; SI back from the pointer; drops the frame
 	sub.l	a4,d6
 	movea.w	d6,a4
 	move.l	(sp)+,a0
-	lea	12(sp),sp
+	lea	24(sp),sp
 	jmp	(a0)
 sr_leave:
 	bsr	sr_si
@@ -458,10 +488,201 @@ sr_mismatch:				; the generated call's return check
 	addq.l	#4,sp
 	move.l	#CSW,d6
 	jmp	rt_ret_mismatch
+; +237CF..+2386A, the clipped row: per span (SI at its start, its colour word at
+; SI + 2, its end at SI + 4) AX = [SI+2]; a span of colour [497Ch] is skipped; its
+; start clamped to [4ADAh] (below 0 or below it), past [4ADCh] skipped; else the row's
+; segment pushed and BX loaded as the walk setup does (by the clamped start), DX its
+; start's cell; an end below 0 or below [4ADAh] pops the segment into AX and skips;
+; else the end clamped to [4ADCh] + 1, a RET planted at its cell, the segment popped
+; into DS, DX called (the return +23855, no PUSH DS after) and the RET restored.
+;
+; Here the skips leave no state behind as they go: AX, BX, DX and the stack word are
+; set again at the end from the last spans that set them (the last span's [SI+2],
+; or the segment where it popped it; BX, DX and the word from the last span past
+; the start bounds since the last drawn span, a5 the pointer to it). A drawn span
+; is made as the walk loop makes one (CELLRUN, else sr_plant), with the return +23855
+; and no PUSH DS. DF set or more than 63 spans (the span list, 4 bytes a span from
+; 49DAh, then reaches the bounds at 4ADAh) leave at +237CF (the generated loop) at
+; once, a drawn span's start or end cell outside the cells with the state at its head.
 sr_clipped4:
-	addq.l	#4,sp
+	move.l	(sp)+,d6		; CS
+	tst.b	G_DF(a6)
+	bne	sr_clipped
+	cmp.w	#63,d1			; the span list past 4AD9h: over the bounds it reads
+	bhi	sr_clipped
+	lsl.l	#4,d6			; a0: CS's base (ABI form)
+	lea	-$7fff(a6),a0
+	suba.l	d6,a0
+	moveq	#0,d7			; a4: DS:SI as a pointer, -(a4) reads it
+	move.w	a4,d7
+	lea	(a3),a4
+	adda.l	#$8000,a4
+	suba.l	d7,a4
+	move.w	a5,-(sp)		; the frame (sr_head's)
+	move.w	a5,-(sp)
+	move.l	a4,-(sp)
+	move.l	#RET_IPC<<16|1,-(sp)
+	move.l	a0,-(sp)
+	move.l	a3,-(sp)
+	move.w	G_DS(a6),d7
+	move.w	d7,-(sp)
+	eori.w	#$7fff,d7
+	move.w	d7,-(sp)
+	suba.l	a5,a5			; no span past the start bounds yet
+; d6.b the skipped colour [497C]. A start below 0 or below [4ADA] clamps to [4ADA];
+; for the test against [4ADC] (not below 0 here) below [4ADA] alone gives the same
+cl_reload:
+	move.b	($7fff-$497c,a3),d6
+cl_loop:
+	cmp.b	-4(a4),d6		; MOV AX,[SI+2]; CMP AH,[497C]; JE
+	beq.s	cl_next
+	move.w	-2(a4),d7		; MOV DI,[SI]: clamped; CMP DI,[4ADC]; JG
+	cmp.w	($7ffe-$4ada,a3),d7
+	bge.s	.in
+	move.w	($7ffe-$4ada,a3),d7
+.in:	cmp.w	($7ffe-$4adc,a3),d7
+	bgt.s	cl_next
+	move.w	-6(a4),d7		; MOV DI,[SI+4]; OR DI,DI; JS; CMP DI,[4ADA]; JL
+	bmi.s	cl_eskip
+	cmp.w	($7ffe-$4ada,a3),d7
+	bge	cl_draw
+cl_eskip:
+	movea.l	a4,a5			; the segment pushed and popped, BX and DX set
+cl_next:
+	subq.l	#4,a4			; ADD SI,4; DEC CX; JE
+	subq.w	#1,d1
+	bne.s	cl_loop
+; cl_settle: a4 at the span after the last one run. AX the last span's [SI+2] unless
+; it was drawn (or none ran: AX as it is); then a5's span's segment push (into AX
+; where it is the last), BX and DX. d1: 0 at the row's end, else the span at a4
+; leaves at +237CF.
+cl_settle:
+	movea.l	a4,a0			; DI: the last span past the colour test since the
+	move.b	($7fff-$497c,a3),d6	; last drawn one (else that one's, or the entry's)
+.scan:	cmpa.l	16(sp),a0
+	beq.s	.drawn
+	cmp.b	(a0),d6
+	bne.s	.span
+	addq.l	#4,a0
+	bra.s	.scan
+.drawn:	move.w	22(sp),d7
+	bra.s	.di
+.span:	move.w	2(a0),d7		; its start, clamped: past [4ADC] DI is that
+	bmi.s	.dl
+	cmp.w	($7ffe-$4ada,a3),d7
+	bge.s	.ds
+.dl:	move.w	($7ffe-$4ada,a3),d7
+.ds:	cmp.w	($7ffe-$4adc,a3),d7
+	bgt.s	.di
+	move.w	-2(a0),d7		; else its end (the span popped its segment)
+.di:	move.w	d7,20(sp)
+	cmpa.l	16(sp),a4
+	beq.s	.ax
+	move.w	(a4),d0			; AX: the last span's [SI+2]
+.ax:	move.l	a5,d7
+	beq.s	.out
+	move.w	-2(a5),d7		; its start, clamped
+	bmi.s	.left
+	cmp.w	($7ffe-$4ada,a3),d7
+	bge.s	.start
+.left:	move.w	($7ffe-$4ada,a3),d7
+.start:	movea.l	8(sp),a0
+	tst.w	($7ffe-$5712,a3)	; TEST [5712],FFFF; JNE
+	bne.s	.near
+	cmp.w	($7ffe-$570a,a3),d7	; CMP DI,[570A]; JAE
+	bcs.s	.near
+	move.w	($7ffe-$b036,a0),d6	; PUSH CS:[B036]; MOV BX,CS:[B038]
+	move.w	($7ffe-$b038,a0),d3
+	bra.s	.push
+.near:	move.w	($7ffe-$b032,a0),d6	; PUSH CS:[B032]; MOV BX,CS:[B034]
+	move.w	($7ffe-$b034,a0),d3
+.push:	addq.w	#2,d4			; the stack word (popped again)
+	move.w	d6,-1(a2,d4.w)
+	subq.w	#2,d4
+	lea	4(a4),a0		; the last span: POP AX
+	cmpa.l	a0,a5
+	bne.s	.dx
+	move.w	d6,d0
+.dx:	add.w	d7,d7			; SHL DI,1; ADD DI,[4AF8]; MOV DX,[DI]; ADD DX,[49BA]
+	add.w	($7ffe-$4af8,a3),d7
+	move.w	#$7fff,d6
+	sub.w	d7,d6
+	move.w	-1(a3,d6.w),d2
+	add.w	($7ffe-$49ba,a3),d2
+.out:	movea.w	20(sp),a5		; DI
+	tst.w	d1
+	bne.s	cl_leave
+	bsr	sr_si
+	moveq	#SR_TAIL,d7
+	rts
+cl_leave:
+	bsr	sr_si
+sr_clipped:
 	moveq	#SR_CLIPPED,d7
 	rts
+; cl_draw: d7 the span's end (not below 0 or [4ADA]). Its end's cell (the RET's) and
+; its start's cell first: either outside the cells, it leaves (the generated code
+; makes the call and its code writes) before any state is set.
+cl_draw:
+	cmp.w	($7ffe-$4adc,a3),d7	; CMP DI,[4ADC]; JLE; MOV DI,[4ADC]; INC DI
+	ble.s	.end
+	move.w	($7ffe-$4adc,a3),d7
+	addq.w	#1,d7
+.end:	add.w	d7,d7			; SHL DI,1; ADD DI,[4AF8]; MOV DI,[DI]; ADD DI,[49BA]
+	add.w	($7ffe-$4af8,a3),d7
+	neg.w	d7
+	add.w	#$7fff,d7
+	move.w	-1(a3,d7.w),d7
+	add.w	($7ffe-$49ba,a3),d7
+	cmp.w	#$921f,d7		; the RET in the cells (CS:921F..AA33)
+	bcs	cl_settle
+	cmp.w	#CP_END,d7
+	bcc	cl_settle
+	swap	d7			; DI high
+	move.w	-2(a4),d6		; MOV DI,[SI]: clamped
+	bmi.s	.left
+	cmp.w	($7ffe-$4ada,a3),d6
+	bge.s	.in
+.left:	move.w	($7ffe-$4ada,a3),d6
+.in:	move.w	d6,d7			; the clamped start low
+	add.w	d6,d6			; SHL DI,1; ADD DI,[4AF8]; MOV DX,[DI]; ADD DX,[49BA]
+	add.w	($7ffe-$4af8,a3),d6
+	neg.w	d6
+	add.w	#$7fff,d6
+	move.w	-1(a3,d6.w),d6
+	add.w	($7ffe-$49ba,a3),d6
+	cmp.w	#$921f,d6		; DX in the cells, else the generated dispatch
+	bcs	cl_settle
+	cmp.w	#$aa2b,d6
+	bcc	cl_settle
+	move.w	d6,d2			; DX
+	move.w	-4(a4),d0		; AX: [SI+2]
+	movea.l	8(sp),a0
+	tst.w	($7ffe-$5712,a3)	; TEST [5712],FFFF; JNE
+	bne.s	.near
+	cmp.w	($7ffe-$570a,a3),d7	; CMP DI,[570A]; JAE
+	bcs.s	.near
+	addq.w	#2,d4			; PUSH CS:[B036]; MOV BX,CS:[B038]
+	move.w	($7ffe-$b036,a0),-1(a2,d4.w)
+	move.w	($7ffe-$b038,a0),d3
+	bra.s	.di
+.near:	addq.w	#2,d4			; PUSH CS:[B032]; MOV BX,CS:[B034]
+	move.w	($7ffe-$b032,a0),-1(a2,d4.w)
+	move.w	($7ffe-$b034,a0),d3
+.di:	swap	d7			; DI
+	movea.w	d7,a5
+	move.w	a5,d6			; over MOV cells only in a plain window (sr_direct)
+	bra	sr_direct
+cl_cells:
+	CELLRUN	RET_IPC,0,cl_drawn
+cl_drawn:
+	subq.l	#4,a4			; ADD SI,4; DEC CX; JE
+	move.l	a4,16(sp)
+	move.w	a5,22(sp)		; DI: the RET's cell
+	suba.l	a5,a5
+	subq.w	#1,d1
+	beq	cl_settle
+	bra	cl_reload
 sr_tail4:
 	addq.l	#4,sp
 sr_tail:

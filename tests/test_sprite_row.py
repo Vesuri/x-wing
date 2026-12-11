@@ -4,9 +4,9 @@
 
 Adapted from Secret Weapons of the Luftwaffe's tests/test_sprite_packet.py (commit
 pinned in manifest/references.tsv; the same engine's sprite row): the original under
-tools/compute_oracle.py from the entry to an endpoint (the clipped row +237CF, the
-row's tail +2386D) or to the walk loop head +2376C where the native leaves (DF set,
-a span start outside the cells: the generated dispatch), RET plants and restores in
+tools/compute_oracle.py from the entry to the row's tail +2386D, or to the walk loop
+head +2376C or the clipped loop head +237CF where the native leaves (DF set, a drawn
+span's start outside the cells: the generated dispatch), RET plants and restores in
 the D16 cells admitted (compute_oracle.run cells=, native-compute "Code writes and the
 cell walk"). The native runs linked against the generated program (its cell walk and
 cache) under both EMS harness modes (compute_oracle.EMSHarness: the packet bytes in
@@ -17,7 +17,8 @@ walk reaches on the generated body's calls (`cached`; docs/design.md "A native's
 runs from their bytes": a span over MOV cells is stored from their bytes). A declined case leaves
 every register, flag and byte untouched (d7 = 0) and calls no runtime.
 
-Cases: synthetic rows (the tail, clipped, both walk setups, CX and AX extremes, DI
+Cases: synthetic rows (the tail, clipped (each walk case also clipped: both bounds,
+starts below 0, a bound below 0, the low bound above the high), both walk setups, CX and AX extremes, DI
 stepping up and down, the DS window, CX and packet-wrap guards; the walk loop over
 RET cells, MOV and reload cells, a row segment reaching the cells, meeting the screen
 or in the EMS frame, DF set and span starts outside the cells; the packet bytes in
@@ -53,6 +54,7 @@ CS = B.LOADSEG + 0x200e
 BASE = CS * 16 - OFF                    # FLIGHT.OVL's offset 0, linear
 ENDPOINTS = (0x237cf, 0x2386d)          # resumes 1, 2
 HEAD = 0x2376c                          # the walk loop head: resume 4 (root loop heads 236D2, 2376C)
+CLIP = 0x237cf                          # the clipped loop head: resume 1
 RESUME = {0x237cf: 1, 0x2386d: 2, HEAD: 4}
 CELLS = (0x921f, 0xaa2a)                # the cell walk's IPs (D16), as the native checks DX
 WALK = ('smc_walk', 'smc_walk_wb', 'smc_walk_plant', 'smc_walk_cov', 'smc_expose')
@@ -70,17 +72,17 @@ PLANTS = {
     'decline': ('sr_decline:\n\tmoveq\t#0,d7', 'sr_decline:\n\taddq.w\t#1,a4\n\tmoveq\t#0,d7'),
     'bounds': ('cmp.w\t($7ffe-$4ada,a3),d0\t; CMP AX,[4ADA]; JAE 23737 (else the clip)\n\tbcs',
                'cmp.w\t($7ffe-$4ada,a3),d0\t; CMP AX,[4ADA]; JAE 23737 (else the clip)\n\tbhi'),
-    'push': ('move.w\t($7ffe-$b032,a0),-1(a2,d4.w)', 'move.w\t($7ffe-$b036,a0),-1(a2,d4.w)'),
+    'push': ('move.w\t($7ffe-$b032,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.walk:',
+             'move.w\t($7ffe-$b036,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.walk:'),
     'pop': ('move.w\t-1(a2,d4.w),d3\t\t; POP BX\n\tsubq.w\t#2,d4', 'subq.w\t#2,d4'),
-    'resume': ('sr_clipped4:\n\taddq.l\t#4,sp\n\tmoveq\t#SR_CLIPPED,d7',
-               'sr_clipped4:\n\taddq.l\t#4,sp\n\tmoveq\t#SR_TAIL,d7'),
+    'resume': ('sr_clipped:\n\tmoveq\t#SR_CLIPPED,d7', 'sr_clipped:\n\tmoveq\t#SR_TAIL,d7'),
     'head': ('cmp.w\t#$180c,d7\n\tbcc\tsr_leave', 'cmp.w\t#$180d,d7\n\tbcc\tsr_leave'),
     'df': ('tst.b\tG_DF(a6)\n\tbne\tsr_resume', 'nop'),
     'dx': ('move.w\ta5,d2\t\t\t; MOV DX,DI', 'nop'),
     'plant': ('move.b\t#$c3,(a0)', 'nop'),
     'plant-tag': ('move.w\td6,smc_walk_plant\nsr_planted:', 'sr_planted:'),
     'restore': ('rol.w\t#8,d0\n\tmove.b\td0,(a0,d7.w)\n\trol.w\t#8,d0', 'move.b\td0,(a0,d7.w)'),
-    'restore-tag': ('move.w\t#-1,smc_walk_plant\nsr_restored:', 'sr_restored:'),
+    'restore-tag': ('move.w\t#-1,smc_walk_plant\nsr_prest:', 'sr_prest:'),
     'bp': ('move.w\t(sp),d5\t\t\t; MOV BP,DS', 'nop'),
     'push-ds': ('move.w\tG_DS(a6),-1(a2,d4.w)', 'move.w\t2(sp),-1(a2,d4.w)'),
     'ds-base': ('movea.l\t4(sp),a3', 'nop'),
@@ -97,16 +99,50 @@ PLANTS = {
                 'sub.w\td6,d7\n\tmove.w\t-1(a2,d4.w),d3'),
     'overlap': ('bcs\tsr_decline4\n\tbra.s\t.apart', 'nop\n\tbra.s\t.apart'),
     'overlap-below': ('cmp.l\td6,d7\n\tbhi\tsr_decline4', 'nop'),
-    'direct-low': ('cmp.w\t#$32d4,d7\n\tbcs\tsr_plant', 'nop'),
-    'direct-high': ('cmp.w\t#$9001,d7\n\tbcc\tsr_plant', 'nop'),
-    'direct-whole': ('and.w\td6,d5\n\tbeq\tsr_cells', 'bra\tsr_cells'),
-    'direct-form': ('cmp.w\t#$8788,d5\n\tbne.s\tsr_back', 'nop'),
+    'direct-low': ('cmp.w\t#$32d4,d7\n\tbcs\tsr_plant\n\tcmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t',
+                   'cmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t'),
+    'direct-high': ('cmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t', 'cmp.w\t#CP_END+1,d6\t'),
+    'direct-whole': ('and.w\td6,d5\n\tbeq\tsr_cellsel', 'bra\tsr_cellsel'),
+    'direct-form': ('cmp.w\t#$8788,d5\n\tbne\tsr_back', 'nop'),
     'direct-index': ('neg.w\td5\n\tmove.b\td0,(a3,d5.w)', 'neg.l\td5\n\tmove.b\td0,(a3,d5.l)'),
     'direct-push': ('swap\td7\t\t\t; PUSH DS\n\tmove.w\td7,-1(a2,d4.w)', 'swap\td7'),
     'direct-ds': ('movea.l\t(4,sp),a3\t\t; MOV DS,BP\n\tmove.w\t(sp),d5', 'move.w\t(sp),d5'),
-    'direct-bp': ('move.w\t(sp),d5\n\tbra\tsr_restored', 'bra\tsr_restored'),
+    'direct-bp': ('move.w\t(sp),d5\n\tbra\t\\3', 'bra\t\\3'),
     'direct-back': ('swap\td7\n\tmove.w\td7,-1(a2,d4.w)\n\tmovea.l\t(4,sp),a3\n\tbra\tsr_plant',
                     'swap\td7\n\tmovea.l\t(4,sp),a3\n\tbra\tsr_plant'),
+    'clip-df': ('tst.b\tG_DF(a6)\n\tbne\tsr_clipped', 'nop'),
+    'clip-count': ('cmp.w\t#63,d1\t\t\t; the span list', 'cmp.w\t#64,d1\t\t\t; the span list'),
+    'clip-ret-frame': ('move.l\t#RET_IPC<<16|1,-(sp)', 'move.l\t#RET_IP<<16|1,-(sp)'),
+    'clip-colour': ('cmp.b\t-4(a4),d6\t\t; MOV AX,[SI+2]; CMP AH,[497C]; JE\n\tbeq.s\tcl_next', 'cmp.b\t-4(a4),d6'),
+    'clip-start': ('bge.s\t.in\n\tmove.w\t($7ffe-$4ada,a3),d7\n.in:', 'bge.s\t.in\n.in:'),
+    'clip-right': ('.in:\tcmp.w\t($7ffe-$4adc,a3),d7\n\tbgt.s\tcl_next', '.in:\tcmp.w\t($7ffe-$4adc,a3),d7'),
+    'clip-end-neg': ('bmi.s\tcl_eskip', 'nop'),
+    'clip-end-left': ('cmp.w\t($7ffe-$4ada,a3),d7\n\tbge\tcl_draw', 'bra\tcl_draw'),
+    'clip-pushed': ('movea.l\ta4,a5\t\t\t; the segment pushed', 'nop\t; '),
+    'clip-ax': ('move.w\t(a4),d0\t\t\t; AX: the last span', 'nop\t; '),
+    'clip-settle-start': ('move.w\t-2(a5),d7\t\t; its start, clamped\n\tbmi.s\t.left', 'move.w\t-2(a5),d7'),
+    'clip-settle-far': ('.near:\tmove.w\t($7ffe-$b032,a0),d6', '.near:\tmove.w\t($7ffe-$b036,a0),d6'),
+    'clip-word': ('move.w\td6,-1(a2,d4.w)\n\tsubq.w\t#2,d4', 'subq.w\t#2,d4'),
+    'clip-ax-seg': ('bne.s\t.dx\n\tmove.w\td6,d0', 'bne.s\t.dx'),
+    'clip-dx': ('move.w\t-1(a3,d6.w),d2\n\tadd.w\t($7ffe-$49ba,a3),d2\n.out:', 'move.w\t-1(a3,d6.w),d2\n.out:'),
+    'clip-leave': ('cmp.w\t#$aa2b,d6\n\tbcc\tcl_settle', 'nop'),
+    'clip-leave-ret': ('cmp.w\t#CP_END,d7\n\tbcc\tcl_settle', 'nop'),
+    'clip-draw-start': ('bge.s\t.in\n.left:\tmove.w\t($7ffe-$4ada,a3),d6', 'bge.s\t.in\n.left:'),
+    'clip-draw-neg': ('move.w\t-2(a4),d6\t\t; MOV DI,[SI]: clamped\n\tbmi.s\t.left', 'move.w\t-2(a4),d6'),
+    'clip-end-clamp': ('move.w\t($7ffe-$4adc,a3),d7\n\taddq.w\t#1,d7', 'move.w\t($7ffe-$4adc,a3),d7'),
+    'clip-draw-far': ('.near:\taddq.w\t#2,d4\t\t\t; PUSH CS:[B032]; MOV BX,CS:[B034]\n\tmove.w\t($7ffe-$b032,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.di:',
+                      '.near:\taddq.w\t#2,d4\n\tmove.w\t($7ffe-$b036,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.di:'),
+    'clip-cellsel': ('tst.b\t15(sp)\t\t\t; the clipped loop\'s run: its return, no PUSH DS\n\tbne\tcl_cells', 'nop'),
+    'clip-cells-ret': ('CELLRUN\tRET_IPC,0,cl_drawn', 'CELLRUN\tRET_IP,0,cl_drawn'),
+    'clip-cells-push': ('CELLRUN\tRET_IPC,0,cl_drawn', 'CELLRUN\tRET_IPC,1,cl_drawn'),
+    'clip-nopush': ('tst.b\t15(sp)\t\t\t; the clipped loop: no PUSH DS\n\tbne.s\t.nopush', 'nop'),
+    'clip-mode': ('sr_prest:\n\ttst.b\t15(sp)\n\tbne\tcl_drawn', 'sr_prest:'),
+    'clip-last-draw': ('move.l\ta4,16(sp)', 'nop'),
+    'clip-di-draw': ('move.w\ta5,22(sp)\t\t; DI: the RET', 'nop\t; '),
+    'clip-di-skip': ('cmp.b\t(a0),d6\n\tbne.s\t.span', 'bra.s\t.span'),
+    'clip-di-right': ('.ds:\tcmp.w\t($7ffe-$4adc,a3),d7\n\tbgt.s\t.di', '.ds:'),
+    'clip-cells-pop': ('subq.w\t#2,d4\t\t\t; the RET\'s pop (no PUSH DS)', 'nop'),
+    'clip-di-out': ('movea.w\t20(sp),a5\t\t; DI', 'nop\t; '),
     'tail-pop': ('move.w\t-1(a2,d4.w),d0\t\t; POP AX; JMP 803D', 'move.w\t-3(a2,d4.w),d0\t\t; POP AX; JMP 803D'),
 }
 
@@ -252,7 +288,19 @@ def synthetic_cases():
     # one span from a cell's start to inside a later cell (its operand's low byte):
     # the RET planted there is executed as an operand, the run goes on to the cells' end
     settings += [('walk-odd', 1, 3, 1, {}) for _ in range(4)]
+    # clipped rows (+237CF), last (the cases before keep their draws): both bounds,
+    # starts below 0, a bound below 0, the low bound above the high. At most 63
+    # packets: the span list (4 bytes a packet from DS:49DAh) stays below the bounds
+    # [4ADA] and [4ADC], which the clipped loop reads
+    settings += [(kind, cx, 3, 1, {'_clip': variant})
+                 for kind in ('walk', 'walk-near', 'walk-skip', 'walk-reload', 'walk-low',
+                              'walk-outside', 'walk-df', 'walk-vram', 'walk-vram2', 'walk-ems',
+                              'walk-frame', 'walk-switch', 'walk-run', 'walk-wrap')
+                 for cx in (1, 2, 9, 40, 63) for variant in range(4)]
+    settings += [('walk', 64, 3, 1, {'_clip': variant}) for variant in range(4)]   # left at once
     for index, (kind, cx, ax, direction, extra) in enumerate(settings):
+        extra = dict(extra)
+        clip = extra.pop('_clip', None)
         ram = bytearray(B.X.RAM)
         ram[BASE:BASE + len(raw)] = raw
         regs = dict(ax=ax, bx=0xabcd, cx=cx, dx=0x1234,
@@ -271,12 +319,14 @@ def synthetic_cases():
             pairs = (low, 0x2222, low, 0x2222)
         if kind == 'walk-switch':   # near: a plain row warms the cache; a skipped far span
             low, pairs = 0x2800, (0x8000, 0x2222, 0x2800, 0x2222)  # switches to one reaching the cells
+            if clip is not None:    # clipped spans run a start's cells again: plain rows,
+                low, pairs = None, (0x8000, 0x2222, 0x8800, 0x4444)    # MOV cells (no chain)
         for k in range(4):      # the walk's DS and BX pairs (cs:B032..B039)
             word(ram, regs['cs'] * 16 + 0xb032 + 2 * k, pairs[k])
         walk = kind.startswith('walk')
         fill = {'walk-reload': 'reload', 'walk-outside': 'ret', 'walk-df': 'ret',
-                'walk-switch': 'chain', 'walk-run': 'run', 'walk-wrap': 'run-wrap'}.get(
-                    kind, 'mov' if walk else 'ret')
+                'walk-switch': 'chain' if clip is None else 'mov', 'walk-run': 'run',
+                'walk-wrap': 'run-wrap'}.get(kind, 'mov' if walk else 'ret')
         starts = cells(ram, regs['cs'], rng, fill, low if kind in ('walk-low', 'walk-switch') else None)
         ds = regs['ds'] * 16
         word(ram, ds + 0x4978, direction)
@@ -322,8 +372,35 @@ def synthetic_cases():
                 if kind == 'walk-odd' and k & 1:
                     start += 2
                 word(ram, ds + 0x3000 + 2 * k, start)
-        yield f'synthetic-{index}-{kind}-cx{cx:x}', O.CapturedRAM(bytes(ram), len(ram)), regs
-        if kind == 'walk-switch' and cx == 40:
+        if clip is not None:    # the span ends cross the bounds (ends grow 0/1 a packet)
+            growth = cx // 2 + 1
+            if clip in (0, 3):
+                left = wordat(ram, ds + 0x4985) + rng.randrange(-2, growth // 2 + 2)
+            else:
+                word(ram, ds + 0x4985, -rng.randrange(1, growth + 2))
+                left = 0 if clip == 1 else -rng.randrange(1, 6)
+            word(ram, ds + 0x4ada, left)
+            # a start clamped to a bound below 0: its cell, one each, at or before entry
+            # 0's (a start below 0 left unclamped reads another); own draws: the cases
+            # after keep theirs
+            own, zero = random.Random(index), wordat(ram, ds + 0x3000)
+            near = [c for c in starts if zero - 0x40 <= c <= zero] or [zero]
+            for k in range(1, 8):
+                word(ram, ds + 0x3000 - 2 * k, own.choice(near))
+            if kind == 'walk-low':      # cell 5's store lands on the target cell's operand:
+                base = regs['cs'] * 16      # spans from cell 5 to the target (stores from the
+                target = next(a for a in starts if base + a >= low * 16)  # cells' bytes in a
+                for k in range(0x40):   # plain window) and back (end before start: the RET
+                    word(ram, ds + 0x3000 + 2 * k,  # plant, the target run from the cell cache)
+                         starts[5] if k % 2 == 0 else target)
+            if kind == 'walk-outside':  # ends past the cells' bytes (CS:AA34 on): a span
+                for k in range(5, 0x400, 7):    # from a cell to one leaves before its RET
+                    word(ram, ds + 0x3000 + 2 * k, CELLS[0] + 0x1815 + own.randrange(0x40))
+            word(ram, ds + 0x4adc, max(0, left) + rng.randrange(growth) if clip != 3
+                 else max(0, left - rng.randrange(1, 5)))
+        yield f'synthetic-{index}-{kind}{"" if clip is None else f"-clip{clip}"}-cx{cx:x}', \
+            O.CapturedRAM(bytes(ram), len(ram)), regs
+        if kind == 'walk-switch' and cx == 40 and clip is None:
             # its near spans in 8000h are stored from the cells' bytes, leaving the cache
             # cold for the switch; in C000h (plain, walked) they warm it first
             word(ram, regs['cs'] * 16 + 0xb032, 0xc000)
@@ -371,25 +448,67 @@ def expected_for(name, ram, regs):
     return EXPECTED[name]
 
 
+def s16(value):
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def clipped_leaves(ram, r, flags):
+    """Whether the native leaves at the clipped loop's head: DF set, more than 63 spans
+    left (at the first visit: the span list from DS:49DAh reaches the bounds at 4ADAh),
+    or the span at SI
+    drawn (its colour not [497C], its clamped start not past [4ADC], its end not below
+    0 or [4ADA]) with its start's cell outside the cells (CELLS) or its end's, where
+    the RET goes, outside the cells' bytes (CS:921F..AA33)."""
+    if flags & 0x400 or r['cx'] > 63:   # DF; the span list over the bounds
+        return True
+    ds, si = r['ds'] * 16, r['si']
+    at = lambda k: wordat(ram, ds + ((si + k) & 0xffff))
+    left, right = s16(wordat(ram, ds + 0x4ada)), s16(wordat(ram, ds + 0x4adc))
+    if at(2) >> 8 == ram[ds + 0x497c]:
+        return False
+    start = s16(at(0))
+    start = left if start < 0 or start < left else start
+    end = s16(at(4))
+    if start > right or end < 0 or end < left:
+        return False
+    cell = lambda x: (wordat(ram, ds + ((wordat(ram, ds + 0x4af8) + 2 * x) & 0xffff))
+                      + wordat(ram, ds + 0x49ba)) & 0xffff
+    ret = cell(right + 1 if end > right else end)
+    return not CELLS[0] <= cell(start) <= CELLS[1] or not CELLS[0] <= ret < CELLS[0] + 0x1815
+
+
 def expect(ram, regs):
-    """The x86 from the entry to an endpoint, or to the walk loop head where the
-    native leaves (DF set, DX outside the cells: the generated dispatch). A run
-    from the head steps over its first instruction. `visits`: head visits."""
+    """The x86 from the entry to the row's tail, or to a loop head where the native
+    leaves: the walk loop's (DF set, DX outside the cells: the generated dispatch) or
+    the clipped loop's (clipped_leaves). A run from a head steps over its first
+    instruction. `visits`: walk head visits, `clips`: clipped head visits."""
     cs, captured_bytes = regs['cs'], getattr(ram, 'captured_bytes', len(ram))
     holes = O.holes_of(ram)
-    stops = tuple((cs, e - OFF) for e in ENDPOINTS)
-    head, after = (cs, HEAD - OFF), (cs, HEAD + 2 - OFF)
-    written, visits = set(), 0
+    tail = (cs, ENDPOINTS[1] - OFF)
+    head, clip = (cs, HEAD - OFF), (cs, CLIP - OFF)
+    written, visits, clips = set(), 0, 0
     while True:
-        e = O.run(ram, regs, stops[0], limit=LIMIT, returns=stops[1:] + (head,), cells=cell_bytes())
+        e = O.run(ram, regs, tail, limit=LIMIT, returns=(clip, head), cells=cell_bytes())
         written |= e['writes']
         ram = O.CapturedRAM(e['ram'], captured_bytes, holes)
-        if e['at'] != head:
-            return dict(e, writes=written, visits=visits)
-        visits += 1
+        if e['at'] not in (head, clip):
+            return dict(e, writes=written, visits=visits, clips=clips)
         r = e['registers']
+        if e['at'] == clip:
+            clips += 1
+            if clipped_leaves(ram, r, e['flags']):
+                return dict(e, writes=written, visits=visits, clips=clips)
+            after = (cs, CLIP + 3 - OFF)
+            regs = dict(r, cs=cs, ip=CLIP - OFF, flags=e['flags'])
+            e = O.run(ram, regs, after, limit=LIMIT, cells=cell_bytes())
+            written |= e['writes']
+            ram = O.CapturedRAM(e['ram'], captured_bytes, holes)
+            regs = dict(e['registers'], cs=cs, ip=after[1], flags=e['flags'])
+            continue
+        visits += 1
         if e['flags'] & 0x400 or not CELLS[0] <= r['di'] <= CELLS[1]:
-            return dict(e, writes=written, visits=visits)
+            return dict(e, writes=written, visits=visits, clips=clips)
+        after = (cs, HEAD + 2 - OFF)
         regs = dict(r, cs=cs, ip=HEAD - OFF, flags=e['flags'])
         e = O.run(ram, regs, after, limit=LIMIT, cells=cell_bytes())
         written |= e['writes']
@@ -552,14 +671,12 @@ def generated(entries=False):
             continue
         expected = expected_for(name, ram, regs)
         at = expected['at'][1] + OFF
-        if at == HEAD and expected['visits'] > 1:
+        if at == HEAD and expected['visits'] > 1 or at == CLIP and expected['clips'] > 1:
             continue
         m = B.D.M68k(ram, stubs, {p.hle[n][1] for n in p.compute_rows})
         try:
             m.load(binary)
-            m.extra_stops = {addresses[emit.label(MODULE, e)]: f'endpoint {e:x}' for e in ENDPOINTS}
-            if at == HEAD:
-                m.extra_stops[addresses[emit.label(MODULE, HEAD)]] = f'endpoint {HEAD:x}'
+            m.extra_stops = {addresses[emit.label(MODULE, at)]: f'endpoint {at:x}'}
             O.watch_native(m)
             flags = {f: regs['flags'] >> FLAG_BIT[f] & 1 for f in FLAGS}
             got, fl, fx, mem, outs, writes, info = m.run(addresses[emit.label(*FIRST)],
@@ -579,16 +696,18 @@ def generated(entries=False):
 
 
 def paths(entries=False):
-    """Every resume is reached by some admitted case, and the walk loop runs
-    (two spans or more)."""
-    reached, walked = set(), 0
+    """Every resume is reached by some admitted case, the walk loop runs (two spans
+    or more), and the clipped loop runs to the row's tail over two spans or more."""
+    reached, walked, clipped = set(), 0, 0
     for name, ram, regs in list(synthetic()) + (list(captured()) if entries else []):
         if admitted(regs, ram):
             e = expected_for(name, ram, regs)
             reached.add(e['at'][1] + OFF)
             walked += e['visits'] > 1
+            clipped += e['clips'] > 1 and e['at'][1] + OFF == ENDPOINTS[1]
     assert reached == set(RESUME), sorted(map(hex, reached))
     assert walked, "no case walks two spans"
+    assert clipped, "no clipped row runs two spans"
 
 
 if __name__ == '__main__':
