@@ -66,6 +66,14 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
          +15D80. Below it: the edges +21DF8 4.7% (the `edge_project` native 3.7%), +202C0
          3.9%, +1E900 3.3%, +21CDA 1.8%, the `vertex_transform` native 1.7%; +20873 and
          +1F751 under both +202C0 and +1E900. In the nebulae window +1C288's self is 2.4%.
+         +1C288 is a dispatcher on the primitive's type byte (FF, 40/41, 80/81, 82/83, 1-7)
+         into about 5 KB of handlers (+1C3DD to +1D6AC); its own 3.2% is spread thin, the
+         hottest instruction 0.1% (MEASURED, the explosion window at `c4ef877`, 403 calls).
+         The most self-contained hot piece under it is the edge emitter: +20873 and its
+         steppers +1F751, +1F7EF and +1FC72, which append each edge's per-line records to the
+         span lists (`[2DBA]`, the line heads at `D016h`) the scanline walk reads; 2.5% of the
+         window, about 3.8% with +20768 and +1EEF4. Not started (owner, 2026-12-12: the
+         sprite decode first).
       3. The music driver, ADLIB_W.IMS: 10.1% of the explosion window, where the film
          plays with its music after P, against 0.42% of the nebulae window, where no P is
          pressed (7.2% pooled in the owner's play, step 18). Translated code at 13.7
