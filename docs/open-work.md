@@ -60,7 +60,11 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
          the packet decode `sr_packet` 3.4% and `sr_head` 1.5%, the direct path's checks
          `sr_direct` 2.3%, the clipped loop's `cl_draw` 1.6% and `cl_loop` 1.0%, the cell
          stores (`sr_cells`, `sr_cell0`, `sr_cell`, `cl_cells`) about 4.4%; the draw in all
-         19.5% of the window. The packet decode is the largest piece left.
+         19.5% of the window. Since then the decode by tables (step 32: `sr_packet` 3.39% →
+         2.81% of the capture) and the window once per row segment with the span path in
+         one cache-sized block (step 33): the native 16.45% → 15.10% (MEASURED, one run each).
+         Left in it: the decode 2.9%, the cells' stores (`sr_cells` and its cells) about 3.6%,
+         the clipped loop about 2.5%.
       2. The polygon objects: FLIGHT.OVL+1C288 is 22.0% of the explosion window
          inclusive (433 calls, about 43 a frame; its self 3.4%), under the object draw
          +15D80. Below it: the edges +21DF8 4.7% (the `edge_project` native 3.7%), +202C0
