@@ -78,14 +78,29 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
          span lists (`[2DBA]`, the line heads at `D016h`) the scanline walk reads; 2.5% of the
          window, about 3.8% with +20768 and +1EEF4. Not started (owner, 2026-12-12: the
          sprite decode first).
-      3. The music driver, ADLIB_W.IMS: 10.1% of the explosion window, where the film
+      3. The music driver, ADLIB_W.IMS: 10.4% of the explosion window, where the film
          plays with its music after P, against 0.42% of the nebulae window, where no P is
-         pressed (7.2% pooled in the owner's play, step 18). Translated code at 13.7
-         cycle units per guest instruction; only its OPL write waits are native
-         (`opl_wait`). Its top routines by self: +007D8 1.4%, +00AA2 1.0%, +04E9A 0.9%
-         (3,096 calls in 100 fields), +017E0 0.9%, +01DBE 0.8%. Its entry +00000 holds
-         only 1.1% inclusive: the rest runs outside any caller's scope, most likely from
-         the timer interrupt (INFERRED).
+         pressed (7.2% pooled in the owner's play, step 18). Its timer interrupt runs at
+         the DOS rate: 589 IRQ0 deliveries in the 100 fields, 294 Hz (PIT divisor 1000h),
+         every one running the sequencer +017E0 (582 calls). With the music playing a tick
+         averages 1,282 guest instructions (755,080 in all, 13.9 cycle units each), so the
+         cost is the original driver's own work, not a higher rate or the port's I/O: the
+         OPL writes +04BCB (1,693 calls, a shadow of each register skips repeats) are 0.5%
+         and `rt_out8` 0.2% (MEASURED, the image of `7ebfbb9`, `tools/perf_film.py --scene
+         explosion`, IRQ0 counts in its gdb log). By self cost:
+         1. Finding a track again, 4.0%: each time a player reaches its next event the
+            sequencer re-finds its track chunk from the sound's start (+007D8, 406 calls):
+            a walk over the chunks, comparing each 4-byte tag byte by byte with a huge
+            pointer normalised per byte, reading each chunk's big-endian length a byte at a
+            time (+00AA2, 1,038 calls) and shifting it with the C runtime's 32-bit shift,
+            one bit per LOOP pass (+04E9A and +04EEA, 3,136 calls each). The most
+            self-contained piece: a pure function of the sound table (`[70Ah]`), the header
+            size (`[70Eh]`), the sound, the tag and the index, returning a far pointer.
+         2. The per-tick player loop +017E0, 0.9%: eight players of 34h bytes, 32-bit
+            position arithmetic in register pairs and a DIV per tick.
+         3. Reading events, 1.8%: the variable-length delta +01DBE (1,207 calls), the MIDI
+            event decode +025DC (572) and the dispatch +02D74 (492).
+         4. The rest, about 3.7%, spread over the note, instrument and OPL routines.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
