@@ -41,9 +41,9 @@ end
 delete $bpnum
 printf "SB_COUNT end started %u ended %u hits %u misses %u io_fields %u\n", sb_started, sb_ended, sb_cache_hits, sb_cache_misses, amiga_io_frames
 printf "PROFILE_START field %u\n", amiga_frames
-printf "PO_STATS start fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale
+printf "PO_STATS start fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u max_field %u max_line %u max_gap %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale, po_stats.max_field, po_stats.max_line, po_stats.max_gap
 monitor profile @FIELDS@ "" "@OUT@"
 printf "PROFILE_END field %u\n", amiga_frames
-printf "PO_STATS end fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale
+printf "PO_STATS end fields %u restarts %u timed %u late %u untimed %u scans %u lines_max %u stale %u max_field %u max_line %u max_gap %u\n", po_stats.fields, po_stats.restarts, po_stats.timed, po_stats.late, po_stats.untimed, po_stats.scans, po_stats.lines_max, po_stats.stale, po_stats.max_field, po_stats.max_line, po_stats.max_gap
 printf "XWING_PERF_OK\n"
 quit 0

@@ -893,27 +893,27 @@ Checks (`make gates-audio`): `audio-verify` holds `src/audio/` to its `VENDOR` h
 `t-fm` runs AmigaXDev's `tools/fm-check` on the OPL logs of four milestone runs (`make
 sound-reference`: `tools/reference.py --opl`, `ref/dosbox/runs/sound-*`) against Nuked OPL:
 each voice's level within 3 dB of the channels it plays on 95% of fields, its pitch within
-10 cents on 99% of the measured ones. MEASURED at AmigaXDev bf41cd6 (level; pitch): m01
-99.4%, 100% of 93; m02 99.7%, 100% of 156; m06 98.1%, 99.7% of 350; m13 97.1%, 99.5% of
-2,881. X-Wing's former re-hoster passed the same checker at 97.7% on m13, the shared one
+10 cents on 99% of the measured ones. MEASURED at AmigaXDev 01dcf2b (level; pitch): m01
+99.4%, 100% of 93; m02 99.7%, 100% of 156; m06 98.1%, 99.7% of 350; m13 97.9%, 99.5% of
+2,882. X-Wing's former re-hoster passed the same checker at 97.7% on m13, the shared one
 before ca169f1 failed it at 93.8%. `t-sab-fm` plants a pitch and a level fault on m06 (the
 title's music holds a level plant at 97.0%). The re-hoster's unit tests (render, phase,
 envelope, allocation, cache, quality) run in AmigaXDev's checks against the canonical
 code. On the Amiga, `make test-amiga-audio` runs the production image on the 68030 model to
 m02's label and 1,500 fields past it (the title's music; m01's window holds 17 key-ons),
 and requires OPL key-ons, re-hoster renders and Paula restarts, and key-on restarts on
-their time (`po_stats`) with at most 1 late for 4 on it (MEASURED at bf41cd6: 597 key-ons,
-743 renders, 462 restarts, 245 on their time, 0 late, 0 untimed; X-Wing's former
+their time (`po_stats`) with at most 1 late for 4 on it (MEASURED at 01dcf2b: 602 key-ons,
+741 renders, 462 restarts, 239 on their time, 0 late, 0 untimed; X-Wing's former
 backend, its restarts 9 CIA ticks after the key-on's: 230 on their tick and 41 late).
 `make t-sab-amiga-onsets` builds the image with every key-on untimed (at its field's
-vertical blank) and requires the check to fail (MEASURED: 0 on their time, 247 untimed).
+vertical blank) and requires the check to fail (MEASURED: 0 on their time, 240 untimed).
 
 Cost on the 68030 (MEASURED, `tools/perf_film.py` combat film, one 100-field profile per
-build, self time per function in `fm_paula.c` and `paula_out.c`): at bf41cd6 the loop
-render 1.18%, `fm_field` 1.21% and its `channel_levels` 0.93%, `loop_for` 0.23%,
+build, self time per function in `fm_paula.c` and `paula_out.c`): at 01dcf2b the loop
+render 1.29%, `fm_field` 1.19% and its `channel_levels` 0.92%, `loop_for` 0.27%,
 `paula_out`'s scan and vertical-blank commands 0.23%, the envelopes 0.72%, the two files
-4.89%; the former re-hoster's render 1.95%, `fm_field` 1.80%, `loop_for` 0.82%.
-Frames: median 180 ms, mean 182.7 ms, against 180 and 183.7 on the former. The shared code
+5.02%; the former re-hoster's render 1.95%, `fm_field` 1.80%, `loop_for` 0.82%.
+Frames: median 180 ms, mean 182.0 ms, against 180 and 183.7 on the former. The shared code
 at b7e3412 had cost 200 and 202.4 ms; the film's profiles found its cache evicting keys
 that recurred, chip-rate renders of quiet feedback, and a tick stamped a field ahead that
 kept every later tick ahead (a scan of the queue on every tick), all fixed in AmigaXDev;

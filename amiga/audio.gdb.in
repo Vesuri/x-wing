@@ -39,5 +39,5 @@ while $k < 9
   set $k = $k + 1
 end
 printf "XWING_AUDIO fields=%u irq0=%u keyons=%u renders=%u restarts=%u\n", rt_fields, rt_irq0_runs, $keyons, fm_renders, po_stats.restarts
-printf "XWING_ONSETS on_tick=%u late=%u untimed=%u lines_max=%u steps=%u stale=%u\n", po_stats.timed, po_stats.late, po_stats.untimed, po_stats.lines_max, po_stats.steps, po_stats.stale
+printf "XWING_ONSETS on_tick=%u late=%u untimed=%u lines_max=%u steps=%u stale=%u max_field=%u max_line=%u max_gap=%u\n", po_stats.timed, po_stats.late, po_stats.untimed, po_stats.lines_max, po_stats.steps, po_stats.stale, po_stats.max_field, po_stats.max_line, po_stats.max_gap
 quit 0

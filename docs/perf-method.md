@@ -48,7 +48,7 @@ hold the reasons behind them. The steps and their gate are in the
     one generated label must add exactly their instructions, bytes and cost.
 - **Frames fixture** (`tools/perf_film.py`, `amiga/perf_film.gdb`): a scene on the
   non-release Amiga image, the frame time the owner sees. At the profile's start and end it
-  prints paula_out's counters (`PO_STATS`: restarts, timed, late, scans, ...).
+  prints paula_out's counters (`PO_STATS`: restarts, timed, late, scans, ..., and for the latest timed start its field, line and the lines since the service before, `max_field`, `max_line`, `max_gap`).
   - **Film** (`--scene film`, the default): the combat film (m17). A `KEYS` script
     (`src/platform/amiga/amiga_platform.c`) goes from the intro to the film room and loads
     `COMBAT.CLP`. From P on its steps count published frames (`fN`), so the window starts
