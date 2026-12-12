@@ -49,7 +49,10 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
       Entering the flight holds 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
       resource reader +18856 before the first flight frame (MEASURED, the 68030 model);
       P8's end does not wait for it (owner decision 2026-12-09).
-   4. The owner's nebula film (`ref/films/NEBULAE.CLP`): the costs of its two windows,
+   4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
+      decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
+      find (3.1 below), the edge emitter (2.3), the clipped loop's decode and layout
+      (1.4). The costs of its two windows,
       `tools/perf_film.py --scene nebulae` (three nebulae in view, 182 ms per frame)
       and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
       200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
