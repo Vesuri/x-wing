@@ -86,7 +86,7 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
       68030 and 68060; runs below it need the harness to attach gdb to FS-UAE without a
       preset, which fails today.
    3. Speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
-      pages copied in first (`sb_play.c`), but no Amiga test plays one, as the Amiga
+      pages copied in first (`src/audio/sb_play.c`), but no Amiga test plays one, as the Amiga
       replay of the Sound Blaster build stops at the first DSP status read
       (`plat_dsp_status`; MEASURED, `make test-amiga` at m01).
    4. Saving under WHDLoad: `make test-save-exit` runs without WHDLoad, and the README
@@ -94,3 +94,10 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
    5. The real-hardware pass: the game and the mouse work on the owner's A1200 with a
       68040; the digital and proportional joystick checks are left.
    Acceptance: the P9 gate in the port plan.
+3. Optional, low priority: key-on times from the IRQ0 deliveries owed (AmigaXDev 24e7d5e,
+   its `PORT.md`, "Audio"). `po_tick` takes `rt_irq0_owed()` (the deliveries run plus the
+   ticks posted, not yet taken) instead of `rt_irq0_runs`, so a note behind a held IRQ0 tick
+   starts on the tick it was owed to. X-Wing's runtime is Secret Weapons of the Luftwaffe's
+   and lacks the function (AmigaXDev's `machine.c`); copy it, then compare `po_stats` late,
+   timed and `lines_max` over a music scene with both counts, and switch only if late does
+   not rise.
