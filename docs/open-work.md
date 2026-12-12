@@ -55,29 +55,44 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
       200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
       (MEASURED, one run each; inclusive shares from `tools/profile_tree.py`). The
       scanline walk, 17.9% and 19.6%, stays as it is (owner decision 2026-12-09).
-      1. The `sprite_row` native's own costs in the nebulae window, with the clipped
-         loop native (perf-method step 31; the image of that commit, 167 ms a frame):
-         the packet decode `sr_packet` 3.4% and `sr_head` 1.5%, the direct path's checks
-         `sr_direct` 2.3%, the clipped loop's `cl_draw` 1.6% and `cl_loop` 1.0%, the cell
-         stores (`sr_cells`, `sr_cell0`, `sr_cell`, `cl_cells`) about 4.4%; the draw in all
-         19.5% of the window. Since then the decode by tables (step 32: `sr_packet` 3.39% →
-         2.81% of the capture) and the window once per row segment with the span path in
-         one cache-sized block (step 33): the native 16.45% → 15.10% (MEASURED, one run each).
-         Left in it: the decode 2.9%, the cells' stores (`sr_cells` and its cells) about 3.6%,
-         the clipped loop about 2.5%.
-      2. The polygon objects: FLIGHT.OVL+1C288 is 22.0% of the explosion window
-         inclusive (433 calls, about 43 a frame; its self 3.4%), under the object draw
-         +15D80. Below it: the edges +21DF8 4.7% (the `edge_project` native 3.7%), +202C0
-         3.9%, +1E900 3.3%, +21CDA 1.8%, the `vertex_transform` native 1.7%; +20873 and
-         +1F751 under both +202C0 and +1E900. In the nebulae window +1C288's self is 2.4%.
-         +1C288 is a dispatcher on the primitive's type byte (FF, 40/41, 80/81, 82/83, 1-7)
-         into about 5 KB of handlers (+1C3DD to +1D6AC); its own 3.2% is spread thin, the
-         hottest instruction 0.1% (MEASURED, the explosion window at `c4ef877`, 403 calls).
-         The most self-contained hot piece under it is the edge emitter: +20873 and its
-         steppers +1F751, +1F7EF and +1FC72, which append each edge's per-line records to the
-         span lists (`[2DBA]`, the line heads at `D016h`) the scanline walk reads; 2.5% of the
-         window, about 3.8% with +20768 and +1EEF4. Not started (owner, 2026-12-12: the
-         sprite decode first).
+      1. The scaled sprite draw in the nebulae window: the `sprite_row` native 15.1%
+         after perf-method steps 31 to 33 (the clipped loop native, the decode by tables,
+         the window checked once per row segment; 16.45% before 32 and 33), the generated
+         fill +235FE 2.0% beside it (MEASURED, the image of `795278e`, one run; per label
+         of `compute_sprite_row.s` from its PC samples). Its pieces:
+         1. The walk loop's cell stores, 3.3%: `sr_cells` 1.5%, `sr_cell` 0.9% and
+            `sr_cell0` 0.9%.
+         2. The packet decode `sr_packet`, 2.9%: 12 instructions a packet since step 32.
+         3. The span head and its window check, 2.9%: `sr_head` 2.0%, `sr_whole` 0.6%,
+            `sr_restored` 0.2%, `sr_segment` 0.1%.
+         4. The clipped loop, 4.9%: its walk (`cl_draw` 1.4%, `cl_loop` 1.1%, `cl_settle`,
+            `cl_drawn`, `cl_whole`, `sr_direct`, `sr_clipped4`, `cl_reload`, `cl_next`)
+            3.9% and its cell stores (`cl_cells` and its cells) 1.1%.
+         5. The entry, its checks and the exits, 0.9%.
+         None is a cheap win now: the stores are one per cell, and the decode and the head
+         run once per packet and per span.
+      2. The polygon objects in the explosion window: FLIGHT.OVL+1C288 is 21.5% inclusive
+         (405 calls, about 40 a frame), under the object draw +15D80 (17.6%; MEASURED, the
+         image of `7ebfbb9`, `tools/profile_tree.py`). Not one hot routine but a
+         dispatcher on the primitive's type byte (FF, 40/41, 80/81, 82/83, 1-7) into about
+         5 KB of handlers (+1C3DD to +1D6AC), so no single native takes much of it. Its
+         pieces:
+         1. Its own code, 3.3%, spread thin: the hottest instruction 0.1% (MEASURED, at
+            `c4ef877`). No target by itself.
+         2. The edges +21DF8, 4.6%: 3.6% already in the `edge_project` native.
+         3. The edge emitter, 3.8%: +20873 (2.6% inclusive, 1,618 calls) with its steppers
+            +1F751 1.1%, +1F7EF 0.5% and +1FC72 0.4%, and +20768 (1.2% inclusive). It
+            appends each edge's per-line records to the span lists (`[2DBA]`, the line
+            heads at `D016h`) that the scanline walk reads. Called from the two handlers
+            below; the most self-contained piece. Not started (owner, 2026-12-12: the
+            sprite decode first).
+         4. The handlers that call the emitter, their own code: +202C0 1.8% (439 calls)
+            and +1E900 1.1% (718 calls, with +1EE40 0.4% under it).
+         5. +21CDA, 1.6% (0.7% its own), and the `vertex_transform` native under +20D5F,
+            1.6%.
+         6. Smaller handlers, 4.4% together, none above 1.2%: +1DBE3 1.2%, +1D846 0.8%,
+            +1D6AF 0.8%, +212F5 0.6%, +2100F 0.6%, +1D7A5 0.4%.
+         In the nebulae window +1C288's own code is 2.4%.
       3. The music driver, ADLIB_W.IMS: 10.4% of the explosion window, where the film
          plays with its music after P, against 0.42% of the nebulae window, where no P is
          pressed (7.2% pooled in the owner's play, step 18). Its timer interrupt runs at
