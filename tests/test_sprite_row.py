@@ -100,10 +100,13 @@ PLANTS = {
                 'sub.w\td6,d7\n\tmove.w\t-1(a2,d4.w),d3'),
     'overlap': ('bcs\tsr_decline4\n\tbra.s\t.apart', 'nop\n\tbra.s\t.apart'),
     'overlap-below': ('cmp.l\td6,d7\n\tbhi\tsr_decline4', 'nop'),
-    'direct-low': ('cmp.w\t#$32d4,d7\n\tbcs\tsr_plant\n\tcmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t',
-                   'cmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t'),
-    'direct-high': ('cmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tcmp.w\t#CP_END+1,d6\t', 'cmp.w\t#CP_END+1,d6\t'),
-    'direct-whole': ('and.w\td6,d5\n\tbeq\tsr_cellsel', 'bra\tsr_cellsel'),
+    'direct-low': ('sr_segment:\n\tcmp.w\t#$32d4,d7\n\tbcs\tsr_plant\n', 'sr_segment:\n'),
+    'direct-high': ('cmp.w\t#$9001,d7\n\tbcc\tsr_plant\n\tmove.w\td7,24(sp)', 'move.w\td7,24(sp)'),
+    'direct-whole': ('and.w\td6,d5\n\tbeq\tsr_cells', 'bra\tsr_cells'),
+    'direct-whole-clip': ('and.w\td6,d5\n\tbeq\tcl_cells', 'bra\tcl_cells'),
+    # the last segment found in the window (24(sp)): each loop's compare
+    'segment-walk': ("cmp.w\t24(sp),d7\t\t; the walk loop's: the last found in the window\n\tbne\tsr_segment", 'nop'),
+    'segment-clip': ("cmp.w\t24(sp),d7\t\t; the clipped loop's: the last found in the window\n\tbne\tsr_segment", 'nop'),
     'direct-form': ('cmp.w\t#$8788,d5\n\tbne\tsr_back', 'nop'),
     'direct-index': ('neg.w\td5\n\tmove.b\td0,(a3,d5.w)', 'neg.l\td5\n\tmove.b\td0,(a3,d5.l)'),
     'direct-push': ('swap\td7\t\t\t; PUSH DS\n\tmove.w\td7,-1(a2,d4.w)', 'swap\td7'),
@@ -133,7 +136,7 @@ PLANTS = {
     'clip-end-clamp': ('move.w\t($7ffe-$4adc,a3),d7\n\taddq.w\t#1,d7', 'move.w\t($7ffe-$4adc,a3),d7'),
     'clip-draw-far': ('.near:\taddq.w\t#2,d4\t\t\t; PUSH CS:[B032]; MOV BX,CS:[B034]\n\tmove.w\t($7ffe-$b032,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.di:',
                       '.near:\taddq.w\t#2,d4\n\tmove.w\t($7ffe-$b036,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.di:'),
-    'clip-cellsel': ('tst.b\t15(sp)\t\t\t; the clipped loop\'s run: its return, no PUSH DS\n\tbne\tcl_cells', 'nop'),
+    'clip-cellsel': ('tst.b\t15(sp)\t\t\t; the clipped loop\'s (its return, no PUSH DS)\n\tbne\tcl_whole', 'nop'),
     'clip-cells-ret': ('CELLRUN\tRET_IPC,0,cl_drawn', 'CELLRUN\tRET_IP,0,cl_drawn'),
     'clip-cells-push': ('CELLRUN\tRET_IPC,0,cl_drawn', 'CELLRUN\tRET_IPC,1,cl_drawn'),
     'clip-nopush': ('tst.b\t15(sp)\t\t\t; the clipped loop: no PUSH DS\n\tbne.s\t.nopush', 'nop'),
@@ -299,6 +302,8 @@ def synthetic_cases():
                               'walk-frame', 'walk-switch', 'walk-run', 'walk-wrap')
                  for cx in (1, 2, 9, 40, 63) for variant in range(4)]
     settings += [('walk', 64, 3, 1, {'_clip': variant}) for variant in range(4)]   # left at once
+    # a clipped span from a cell's start to inside a later cell: not whole cells (cl_whole)
+    settings += [('walk-odd', 1, 3, 1, {'_clip': variant}) for variant in (0, 3) for _ in range(4)]
     for index, (kind, cx, ax, direction, extra) in enumerate(settings):
         extra = dict(extra)
         clip = extra.pop('_clip', None)

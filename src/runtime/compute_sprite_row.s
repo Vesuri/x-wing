@@ -278,9 +278,11 @@ sr_packet:
 ; Frame: 0(sp) BP's form of DS (MOV BP,DS), 2(sp) DS, 4(sp) its base, 8(sp) CS's base,
 ; 12(sp) the cell call's return word, 15(sp) 0 here, 1 in the clipped loop; the clipped
 ; loop's: 16(sp) the SI pointer after its last drawn span, 20(sp) DI at its end, 22(sp)
-; DI after its last drawn span (at first DI at its entry). SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
+; DI after its last drawn span (at first DI at its entry); 24(sp) the last row segment
+; sr_segment found in the direct path's window (0: none yet). SI runs as a pointer: a4 = DS base + 8000h - SI (CX <=
 ; 2D89h: SI never wraps), so -(a4) reads DS:SI and steps SI by 2; SI is set back
 ; on leaving.
+	clr.l	-(sp)			; 24(sp): sr_segment's (none yet)
 	clr.l	-(sp)
 	clr.l	-(sp)
 	move.l	#RET_IP<<16,-(sp)
@@ -316,21 +318,73 @@ sr_head:
 	movea.w	d6,a5
 ; A span over MOV cells only in a plain window: their stores from the cells' guest
 ; bytes, without the plant, the call or the cache (sr_cells; the clipped loop's
-; cl_cells). Both loops come here: d6 = a5 the RET's cell, d2 DX.
-sr_direct:
-	moveq	#0,d7			; the row's segment (POP DS): 32D4h..9000h
+; cl_cells): d6 = a5 the RET's cell, d2 DX. The window (the row's segment POP DS takes
+; in 32D4h..9000h) is checked by sr_segment when the segment differs from the last one
+; found in it (24(sp)); the walk loop's span comes here, the clipped loop's to sr_direct.
+	moveq	#0,d7			; the row's segment
 	move.w	-1(a2,d4.w),d7
-	cmp.w	#$32d4,d7
-	bcs	sr_plant
-	cmp.w	#$9001,d7
-	bcc	sr_plant
+	cmp.w	24(sp),d7		; the walk loop's: the last found in the window
+	bne	sr_segment
+sr_whole:
 	cmp.w	#CP_END+1,d6		; DX to the RET's cell: whole cells inside the run
 	bcc	sr_plant
 	sub.w	d2,d6
 	bcs	sr_plant
 	moveq	#3,d5
 	and.w	d6,d5
-	beq	sr_cellsel
+	beq	sr_cells
+	bra	sr_plant
+; The walk loop's span path from sr_head to here, the cells' run and the loop's end lie
+; together: under the 68030's 256-byte instruction cache they evict each other otherwise
+; (MEASURED, step 33: sr_head's start and sr_cells' loop on the same lines).
+; sr_cells: the span's cells, d6 bytes from DX to the RET's cell DI, run as the call
+; would: CALL DX's return word in the stack's slot, per cell its bytes matched as
+; MOV [BX+w],AL (88h 87h w) and AL stored at DS:(BX + w) of the row's segment d7,
+; then the RET (the slot still the return word) and PUSH DS. AH is CS:[DI] as the
+; plant reads it; no CS store is made, so the cell cache is left as it is. Any
+; other cell, or a store that reached the slot, writes the segment back and runs
+; the span by the plant and the walk (sr_plant): its stores are the same again
+; (the row's window does not reach the cells: the bytes stay).
+; sr_segment: a segment other than the last found in the window, d7: in 32D4h..9000h it
+; is kept and the span goes on to its loop's whole-cells check, else to the plant.
+sr_segment:
+	cmp.w	#$32d4,d7
+	bcs	sr_plant
+	cmp.w	#$9001,d7
+	bcc	sr_plant
+	move.w	d7,24(sp)
+	tst.b	15(sp)			; the clipped loop's (its return, no PUSH DS)
+	bne	cl_whole
+	bra	sr_whole
+sr_cells:
+	CELLRUN	RET_IP,1,sr_restored
+sr_restored:
+	subq.w	#1,d1			; LOOP
+	bne	sr_head
+sr_done:
+	move.w	-1(a2,d4.w),d0		; POP AX; JMP 803D
+	subq.w	#2,d4
+	bsr	sr_si
+	moveq	#SR_TAIL,d7
+	rts
+sr_back:
+	swap	d7
+	move.w	d7,-1(a2,d4.w)
+	movea.l	(4,sp),a3
+	bra	sr_plant
+sr_direct:
+	moveq	#0,d7			; the row's segment
+	move.w	-1(a2,d4.w),d7
+	cmp.w	24(sp),d7		; the clipped loop's: the last found in the window
+	bne	sr_segment
+cl_whole:
+	cmp.w	#CP_END+1,d6		; DX to the RET's cell: whole cells inside the run
+	bcc	sr_plant
+	sub.w	d2,d6
+	bcs	sr_plant
+	moveq	#3,d5
+	and.w	d6,d5
+	beq	cl_cells
 sr_plant:
 	move.w	a5,d6
 	move.w	#$7fff,d7		; MOV AH,CS:[DI]; MOV BYTE CS:[DI],C3
@@ -400,33 +454,7 @@ sr_ds:	lsl.l	#4,d6
 sr_prest:
 	tst.b	15(sp)
 	bne	cl_drawn
-sr_restored:
-	subq.w	#1,d1			; LOOP
-	bne	sr_head
-sr_done:
-	move.w	-1(a2,d4.w),d0		; POP AX; JMP 803D
-	subq.w	#2,d4
-	bsr	sr_si
-	moveq	#SR_TAIL,d7
-	rts
-; sr_cells: the span's cells, d6 bytes from DX to the RET's cell DI, run as the call
-; would: CALL DX's return word in the stack's slot, per cell its bytes matched as
-; MOV [BX+w],AL (88h 87h w) and AL stored at DS:(BX + w) of the row's segment d7,
-; then the RET (the slot still the return word) and PUSH DS. AH is CS:[DI] as the
-; plant reads it; no CS store is made, so the cell cache is left as it is. Any
-; other cell, or a store that reached the slot, writes the segment back and runs
-; the span by the plant and the walk (sr_plant): its stores are the same again
-; (the row's window does not reach the cells: the bytes stay).
-sr_cellsel:
-	tst.b	15(sp)			; the clipped loop's run: its return, no PUSH DS
-	bne	cl_cells
-sr_cells:
-	CELLRUN	RET_IP,1,sr_restored
-sr_back:
-	swap	d7
-	move.w	d7,-1(a2,d4.w)
-	movea.l	(4,sp),a3
-	bra	sr_plant
+	bra	sr_restored
 sr_planthook:
 	jsr	smc_walk_wb
 	bra	sr_planted
@@ -472,7 +500,7 @@ sr_si:					; SI back from the pointer; drops the frame
 	sub.l	a4,d6
 	movea.w	d6,a4
 	move.l	(sp)+,a0
-	lea	24(sp),sp
+	lea	28(sp),sp
 	jmp	(a0)
 sr_leave:
 	bsr	sr_si
@@ -514,7 +542,8 @@ sr_clipped4:
 	lea	(a3),a4
 	adda.l	#$8000,a4
 	suba.l	d7,a4
-	move.w	a5,-(sp)		; the frame (sr_head's)
+	clr.l	-(sp)			; the frame (sr_head's)
+	move.w	a5,-(sp)
 	move.w	a5,-(sp)
 	move.l	a4,-(sp)
 	move.l	#RET_IPC<<16|1,-(sp)
