@@ -127,8 +127,8 @@
  --------
  version 0.8 (11.12.2026):
  - faster with nebulae in view
- - music: notes start right on the beat, and a few instruments that
-   sounded wrong are fixed
+ - music: notes start right on the beat, and the percussion and a few
+   instruments that sounded wrong are fixed
 
  version 0.7 (09.12.2026):
  - joystick: a joystick in port 2 works as the cursor keys, its buttons
