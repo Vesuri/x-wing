@@ -206,20 +206,16 @@ sr_spans:
 	lea	(a1,d6.w),a4
 	movea.w	($7ffe-$4978,a3),a5
 	lea	($7fff-$49dc,a3),a0	; DS:SI
+; Per packet byte b the two values that depend on it alone come from tables: sr_colours
+; the span's colour bytes [SI+1] = (b >> 3) & 1Eh and [SI] = that >> 1 as the word stored
+; at -1(a0) (host bytes descend), sr_widths BP's form ((b & 0Fh) * 2) xor 7FFFh.
 sr_packet:
+	moveq	#0,d1
 	move.b	(a4),d1			; MOV CL,ES:[DI]; MOV BL,CL
 	suba.l	a5,a4			; ADD DI,[4978]
-	move.b	d1,d3
-	and.w	#$f,d1			; AND CX,0Fh; MOV BP,CX; SHL BP,1 (BP's form)
-	add.w	d1,d1
-	eori.w	#$7fff,d1
-	lsr.b	#3,d3			; SHR BL,1 (x3); AND BL,1Eh
-	and.b	#$1e,d3
-	move.b	d3,-1(a0)		; MOV [SI+1],BL
-	lsr.b	#1,d3			; SHR BL,1; MOV [SI],BL
-	move.b	d3,(a0)
-	move.w	(-$575f,a3,d1.w),d0	; MOV AX,[BP+575E]
-	add.w	d0,d5			; ADD [4987],AX
+	move.w	(sr_colours,pc,d1.w*2),-1(a0) ; SHR BL,1 (x3); AND BL,1Eh; MOV [SI+1],BL; SHR BL,1; MOV [SI],BL
+	move.w	(sr_widths,pc,d1.w*2),d1 ; AND CX,0Fh; MOV BP,CX; SHL BP,1 (BP's form)
+	add.w	(-$575f,a3,d1.w),d5	; MOV AX,[BP+575E]; ADD [4987],AX
 	move.w	(-$585f,a3,d1.w),d6	; ADC DX,[BP+585E]
 	addx.w	d6,d2
 	move.w	d2,-3(a0)		; MOV [SI+2],DX
@@ -876,3 +872,17 @@ cp_loop:
 	jsr	smc_walk_wb
 	movem.l	(sp)+,d7/a0
 	bra.s	.next
+
+; sr_packet's tables, by the packet byte.
+sr_colours:
+SR_B	set	0
+	rept	256
+	dc.w	((((SR_B>>3)&$1e)<<8)|((SR_B>>4)&$f))
+SR_B	set	SR_B+1
+	endr
+sr_widths:
+SR_B	set	0
+	rept	256
+	dc.w	(((SR_B&$f)*2)^$7fff)
+SR_B	set	SR_B+1
+	endr

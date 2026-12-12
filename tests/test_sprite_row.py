@@ -62,7 +62,7 @@ PREDECESSORS = ('direct', 'jump', 'call', 'taken', 'fall', 'indirect', 'return')
 TAG = 'spriterow'
 LIMIT = 4000000
 PLANTS = {
-    'store': ('move.b\td3,-1(a0)\t\t; MOV [SI+1],BL', 'nop'),
+    'store': ('move.w\t(sr_colours,pc,d1.w*2),-1(a0)', 'nop'),
     'carry': ('addx.w\td6,d2\n\tmove.w\td2,-3(a0)', 'add.w\td6,d2\n\tmove.w\td2,-3(a0)'),
     'code-window': ('cmp.l\t#$1000,d7\n\tblt\tsr_decline', 'nop'),
     'wrap': ('cmp.w\t#$2d89,d1\n\tbhi\tsr_decline', 'nop'),
@@ -74,7 +74,8 @@ PLANTS = {
                'cmp.w\t($7ffe-$4ada,a3),d0\t; CMP AX,[4ADA]; JAE 23737 (else the clip)\n\tbhi'),
     'push': ('move.w\t($7ffe-$b032,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.walk:',
              'move.w\t($7ffe-$b036,a0),-1(a2,d4.w)\n\tmove.w\t($7ffe-$b034,a0),d3\n.walk:'),
-    'pop': ('move.w\t-1(a2,d4.w),d3\t\t; POP BX\n\tsubq.w\t#2,d4', 'subq.w\t#2,d4'),
+    # the packet loop leaves BX's register alone, so the pop's SP (not its reload) is the fault
+    'pop': ('move.w\t-1(a2,d4.w),d3\t\t; POP BX\n\tsubq.w\t#2,d4', 'move.w\t-1(a2,d4.w),d3'),
     'resume': ('sr_clipped:\n\tmoveq\t#SR_CLIPPED,d7', 'sr_clipped:\n\tmoveq\t#SR_TAIL,d7'),
     'head': ('cmp.w\t#$180c,d7\n\tbcc\tsr_leave', 'cmp.w\t#$180d,d7\n\tbcc\tsr_leave'),
     'df': ('tst.b\tG_DF(a6)\n\tbne\tsr_resume', 'nop'),
@@ -427,9 +428,11 @@ def program():
     p = emit.Program()
     assert FIRST in p.compute_rows, 'sprite_row row missing from hle.csv'
     assert not (p.live_in[FIRST] | set().union(*(p.live_in[(MODULE, e)] for e in RESUME))) & set(STATUS)
-    assert p.compute_resumes[FIRST] == [(MODULE, e) for e in (*ENDPOINTS, 0x236d2, HEAD)], \
+    # the root loop heads 236D2, 2376C and, the exit run through (hle.csv 0x237cf+), the
+    # clipped loop's head 237CF again (resume 5; the native resumes there as id 1)
+    assert p.compute_resumes[FIRST] == [(MODULE, e) for e in (*ENDPOINTS, 0x236d2, HEAD, CLIP)], \
         p.compute_resumes[FIRST]
-    assert p.compute_bodies[FIRST].walks == ((MODULE, 0x23790),)
+    assert p.compute_bodies[FIRST].walks == ((MODULE, 0x23790), (MODULE, 0x23853))  # the walk loop's, the clipped loop's
     return p
 
 
