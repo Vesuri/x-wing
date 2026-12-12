@@ -39,9 +39,10 @@ TOOLS = Path(os.environ.get("AMIGA_TOOLCHAIN") or Path.home() / ".local/opt") / 
 PLANTS = {
     "mask": ("\tand.w\t#$3ff,d3\n", "\tand.w\t#$1ff,d3\n"),
     "feedback": ("\tasr.l\td6,d7\n", "\tasr.l\td6,d7\n\tadd.l\td7,d7\n"),
-    "history": ("\tmovea.l\td2,a5\n", "\tnop\n"),
+    "history": ("\tmovea.w\t(a3,d7.w*2),\\2\n", "\tmovea.w\t(a3,d7.w*2),\\1\n"),
     "shift": (".m11:\tFXLOOP\t1,1,2\n", ".m11:\tFXLOOP\t1,1,0\n"),
-    "chiprate": ("\tFXMOD\n\tendif\n\tadd.l\td5,d1\n", "\tendif\n\tadd.l\td5,d1\n"),
+    "chiprate": ("\tFXMOD\t\\5,\\4,1\t\t\t; the loop at the chip's rate: its other two samples\n"
+                 "\tFXMOD\t\\4,\\5,1\n", ""),
 }
 HARNESS = r'''
 #include "fm_paula.h"
