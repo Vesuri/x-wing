@@ -146,7 +146,15 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             48 ms in the cockpit after the jump. The scanline walk (`compute_walk.s`) 29%
             (12% after the jump), the generated FLIGHT code 27% (+1C288 3.5%, +1E900
             2.3%), the C2P 12% (4.5% after the jump), the audio 9%. A target (owner
-            decision 2026-12-14), the frames with the longest streaks first.
+            decision 2026-12-14), the frames with the longest streaks first: 10 fields
+            (200 ms) at about 3,150 spans a frame against 790 at the jump's start
+            (`tools/perf_frames.py`). Their costs at `b9d27c6` (MEASURED, 7 frames): the
+            walk 36% (edges about 19%, the span emitter about 18%), the edge emitter's
+            routines (+1F7EF, +1F751, +1F88F, +1F934, +20873, +1FC72, +1EE40) 9%, none in
+            normal flight, the C2P 10%, the span sorts 6.8%. Taken: the VRAM marks once a
+            line (perf-method step 35). Next: the edge emitter (2.3), the span sort's
+            insertion loop by record size, a short fill's path, then the walk's edge merge
+            and span emitter.
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
             10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay

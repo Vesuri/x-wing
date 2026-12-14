@@ -10,7 +10,8 @@ endpoints it reaches (the frame's end, the INT 3 at +22614, the five resolver ca
 unless run through), and the native in the 68k harness under both EMS harness modes,
 entered with the entry's d7; it must return the endpoint's resume (d7 = 1 + its
 index) with compute_oracle.compare over all RAM, every register, the status flags,
-the code and VRAM write-address sets and the video marks' coverage. A declined case
+the code and VRAM write-address sets and the video marks' coverage, the marks within
+each frame row's hull of the native's writes. A declined case
 must leave every register, flag and byte untouched (d7 = 0) and call no runtime.
 
 Chains: from each recorded line head (tools/native_entries.py spanwalk FLIGHT.OVL+22780
@@ -76,7 +77,13 @@ PLANTS = (
     ('a call\'s return word not pushed', '\tPUSHW\t#\\1-IPB\n\tbsr\tw22DDF', '\taddq.l\t#2,a2\n\tbsr\tw22DDF'),
     ('a resolver call\'s return word not pushed', '\tPUSHW\t#\\1-IPB\n\tbsr\t\\2', '\taddq.l\t#2,a2\n\tbsr\t\\2'),
     ('the fill one byte short', '\tbsr\thfill\n', '\tsubq.l\t#1,d7\n\tbsr\thfill\n'),
-    ('the fill not marked', '\tjsr\trt_vram_mark\n', '\n'),
+    ('the line\'s marks not flushed', '\tbsr\tsw_flush\t\t; the line\'s marks\n', '\n'),
+    ('the marks not flushed at an exit', '\tbsr\tsw_flush\t\t; a walk\'s exit: its line\'s marks so far\n', '\n'),
+    ('the marks\' first byte not lowered by a fill', '\tmove.l\td2,sw_vlo\t\t; (the fill\'s first byte)\n', '\n'),
+    ('the marks\' end not raised by a fill', '\tmove.l\td3,sw_vhi\t\t; (the fill\'s end)\n', '\n'),
+    ('the marks\' first byte not lowered by a copy', '\tmove.l\td2,sw_vlo\t\t; (the copy\'s first byte)\n', '\n'),
+    ('the marks\' end not raised by a copy', '\tmove.l\ta0,sw_vhi\t\t; (the copy\'s end)\n', '\n'),
+    ('the line\'s marks not marked', '\tjsr\trt_vram_mark\n\tmovem.l\t(sp)+,d6-d7/a0\n\tmove.l\t#$10000,sw_vlo\n', '\tmovem.l\t(sp)+,d6-d7/a0\n\tmove.l\t#$10000,sw_vlo\n'),
     ('the background read one byte late', '\taddq.l\t#1,a4\n\tbsr\thcopy\n', '\tbsr\thcopy\n'),
     ('the output span list not wrapped', '''w22EC6:\tmove.w\t($7ffe-$2f4a,a3),d6''',
      '''w22EC6:\tmove.w\t($7ffe-$2f48,a3),d6'''),
@@ -242,6 +249,7 @@ def case(binaries, ram, regs: dict, entry: int, handled: bool, label, seen: Coun
         actual = dict(registers=got, flags=word, writes=writes, ram=after,
                       marks=O.marked(info['ems'], False))
         errors = O.compare(expected, actual, STATUS, CODE)
+        errors += loose_marks(actual['marks'], writes)
         assert not errors, (where, errors, {k: (hex(v), hex(actual['registers'].get(k, -1)))
                                             for k, v in expected['registers'].items()
                                             if actual['registers'].get(k) != v},
@@ -251,6 +259,20 @@ def case(binaries, ram, regs: dict, entry: int, handled: bool, label, seen: Coun
         seen[('entry', entry)] += 1
         seen[('resume', RESUMES.index(tuple(expected['at'])))] += 1
     return count
+
+
+def loose_marks(marks, writes) -> list:
+    """The marks no wider than the writes: per frame row, within the first and last
+byte the native wrote on it (the line's marks are their hull, flushed per line, so the
+C2P converts no rows the walk left alone)."""
+    rows = {}
+    for a in writes:
+        if a in O.VGA:
+            r, x = divmod(a - O.VGA.start, 320)
+            lo, hi = rows.get(r, (x, x))
+            rows[r] = (min(lo, x), max(hi, x))
+    out = [a for a in marks if not (lambda r, x: r in rows and rows[r][0] <= x <= rows[r][1])(*divmod(a - O.VGA.start, 320))]
+    return [f'{len(out)} marked frame bytes outside the written rows\' hulls, the first {hex(min(out))}'] if out else []
 
 
 def chain(binaries, name, ram, regs, seen: Counter, states: dict, limit=None, entry=1) -> int:

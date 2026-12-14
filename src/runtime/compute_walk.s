@@ -241,7 +241,9 @@ rt_hle_span_walk:
 	move.w	sw_bgseg,d6
 	bset	#16,d6
 	move.l	d6,sw_okbg
-.apart:	movem.l	d4/a2,-(sp)
+.apart:	move.l	#$10000,sw_vlo		; the line's marks: none yet
+	clr.l	sw_vhi
+	movem.l	d4/a2,-(sp)
 	moveq	#0,d7			; a2: the host address of SS:SP
 	move.w	G_SS(a6),d7
 	lsl.l	#4,d7
@@ -300,6 +302,7 @@ sw_outs:
 	sub.l	a3,d5			; BP xor 7FFFh
 	movea.w	d4,a4
 	movea.w	d6,a5
+	bsr	sw_flush		; a walk's exit: its line's marks so far
 	movem.l	(sp)+,d4/a2
 	rts
 
@@ -580,8 +583,8 @@ ls_ends:
 ; out of the line loop, d7 the resume: the guest's SI, DI, BP to the ABI
 ls_out:	movea.w	d4,a4
 	movea.w	d6,a5
-	eor.w	#$7fff,d5
-	movem.l	(sp)+,d4/a2
+	eor.w	#$7fff,d5		; (no marks here: the line loop runs after a
+	movem.l	(sp)+,d4/a2		; line's flush or from the entry)
 	rts
 
 ; --- the line's head ------------------------------------------------------
@@ -1248,7 +1251,8 @@ w22DB4:	IX	d4,$324c
 	move.b	d0,(0,a3,d7.w)
 w22DC6:	subq.w	#2,d4
 	bne	w22DB4
-w22DCB:	addq.w	#1,($7ffe-$2f30,a3)
+w22DCB:	bsr	sw_flush		; the line's marks
+	addq.w	#1,($7ffe-$2f30,a3)
 	add.w	#$140,($7ffe-$2f32,a3)
 	move.w	($7ffe-$4f1d,a3),d0
 	add.w	d0,($7ffe-$2f34,a3)	; ADD [2F34h],AX (its flags dead: the CMP
@@ -1440,7 +1444,6 @@ sw_fill:
 	moveq	#0,d7
 	move.w	d1,d7
 	beq	.done
-	bsr	sw_mark
 	movem.l	d2-d3,-(sp)
 	moveq	#0,d2
 	move.w	d6,d2			; DI
@@ -1448,12 +1451,20 @@ sw_fill:
 	add.l	d7,d3
 	cmp.l	#$10000,d3
 	bhi	.wrap
+	cmp.l	sw_vlo,d2		; the line's marks (sw_flush): [DI, DI + CX)
+	bcc.s	.lo
+	move.l	d2,sw_vlo		; (the fill's first byte)
+.lo:	cmp.l	sw_vhi,d3
+	bls.s	.hi
+	move.l	d3,sw_vhi		; (the fill's end)
+.hi:
 	movea.l	a6,a0
 	suba.l	#$a0000-1,a0
 	suba.l	d2,a0			; one past DI's byte (the bytes go down)
 	bsr	hfill
 	bra	.next
-.wrap:	move.w	d7,d3
+.wrap:	bsr	sw_mark			; past FFFFh: marked at once
+	move.w	d7,d3
 	lsr.w	#1,d3
 	bcc	.w3
 	bsr	vga_at
@@ -1477,7 +1488,6 @@ sw_copy:
 	moveq	#0,d7
 	move.w	d1,d7
 	beq	.done
-	bsr	sw_mark
 	movem.l	d2-d3/a4,-(sp)
 	moveq	#0,d2
 	move.w	d6,d2			; DI
@@ -1491,7 +1501,15 @@ sw_copy:
 	adda.l	d7,a0
 	cmpa.l	#$10000,a0
 	bhi	.wrap
-	movea.l	a6,a0
+	cmp.l	sw_vlo,d2		; the line's marks (sw_flush): [DI, DI + CX)
+	bcc.s	.lo
+	move.l	d2,sw_vlo		; (the copy's first byte)
+.lo:	movea.l	d2,a0
+	adda.l	d7,a0
+	cmpa.l	sw_vhi,a0
+	bls.s	.hi
+	move.l	a0,sw_vhi		; (the copy's end)
+.hi:	movea.l	a6,a0
 	suba.l	#$a0000-1,a0
 	suba.l	d2,a0
 	movea.l	a6,a4
@@ -1500,7 +1518,8 @@ sw_copy:
 	addq.l	#1,a4
 	bsr	hcopy
 	bra	.next
-.wrap:	move.l	d1,-(sp)
+.wrap:	bsr	sw_mark			; past FFFFh: marked at once
+	move.l	d1,-(sp)
 	move.w	d7,d1
 	lsr.w	#1,d1
 	bcc	.w3
@@ -1538,6 +1557,25 @@ bg_at:	moveq	#0,d7
 	suba.l	sw_bg16,a4
 	suba.l	d7,a4
 	rts
+
+; The line's marks: the fills' and copies' bytes on a line are one row's, [2F32h] +
+; DX, so their hull [sw_vlo, sw_vhi) is the bytes written between, a cover of the
+; stores (D9); marked by sw_flush at the line's end and at a walk's exit. A run past
+; FFFFh is marked at once (sw_mark).
+; the line's marks, if any (rt_vram_mark), then none; every register kept
+sw_flush:
+	tst.l	sw_vhi
+	beq.s	.none
+	movem.l	d6-d7/a0,-(sp)
+	move.l	sw_vlo,d7
+	move.l	sw_vhi,d6
+	sub.l	d7,d6			; the bytes
+	suba.l	a0,a0
+	jsr	rt_vram_mark
+	movem.l	(sp)+,d6-d7/a0
+	move.l	#$10000,sw_vlo
+	clr.l	sw_vhi
+.none:	rts
 
 ; mark A000h:DI (d6.w), d7.l bytes (rt_vram_mark); d6 d7 kept
 sw_mark:
@@ -2029,6 +2067,8 @@ sw_s23192:
 sw_bg16:	ds.l	1		; the background segment * 16
 sw_enda:	ds.l	1		; the lists' ends, host addresses (at each entry)
 sw_endb:	ds.l	1
+sw_vlo:	ds.l	1		; the line's marks: their first byte (10000h: none)
+sw_vhi:	ds.l	1		; one past their last (0: none)
 sw_okbg:	ds.l	1		; the background the check passed for, bit 16 set
 sw_okmcb:	ds.l	1		; and the MCB's bytes 1 to 4 then
 sw_oksig:	ds.b	1		; and its signature
