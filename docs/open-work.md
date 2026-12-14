@@ -51,7 +51,7 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
       P8's end does not wait for it (owner decision 2026-12-09).
    4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
       decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
-      find (3.1 below, parked), the edge emitter (2.3), the clipped loop's decode and
+      find (3.1 below, parked), the edge emitter (2.3, blocked like it), the clipped loop's decode and
       layout (1.4, perf-method step 34); then (owner decision 2026-12-14) the hyperspace
       streaks (4.1 below, the scanline walk reopened) and the cockpit redraw's hitch (4.2),
       before the edge emitter. The costs of its two windows,
@@ -93,8 +93,11 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             +1F751 1.1%, +1F7EF 0.5% and +1FC72 0.4%, and +20768 (1.2% inclusive). It
             appends each edge's per-line records to the span lists (`[2DBA]`, the line
             heads at `D016h`) that the scanline walk reads. Called from the two handlers
-            below; the most self-contained piece. Not started (owner, 2026-12-12: the
-            sprite decode first).
+            below. Blocked like the track find (3.1 below): its row (+20873..+20ADA and
+            the steppers, which only it calls) takes in the record append +1EE40, whose
+            loop head +1EE6D 13 call sites outside the row also reach (+1EB4A, +1ED1B,
+            +2022B and others; DERIVED from `build/gen/FLIGHT.OVL.ir` and
+            `poll-points.csv`). Needs the same fix as the track find.
          4. The handlers that call the emitter, their own code: +202C0 1.8% (439 calls)
             and +1E900 1.1% (718 calls, with +1EE40 0.4% under it).
          5. +21CDA, 1.6% (0.7% its own), and the `vertex_transform` native under +20D5F,
@@ -151,9 +154,9 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             (`tools/perf_frames.py`). Their costs at `b9d27c6` (MEASURED, 7 frames): the
             walk 36% (edges about 19%, the span emitter about 18%), the edge emitter's
             routines (+1F7EF, +1F751, +1F88F, +1F934, +20873, +1FC72, +1EE40) 9%, none in
-            normal flight, the C2P 10%, the span sorts 6.8%. Taken: the VRAM marks once a
-            line (perf-method step 35). Next: the edge emitter (2.3), the span sort's
-            insertion loop by record size, a short fill's path, then the walk's edge merge
+            normal flight (blocked, 2.3 above), the C2P 10%, the span sorts 6.8%. Taken: the
+            VRAM marks once a line (perf-method step 35). Next: the span sort's insertion
+            loop by record size, a short fill's path, then the walk's edge merge
             and span emitter.
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
