@@ -51,8 +51,8 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
       P8's end does not wait for it (owner decision 2026-12-09).
    4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
       decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
-      find (3.1 below), the edge emitter (2.3), the clipped loop's decode and layout
-      (1.4). The costs of its two windows,
+      find (3.1 below, parked), the edge emitter (2.3), the clipped loop's decode and
+      layout (1.4); the clipped loop next (owner, 2026-12-14). The costs of its two windows,
       `tools/perf_film.py --scene nebulae` (three nebulae in view, 182 ms per frame)
       and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
       200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
@@ -114,6 +114,18 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             one bit per LOOP pass (+04E9A and +04EEA, 3,136 calls each). The most
             self-contained piece: a pure function of the sound table (`[70Ah]`), the header
             size (`[70Eh]`), the sound, the tag and the index, returning a far pointer.
+            Parked (owner decision 2026-12-14): a native of +007DE..+00904 passed its x86
+            oracle tests and plants and cut the driver to 7.2% of the window (MEASURED, one
+            run), but host lockstep cannot replay it. Its row's body takes in the shift
+            helper, which +0310F, +0313E and +0A56 also reach. With the translator at
+            d4f037b, that helper's loop head +04EEE leaves the sync set for every caller,
+            and the reference's interrupts there are deferred to the row's end, which those
+            callers never reach: lockstep from boot stalled at interrupt 1,788 of 32,215
+            (MEASURED). AmigaXDev's c974729 keeps such shared heads, but then the reference
+            counts the visits the native skips: stalled at interrupt 93 (MEASURED). Needed:
+            a row calling private copies of shared callees, and the reference tracer neither
+            counting nor delivering at those heads while a row runs, with the references
+            re-recorded.
          2. The per-tick player loop +017E0, 0.9%: eight players of 34h bytes, 32-bit
             position arithmetic in register pairs and a DIV per tick.
          3. Reading events, 1.8%: the variable-length delta +01DBE (1,207 calls), the MIDI
