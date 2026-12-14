@@ -134,6 +134,23 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
          3. Reading events, 1.8%: the variable-length delta +01DBE (1,207 calls), the MIDI
             event decode +025DC (572) and the dispatch +02D74 (492).
          4. The rest, about 3.7%, spread over the note, instrument and OPL routines.
+      4. The arrival from hyperspace at the start of X-Wing mission 4 of 6,
+         `tools/perf_film.py --scene hyperspace`: 600 fields from the cockpit's first frame
+         (field 9,785) in 6 captures, each field's view from `tools/route_shots.py --from
+         9700 --every 4` shots (MEASURED, the 68030 model, the image of `d78b2c2`, one run).
+         1. The cockpit with the hyperspace streaks, the jump (106 fields) and the
+            slow-down (119): 100 ms a frame, against 28 to 44 ms in the outside views and
+            48 ms in the cockpit after the jump. The scanline walk (`compute_walk.s`) 29%
+            (12% after the jump), the generated FLIGHT code 27% (+1C288 3.5%, +1E900
+            2.3%), the C2P 12% (4.5% after the jump), the audio 9%.
+         2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
+            cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
+            10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay
+            (`vram_span`, `rt_vram_mark`, `vram_seg` 19.5%), the scanline walk 15.7%.
+         3. A 77-field stretch (1.5 s, 7 frames, black from about 10,287 to 10,312) at the
+            jump's end: a file load (code outside the image, the OS and FS-UAE's host
+            directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
+            whose time on a real drive differs.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix

@@ -35,6 +35,11 @@ it (the flight's load: from the hangar at about field 8,251). Digital
 sound effects need a game tree whose OPTIONS.CFG is FASTYES.CFG (XWING_GAME_DIR;
 debug.sh's default has them off).
 
+--scene hyperspace: X-Wing mission 4 of 6 (HYPER_KEYS): the mark at field 9,600 in the
+flight's load, the profile from the first frame after it (the cockpit up, the hyperspace
+arrival starting) over 6 back-to-back captures of 100 fields, OUT/profile-1.bin to -6
+(and .txt), "Hyperspace jump completed" within the fifth; CAPTURE lines in gdb.log.
+
 --scene sim: the film room's Enter Sim (S) 5 frames into the playing combat film
 (SIM_KEYS): flight from the film's own scene, the cockpit up by field 2,731; the mark
 at field 2,900.
@@ -108,6 +113,19 @@ FIRE_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
              "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
              "7900:left,8000:right,8100:enter,10700:shot" + ",f3:lmb" * 40)
 
+# The arrival from hyperspace at the start of X-Wing mission 4 of 6, "Beat The Odds"
+# (owner, 2026-12-14): FIRE_KEYS' route with the historical room's mission row stepped to
+# 4/6 (Right x4 to the craft row's right arrow, Down to the mission row's, Enter x3; Right
+# to the right door, Enter), the briefing's keys 400 fields later (MEASURED,
+# tools/route_shots.py: mission 4/6 by 6,453, its combat briefing up by 6,850, the cockpit
+# with the hyperspace streaks at 9,803, the exterior views of the arrival, "Hyperspace jump
+# completed" by 10,303). The mark during the flight's load; the profile from the first
+# frame after it (the cockpit up) over 6 captures of 100 fields back to back.
+HYPER_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
+              "6100:right,6150:right,6200:right,6250:right,6300:down,6350:enter,6400:enter,"
+              "6450:enter,6600:right,6700:enter,7400:left,7500:right,7600:enter,"
+              "8300:left,8400:right,8500:enter,9600:shot")
+
 # The film room's Enter Sim (S) from the playing film: flight from the film's scene
 # (target T/F1 Alpha 3), the cockpit up by field 2,731, S taken at 2,661 (MEASURED,
 # tools/route_shots.py, two runs: the same scene, a field or two apart). The mark at
@@ -154,6 +172,8 @@ SCENES = {
     "film": dict(keys=KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60, name="combat film"),
     "fire": dict(keys=FIRE_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
                  name="historical mission, lasers firing"),
+    "hyperspace": dict(keys=HYPER_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=1,
+                       captures=6, name="X-Wing mission 4, the arrival from hyperspace"),
     "sim": dict(keys=SIM_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
                 name="Enter Sim from the combat film"),
     "nebula": dict(keys=NEBULA_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=0, fields=62,
@@ -282,6 +302,13 @@ def main() -> int:
     if args.scene == "at" and args.at is None:
         sys.exit("--scene at needs --at FIELD")
     text = text.replace("@OUT@", os.path.relpath(capture, ROOT / "amiga"))
+    if scene.get("captures", 1) > 1:
+        # back-to-back captures (one holds at most 100 fields): profile-1.bin onwards
+        line = f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n'
+        assert text.count(line) == 1
+        text = text.replace(line, "".join(
+            line.replace("profile.bin", f"profile-{k}.bin") + f'printf "CAPTURE {k} end field %u\\n", amiga_frames\n'
+            for k in range(1, scene["captures"] + 1)))
     if args.no_profile:
         text = text.replace(f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")
     (out / "fixture.gdb").write_text(text)
@@ -343,17 +370,22 @@ def main() -> int:
     print(f"{scene['name']}, {len(iv)} frame intervals from the mark: median {res['median_ms']} ms, "
           f"mean {res['mean_ms']} ms, {res['min_ms']}-{res['max_ms']} ms, "
           f"{res['window_fields']} fields")
-    if capture.exists():
-        rep = subprocess.run([sys.executable, str(ROOT / "tools/profile_report.py"), str(capture),
+    caps = [capture] if scene.get("captures", 1) == 1 else \
+        [out / f"profile-{k}.bin" for k in range(1, scene["captures"] + 1)]
+    for cap in caps:
+        if not cap.exists():
+            continue
+        rep = subprocess.run([sys.executable, str(ROOT / "tools/profile_report.py"), str(cap),
                               str(args.elf), "--objdump", "m68k-amiga-elf-objdump",
                               "--count", scene["label"]], capture_output=True, text=True)
-        (out / "profile.txt").write_text(rep.stdout + rep.stderr)
+        txt = cap.with_suffix(".txt")
+        txt.write_text(rep.stdout + rep.stderr)
         if rep.returncode:
             print(rep.stderr[-2000:])
             sys.exit("profile_report failed (capture kept)")
         if not args.keep_capture:
-            capture.unlink()
-        print(f"profile: {out / 'profile.txt'}")
+            cap.unlink()
+        print(f"profile: {txt}")
     return 0
 
 

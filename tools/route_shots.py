@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scout a KEYS route on the Amiga image: the screen every N fields as PNGs.
 
-  . amiga/env.sh; python3 tools/route_shots.py OUT --keys KEYS [--every 250] [--until 8000]
+  . amiga/env.sh; python3 tools/route_shots.py OUT --keys KEYS [--every 250] [--from 0] [--until 8000]
 
 Runs the image under GDB in perf_film.py's machine (the 68030 cycle-exact preset, the
 same seeds), so the fields match a fixture's KEYS timings. At the first plat_present at
@@ -51,7 +51,7 @@ commands
   quit 1
 end
 break plat_present
-set $next = 0
+set $next = @FROM@
 set $ks = key_script
 while $next <= @UNTIL@
   continue
@@ -96,6 +96,7 @@ def main() -> int:
     ap.add_argument("--keys", default="")
     ap.add_argument("--every", type=int, default=250)
     ap.add_argument("--until", type=int, default=8000)
+    ap.add_argument("--from", dest="start", type=int, default=0, help="the first shot's field")
     ap.add_argument("--seeds", default="m17-combat-film")
     ap.add_argument("--film", action="append", default=[],
                     help="also place this pinned file of ref/films/ (e.g. NEBULAE.CLP)")
@@ -115,7 +116,7 @@ def main() -> int:
     seeds.place([seeds.pinned(name) for name in args.film], seed)
     if args.keys:
         (seed / "KEYS.TXT").write_text(args.keys + "\n")    # KEYS=@file: no Shell line limit
-    (out / "shots.gdb").write_text(GDB.replace("@UNTIL@", str(args.until)).replace(
+    (out / "shots.gdb").write_text(GDB.replace("@UNTIL@", str(args.until)).replace("@FROM@", str(args.start)).replace(
         "@EVERY@", str(args.every)).replace("@OUT@", os.path.relpath(out, ROOT / "amiga")))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
