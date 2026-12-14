@@ -52,7 +52,7 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
    4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
       decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
       find (3.1 below, parked), the edge emitter (2.3), the clipped loop's decode and
-      layout (1.4); the clipped loop next (owner, 2026-12-14). The costs of its two windows,
+      layout (1.4, perf-method step 34); the edge emitter next. The costs of its two windows,
       `tools/perf_film.py --scene nebulae` (three nebulae in view, 182 ms per frame)
       and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
       200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
@@ -68,9 +68,12 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
          2. The packet decode `sr_packet`, 2.9%: 12 instructions a packet since step 32.
          3. The span head and its window check, 2.9%: `sr_head` 2.0%, `sr_whole` 0.6%,
             `sr_restored` 0.2%, `sr_segment` 0.1%.
-         4. The clipped loop, 4.9%: its walk (`cl_draw` 1.4%, `cl_loop` 1.1%, `cl_settle`,
-            `cl_drawn`, `cl_whole`, `sr_direct`, `sr_clipped4`, `cl_reload`, `cl_next`)
-            3.9% and its cell stores (`cl_cells` and its cells) 1.1%.
+         4. The clipped loop, 4.3% after step 34 (191 cycle units a span test; the
+            bound in a register, the span path in one place): `cl_draw` 1.3%, `cl_loop`
+            0.9%, `cl_cells` and its cells 1.3%, the rest 0.8% (MEASURED, one run). Its
+            span path, `cl_reload` through `cl_drawn`, is 362 bytes, more than the
+            68030's 256-byte instruction cache: a drawn span's lines evict the loop's
+            (step 34). Fitting it means about 110 bytes less code on that path.
          5. The entry, its checks and the exits, 0.9%.
          None is a cheap win now: the stores are one per cell, and the decode and the head
          run once per packet and per span.

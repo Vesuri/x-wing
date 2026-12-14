@@ -372,19 +372,6 @@ sr_back:
 	move.w	d7,-1(a2,d4.w)
 	movea.l	(4,sp),a3
 	bra	sr_plant
-sr_direct:
-	moveq	#0,d7			; the row's segment
-	move.w	-1(a2,d4.w),d7
-	cmp.w	24(sp),d7		; the clipped loop's: the last found in the window
-	bne	sr_segment
-cl_whole:
-	cmp.w	#CP_END+1,d6		; DX to the RET's cell: whole cells inside the run
-	bcc	sr_plant
-	sub.w	d2,d6
-	bcs	sr_plant
-	moveq	#3,d5
-	and.w	d6,d5
-	beq	cl_cells
 sr_plant:
 	move.w	a5,d6
 	move.w	#$7fff,d7		; MOV AH,CS:[DI]; MOV BYTE CS:[DI],C3
@@ -554,22 +541,29 @@ sr_clipped4:
 	eori.w	#$7fff,d7
 	move.w	d7,-(sp)
 	suba.l	a5,a5			; no span past the start bounds yet
-; d6.b the skipped colour [497C]. A start below 0 or below [4ADA] clamps to [4ADA];
-; for the test against [4ADC] (not below 0 here) below [4ADA] alone gives the same
+; d6.b the skipped colour [497C], a0.w [4ADA] (the loop and cl_draw's tests store
+; nothing: both read again at cl_reload after a drawn span's stores). A start below 0
+; or below [4ADA] clamps to [4ADA]; for the test against [4ADC] (not below 0 here)
+; below [4ADA] alone gives the same.
+; The span path, cl_reload through the drawn span's cells to cl_drawn, is one block, the
+; settle and the leave after it: between the loop and cl_draw the settle put cold code
+; inside the 68030's 256-byte instruction cache's working set (step 33's finding for
+; the walk loop).
 cl_reload:
 	move.b	($7fff-$497c,a3),d6
+	movea.w	($7ffe-$4ada,a3),a0
 cl_loop:
 	cmp.b	-4(a4),d6		; MOV AX,[SI+2]; CMP AH,[497C]; JE
 	beq.s	cl_next
 	move.w	-2(a4),d7		; MOV DI,[SI]: clamped; CMP DI,[4ADC]; JG
-	cmp.w	($7ffe-$4ada,a3),d7
+	cmp.w	a0,d7
 	bge.s	.in
-	move.w	($7ffe-$4ada,a3),d7
+	move.w	a0,d7
 .in:	cmp.w	($7ffe-$4adc,a3),d7
 	bgt.s	cl_next
 	move.w	-6(a4),d7		; MOV DI,[SI+4]; OR DI,DI; JS; CMP DI,[4ADA]; JL
 	bmi.s	cl_eskip
-	cmp.w	($7ffe-$4ada,a3),d7
+	cmp.w	a0,d7
 	bge	cl_draw
 cl_eskip:
 	movea.l	a4,a5			; the segment pushed and popped, BX and DX set
@@ -577,6 +571,81 @@ cl_next:
 	subq.l	#4,a4			; ADD SI,4; DEC CX; JE
 	subq.w	#1,d1
 	bne.s	cl_loop
+	bra	cl_settle
+; cl_draw: d7 the span's end (not below 0 or [4ADA]). Its end's cell (the RET's) and
+; its start's cell first: either outside the cells, it leaves (the generated code
+; makes the call and its code writes) before any state is set.
+cl_draw:
+	cmp.w	($7ffe-$4adc,a3),d7	; CMP DI,[4ADC]; JLE; MOV DI,[4ADC]; INC DI
+	ble.s	.end
+	move.w	($7ffe-$4adc,a3),d7
+	addq.w	#1,d7
+.end:	add.w	d7,d7			; SHL DI,1; ADD DI,[4AF8]; MOV DI,[DI]; ADD DI,[49BA]
+	add.w	($7ffe-$4af8,a3),d7
+	neg.w	d7
+	add.w	#$7fff,d7
+	move.w	-1(a3,d7.w),d7
+	add.w	($7ffe-$49ba,a3),d7
+	cmp.w	#$921f,d7		; the RET in the cells (CS:921F..AA33)
+	bcs	cl_settle
+	cmp.w	#CP_END,d7
+	bcc	cl_settle
+	swap	d7			; DI high
+	move.w	-2(a4),d6		; MOV DI,[SI]: clamped
+	bmi.s	.left
+	cmp.w	a0,d6
+	bge.s	.in
+.left:	move.w	a0,d6
+.in:	move.w	d6,d7			; the clamped start low
+	add.w	d6,d6			; SHL DI,1; ADD DI,[4AF8]; MOV DX,[DI]; ADD DX,[49BA]
+	add.w	($7ffe-$4af8,a3),d6
+	neg.w	d6
+	add.w	#$7fff,d6
+	move.w	-1(a3,d6.w),d6
+	add.w	($7ffe-$49ba,a3),d6
+	cmp.w	#$921f,d6		; DX in the cells, else the generated dispatch
+	bcs	cl_settle
+	cmp.w	#$aa2b,d6
+	bcc	cl_settle
+	move.w	d6,d2			; DX
+	move.w	-4(a4),d0		; AX: [SI+2]
+	movea.l	8(sp),a0
+	tst.w	($7ffe-$5712,a3)	; TEST [5712],FFFF; JNE
+	bne.s	.near
+	cmp.w	($7ffe-$570a,a3),d7	; CMP DI,[570A]; JAE
+	bcs.s	.near
+	addq.w	#2,d4			; PUSH CS:[B036]; MOV BX,CS:[B038]
+	move.w	($7ffe-$b036,a0),-1(a2,d4.w)
+	move.w	($7ffe-$b038,a0),d3
+	bra.s	.di
+.near:	addq.w	#2,d4			; PUSH CS:[B032]; MOV BX,CS:[B034]
+	move.w	($7ffe-$b032,a0),-1(a2,d4.w)
+	move.w	($7ffe-$b034,a0),d3
+.di:	swap	d7			; DI
+	movea.w	d7,a5
+	move.w	a5,d6			; over MOV cells only in a plain window
+sr_direct:
+	moveq	#0,d7			; the row's segment
+	move.w	-1(a2,d4.w),d7
+	cmp.w	24(sp),d7		; the clipped loop's: the last found in the window
+	bne	sr_segment
+cl_whole:
+	cmp.w	#CP_END+1,d6		; DX to the RET's cell: whole cells inside the run
+	bcc	sr_plant
+	sub.w	d2,d6
+	bcs	sr_plant
+	moveq	#3,d5
+	and.w	d6,d5
+	bne	sr_plant
+cl_cells:
+	CELLRUN	RET_IPC,0,cl_drawn
+cl_drawn:
+	subq.l	#4,a4			; ADD SI,4; DEC CX; JE
+	move.l	a4,16(sp)
+	move.w	a5,22(sp)		; DI: the RET's cell
+	suba.l	a5,a5
+	subq.w	#1,d1
+	bne	cl_reload
 ; cl_settle: a4 at the span after the last one run. AX the last span's [SI+2] unless
 ; it was drawn (or none ran: AX as it is); then a5's span's segment push (into AX
 ; where it is the last), BX and DX. d1: 0 at the row's end, else the span at a4
@@ -645,69 +714,6 @@ cl_leave:
 sr_clipped:
 	moveq	#SR_CLIPPED,d7
 	rts
-; cl_draw: d7 the span's end (not below 0 or [4ADA]). Its end's cell (the RET's) and
-; its start's cell first: either outside the cells, it leaves (the generated code
-; makes the call and its code writes) before any state is set.
-cl_draw:
-	cmp.w	($7ffe-$4adc,a3),d7	; CMP DI,[4ADC]; JLE; MOV DI,[4ADC]; INC DI
-	ble.s	.end
-	move.w	($7ffe-$4adc,a3),d7
-	addq.w	#1,d7
-.end:	add.w	d7,d7			; SHL DI,1; ADD DI,[4AF8]; MOV DI,[DI]; ADD DI,[49BA]
-	add.w	($7ffe-$4af8,a3),d7
-	neg.w	d7
-	add.w	#$7fff,d7
-	move.w	-1(a3,d7.w),d7
-	add.w	($7ffe-$49ba,a3),d7
-	cmp.w	#$921f,d7		; the RET in the cells (CS:921F..AA33)
-	bcs	cl_settle
-	cmp.w	#CP_END,d7
-	bcc	cl_settle
-	swap	d7			; DI high
-	move.w	-2(a4),d6		; MOV DI,[SI]: clamped
-	bmi.s	.left
-	cmp.w	($7ffe-$4ada,a3),d6
-	bge.s	.in
-.left:	move.w	($7ffe-$4ada,a3),d6
-.in:	move.w	d6,d7			; the clamped start low
-	add.w	d6,d6			; SHL DI,1; ADD DI,[4AF8]; MOV DX,[DI]; ADD DX,[49BA]
-	add.w	($7ffe-$4af8,a3),d6
-	neg.w	d6
-	add.w	#$7fff,d6
-	move.w	-1(a3,d6.w),d6
-	add.w	($7ffe-$49ba,a3),d6
-	cmp.w	#$921f,d6		; DX in the cells, else the generated dispatch
-	bcs	cl_settle
-	cmp.w	#$aa2b,d6
-	bcc	cl_settle
-	move.w	d6,d2			; DX
-	move.w	-4(a4),d0		; AX: [SI+2]
-	movea.l	8(sp),a0
-	tst.w	($7ffe-$5712,a3)	; TEST [5712],FFFF; JNE
-	bne.s	.near
-	cmp.w	($7ffe-$570a,a3),d7	; CMP DI,[570A]; JAE
-	bcs.s	.near
-	addq.w	#2,d4			; PUSH CS:[B036]; MOV BX,CS:[B038]
-	move.w	($7ffe-$b036,a0),-1(a2,d4.w)
-	move.w	($7ffe-$b038,a0),d3
-	bra.s	.di
-.near:	addq.w	#2,d4			; PUSH CS:[B032]; MOV BX,CS:[B034]
-	move.w	($7ffe-$b032,a0),-1(a2,d4.w)
-	move.w	($7ffe-$b034,a0),d3
-.di:	swap	d7			; DI
-	movea.w	d7,a5
-	move.w	a5,d6			; over MOV cells only in a plain window (sr_direct)
-	bra	sr_direct
-cl_cells:
-	CELLRUN	RET_IPC,0,cl_drawn
-cl_drawn:
-	subq.l	#4,a4			; ADD SI,4; DEC CX; JE
-	move.l	a4,16(sp)
-	move.w	a5,22(sp)		; DI: the RET's cell
-	suba.l	a5,a5
-	subq.w	#1,d1
-	beq	cl_settle
-	bra	cl_reload
 sr_tail4:
 	addq.l	#4,sp
 sr_tail:
