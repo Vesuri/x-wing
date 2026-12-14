@@ -52,12 +52,15 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
    4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
       decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
       find (3.1 below, parked), the edge emitter (2.3), the clipped loop's decode and
-      layout (1.4, perf-method step 34); the edge emitter next. The costs of its two windows,
+      layout (1.4, perf-method step 34); then (owner decision 2026-12-14) the hyperspace
+      streaks (4.1 below, the scanline walk reopened) and the cockpit redraw's hitch (4.2),
+      before the edge emitter. The costs of its two windows,
       `tools/perf_film.py --scene nebulae` (three nebulae in view, 182 ms per frame)
       and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
       200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
       (MEASURED, one run each; inclusive shares from `tools/profile_tree.py`). The
-      scanline walk, 17.9% and 19.6%, stays as it is (owner decision 2026-12-09).
+      scanline walk, 17.9% and 19.6%, was left as it is (owner decision 2026-12-09) until
+      the streaks reopened it (2026-12-14).
       1. The scaled sprite draw in the nebulae window: the `sprite_row` native 15.1%
          after perf-method steps 31 to 33 (the clipped loop native, the decode by tables,
          the window checked once per row segment; 16.45% before 32 and 33), the generated
@@ -142,11 +145,13 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             slow-down (119): 100 ms a frame, against 28 to 44 ms in the outside views and
             48 ms in the cockpit after the jump. The scanline walk (`compute_walk.s`) 29%
             (12% after the jump), the generated FLIGHT code 27% (+1C288 3.5%, +1E900
-            2.3%), the C2P 12% (4.5% after the jump), the audio 9%.
+            2.3%), the C2P 12% (4.5% after the jump), the audio 9%. A target (owner
+            decision 2026-12-14), the frames with the longest streaks first.
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
             10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay
-            (`vram_span`, `rt_vram_mark`, `vram_seg` 19.5%), the scanline walk 15.7%.
+            (`vram_span`, `rt_vram_mark`, `vram_seg` 19.5%), the scanline walk 15.7%. A
+            target (owner decision 2026-12-14).
          3. A 77-field stretch (1.5 s, 7 frames, black from about 10,287 to 10,312) at the
             jump's end: a file load (code outside the image, the OS and FS-UAE's host
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
