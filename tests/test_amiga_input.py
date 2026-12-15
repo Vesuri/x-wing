@@ -276,6 +276,21 @@ int main() {
     assert(Input::begin() && potgo == 0);
     Input::end();
     rt_joystick = 0;
+    // An empty port 2 on a real A1200 (owner 2026-12-16): its buttons read
+    // pressed from begin, so neither is a mouse button nor the gameport's, and
+    // keys still post; a stick plugged in reads released, then its presses count.
+    pra = 0x7f; pot = 0xffff ^ 1 << 14; joy1 = 0;
+    assert(Input::begin());
+    for (unsigned f = 0; f < 3; ++f) Input::verticalBlank();
+    assert(buttons() == 0 && rt_joystick_buttons == 0);
+    edge(0x77, 0x1c, 9); edge(0x76, 0x9c, 0x89);
+    assert(buttons() == 0);
+    pra = 0x3f; assert(buttons() == 1 && rt_joystick_buttons == 0);   // the mouse's own
+    pra = 0xff; pot = 0xffff; assert(buttons() == 0);                // plugged in
+    pra = 0x7f; assert(buttons() == 1 && rt_joystick_buttons == 1);
+    pra = 0xff; pot = 0xffff ^ 1 << 14; assert(buttons() == 2 && rt_joystick_buttons == 2);
+    pot = 0xffff;
+    Input::end();
     puts("Amiga input register paths: ok");
 }
 '''
@@ -325,6 +340,9 @@ if __name__ == '__main__':
                          ('(joy >> 9 & 1) | (joy & 2)', '(joy >> 9 & 1) | (joy << 1 & 2)'),
                          ('rt_joystick ? potButtons : *potinpPointer', '*potinpPointer'),
                          ('(rt_joystick ? 0 : joystick)', 'joystick'),
+                         ('return (uint8_t)(pressed & stickArmed);', 'return pressed;'),
+                         ('    stickArmed = 0;\n', ''),
+                         ('stickArmed |= (uint8_t)(~pressed & 3);', 'stickArmed |= (uint8_t)(~pressed & 1);'),
                          ('rt_joystick_axis[0] = (uint16_t)(16 + (counts >> 8));',
                           'rt_joystick_axis[0] = (uint16_t)(16 + (counts & 0xff));'),
                          ('16 + (counts & 0xff)', '(counts & 0xff)'),

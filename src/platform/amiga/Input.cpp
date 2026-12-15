@@ -54,6 +54,7 @@ static uint8_t mouseButtons = 0;
 static uint8_t scriptButtons = 0;
 static uint8_t joystickDirections = 0;  // bits 0-3: up, down, left, right
 static uint16_t potButtons = 0xffff;    // POTINP as read before the pot START
+static uint8_t stickArmed = 0;          // digital stick buttons seen released since begin
 static bool potStarted = false;
 
 // Sync builds post IRQ1 for each event; production has no keyboard interrupt,
@@ -122,6 +123,7 @@ bool Input::begin()
     joystickDirections = 0;
     potButtons = 0xffff;
     potStarted = false;
+    stickArmed = 0;
     uint16_t counters = *joy0datPointer;
     mouseCounterX = (uint8_t)counters;
     mouseCounterY = (uint8_t)(counters >> 8);
@@ -158,6 +160,13 @@ void Input::end()
 
 // Port 2's buttons 1 and 2. A digital joystick: fire on CIA-A PRA bit 7, the
 // second button on pin 9 (POTINP bit 14, the pin driven high: Input::begin).
+// A digital button counts only once it has read released since begin: on a
+// real A1200 an empty port 2 read a button pressed throughout, pin 9 driven or
+// not, and as a held mouse button it kept the game from taking keys (owner
+// 2026-12-16: Esc and Return did not skip the intro and the pilot's name took
+// no letters until a stick was plugged in; Comanche, whose stick buttons reach
+// the gameport only, takes keys with the port empty). A stick's buttons rest
+// released, so a plugged-in stick arms them at once.
 // A proportional one (rt_joystick) has its pots on pins 5 and 9 and its buttons
 // on pins 3 and 4, JOY1DAT bits 9 and 1 (Hardware Manual table 8-1).
 static uint8_t joystickButtons(uint16_t pins)
@@ -166,7 +175,9 @@ static uint8_t joystickButtons(uint16_t pins)
         uint16_t joy = *joy1datPointer;
         return (uint8_t)((joy >> 9 & 1) | (joy & 2));
     }
-    return (uint8_t)((*ciaapraPointer & 0x80 ? 0 : 1) | (pins & (1 << 14) ? 0 : 2));
+    uint8_t pressed = (uint8_t)((*ciaapraPointer & 0x80 ? 0 : 1) | (pins & (1 << 14) ? 0 : 2));
+    stickArmed |= (uint8_t)(~pressed & 3);
+    return (uint8_t)(pressed & stickArmed);
 }
 
 // JOY0DAT's counters are 8 bits and wrap: the delta is taken every field
