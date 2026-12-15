@@ -245,6 +245,22 @@ source equal to `7a2ef31`'s:
 | `X-Wing.slave` | `7a05fa5179458cf65c20f64ed3b890bce9bbc7cfb475d170eaad2a347f2ee805` |
 | `X-WingInstallData` | `8cc30304d5268341a35eaf9b7884d4e9ecab713672becb4d3db86e23ee6ca032` |
 
+### 0.9
+
+A beta (`docs/design.md`, "Release 0.9"): the scaled sprite draw's decode and clipped loop
+(P8 steps 32 to 34), the hyperspace streaks' walk and span sort (steps 35 to 39) and
+AmigaXDev's shared audio since 0.8 (to 66dbcf8), on 0.8's gate: `make release-repro`, `make
+test-whdload` (on the a1200-030 preset, the analog run included), the installer's seven modes
+and `make test-release-workbench`. Built by `make release` on 15.12.2026, the source equal to
+`40bd475`'s:
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-0.9.lha`, 1,528,708 bytes | `d023c4568fae7ad5f807030919ac9829c3d59ede56122c0d45a74980bdba33a2` |
+| `X-Wing` (exe) | `3f83dc9d4a9e971837efab2e7d0f04a93b19f96a2d1f5fbeb55ec0a3b348c239` |
+| `X-Wing.slave` | `261d23b18c18b341acb3764812f898a234b8dfa599b868ca81815bfb50ae7508` |
+| `X-WingInstallData` | `ef4b5dbf83738874b1982512429acf6f64b0ba53b87237c1d8394f713a6de7b0` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
