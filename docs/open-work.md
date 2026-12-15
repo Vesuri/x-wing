@@ -157,8 +157,26 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             normal flight (blocked, 2.3 above), the C2P 10%, the span sorts 6.8%. Taken: the
             VRAM marks once a line (perf-method step 35), the span sort's insertion by
             record size (step 36, 1.6% of a worst frame), the short fills (step 37, 1.1%),
-            the resolver checkpoint (step 38, 1.1%), the edge merge and span emitter (step 39, the walk
-            1.8% a span). Next: the walk's code layout against the 68030's instruction fetch.
+            the resolver checkpoint (step 38, 1.1%), the edge merge and span emitter (step
+            39, the walk 1.8% a span). Steps 35 to 39 took about 4% off a worst frame;
+            saving one field of a 9-field frame needs about 11% (DERIVED). The plan, in
+            order:
+            1. Profile the generated FLIGHT code in the worst streak frames (about 25%
+               of them, not yet broken down; one `perf_film --scene hyperspace` run,
+               captures 1 and 3, by routine and caller): a single hot routine is a
+               candidate for a native (its oracle and lockstep as usual; not one of the
+               edge emitter's routines, blocked in 2.3 above).
+            2. Then choose between that native and the walk's data-form rewrite: the
+               walk's lists and span list held as host pointers in registers, the
+               guest's variables ([2F1E], [2F20], [2F28], [2F44], [2F46]) written back
+               once a line or at an exit instead of once an edge, through the resolver
+               checkpoint's contract (`CKPT`, `sw_back`). Estimated 20 to 30% of the
+               walk, 7 to 10% of a worst frame (INFERRED); a large change, with new
+               plants and the full lockstep set.
+            Not planned: the walk's code layout for the 68030's 256-byte instruction
+            cache. Its hot path is several times the cache, so a layout moves the misses
+            around (step 39's blocks moved -36% to +26% with no layout aimed): a few
+            percent of the walk at most, undone by its next change (INFERRED).
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
             10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay
