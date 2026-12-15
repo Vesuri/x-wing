@@ -658,9 +658,7 @@ w2280D:	move.b	d0,d3
 	move.b	(0,a1,d7.w),d3
 	and.w	#$ff,d3
 	move.w	d3,($7ffe-$2f20,a3)
-	rol.w	#8,d0
-	rol.w	#1,d0
-	and.w	#$1ff,d0
+	lsr.w	#7,d0			; AX = (AX ROL 9) & 1FFh: AX >> 7
 	move.w	d0,($7ffe-$2f28,a3)
 	cmp.w	d4,d0
 	bcs	w228CE
@@ -1303,8 +1301,8 @@ w22E09:	IX	d3,$2fcc
 w22E1B:	move.w	d0,d7			; AH = AL (AH 0)
 	lsl.w	#8,d7
 	or.w	d7,d0
-	GETCH
-	beq	w22E3E
+	cmp.w	#$ff,d1			; CH 0
+	bls	w22E3E
 	sub.w	#$ff,d1
 	sub.w	#$ff,($7ffe-$2f28,a3)
 	PUSHW	#$22e2e-IPB
@@ -1318,14 +1316,11 @@ w22E1B:	move.w	d0,d7			; AH = AL (AH 0)
 w22E3E:	move.w	($7ffe-$2f44,a3),d6
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d3
-	move.w	d3,d7
-	lsr.w	#8,d7
-	cmp.b	d7,d0
+	cmp.b	(-1,a1,d7.w),d0		; BH: ES:[DI+1] (d7 kept: DI's index)
 	bne	w22E4D
 	tst.b	d0
 	bne	w22E95
-w22E4D:	IX	d6,0
-	sub.b	d1,(0,a1,d7.w)
+w22E4D:	sub.b	d1,(0,a1,d7.w)		; (every entry with d7 DI's index)
 	bcc	w22ECC
 	cmp.w	($7ffe-$2f48,a3),d6
 	beq	w22EBA
@@ -1339,9 +1334,7 @@ w22E5B:	move.w	d6,($7ffe-$2f44,a3)
 	beq	w22ECC
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d3
-	move.w	d3,d7
-	lsr.w	#8,d7
-	cmp.b	d7,d0
+	cmp.b	(-1,a1,d7.w),d0		; BH: ES:[DI+1] (d7 kept: DI's index)
 	bne	w22E4D
 	tst.b	d0
 	beq	w22E4D
@@ -1363,8 +1356,8 @@ w22E5B:	move.w	d6,($7ffe-$2f44,a3)
 	move.w	d3,d7			; CL = BH
 	lsr.w	#8,d7
 	move.b	d7,d1
-w22E95:	IX	d6,0
-	sub.b	d1,(0,a1,d7.w)
+	IX	d6,0			; (the other entries with d7 DI's index)
+w22E95:	sub.b	d1,(0,a1,d7.w)
 	bcc	w22F02
 	cmp.w	($7ffe-$2f48,a3),d6
 	beq	w22EC0
@@ -1377,9 +1370,7 @@ w22EA3:	move.w	d6,($7ffe-$2f44,a3)
 	add.w	d3,d2
 	IX	d6,0
 	move.w	(-1,a1,d7.w),d3
-	move.w	d3,d7
-	lsr.w	#8,d7
-	cmp.b	d7,d0
+	cmp.b	(-1,a1,d7.w),d0		; BH: ES:[DI+1] (d7 kept: DI's index)
 	bne	w22E4D
 	bra	w22E95
 w22EBA:	move.w	($7ffe-$2f4a,a3),d6

@@ -157,7 +157,8 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             normal flight (blocked, 2.3 above), the C2P 10%, the span sorts 6.8%. Taken: the
             VRAM marks once a line (perf-method step 35), the span sort's insertion by
             record size (step 36, 1.6% of a worst frame), the short fills (step 37, 1.1%),
-            the resolver checkpoint (step 38, 1.1%). Next: the walk's edge merge and span emitter.
+            the resolver checkpoint (step 38, 1.1%), the edge merge and span emitter (step 39, the walk
+            1.8% a span). Next: the walk's code layout against the 68030's instruction fetch.
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
             10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay
