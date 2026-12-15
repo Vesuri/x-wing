@@ -155,8 +155,8 @@ latest is 0.8, a beta (`docs/design.md`, "Release 0.7").
             walk 36% (edges about 19%, the span emitter about 18%), the edge emitter's
             routines (+1F7EF, +1F751, +1F88F, +1F934, +20873, +1FC72, +1EE40) 9%, none in
             normal flight (blocked, 2.3 above), the C2P 10%, the span sorts 6.8%. Taken: the
-            VRAM marks once a line (perf-method step 35). Next: the span sort's insertion
-            loop by record size, a short fill's path, then the walk's edge merge
+            VRAM marks once a line (perf-method step 35), the span sort's insertion by
+            record size (step 36, 1.6% of a worst frame). Next: a short fill's path, then the walk's edge merge
             and span emitter.
          2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
             cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64

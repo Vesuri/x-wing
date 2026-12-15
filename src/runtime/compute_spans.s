@@ -130,38 +130,37 @@ span_sort:
 .s0:	move.w	2(a3),d7		; key i
 	cmp.w	(a3),d7
 	bcc.s	.s3			; not below key i - 1: in place
+	; records i - 1 down to j moved up one place, a copy upwards in host memory (record
+	; j + 1 lies d3 below record j): a0 the source, a2 the target, each record's low
+	; byte; a4 key j, the keys moved with them; the word before KEYS (0) stops the scan
 	movea.l	d6,a0
+	addq.l	#1,a0			; record i - 1's low byte
+	movea.l	a3,a4			; key i - 1
 	cmp.w	#4,d3
-	bne.s	.r3
-	move.l	-3(a0),d0		; record i
-	bra.s	.r4
-.r3:	moveq	#0,d0
-	move.b	(a0),d0
+	bne.s	.t3
+	lea	-4(a0),a2		; record i
+	move.l	(a2),d0
+.l4:	move.w	(a4),2(a4)
+	move.l	(a0)+,(a2)+
+	cmp.w	-(a4),d7
+	bcs.s	.l4			; key j - 1 above key i: on
+	move.l	d0,(a2)			; record i to j's place
+	bra.s	.t9
+.t3:	lea	-3(a0),a2		; record i: its byte << 16 | its word
+	moveq	#0,d0
+	move.b	2(a2),d0
 	swap	d0
-	move.w	-2(a0),d0		; record i: its byte << 16 | its word
-.r4:	movea.l	a3,a4			; key j, j = i - 1
-.s1:	adda.l	d3,a0			; record j, moved to j + 1 (d3 below it)
-	cmp.w	#4,d3
-	bne.s	.m3
-	move.l	-3(a0),-7(a0)
-	bra.s	.m4
-.m3:	move.b	(a0),-3(a0)
-	move.w	-2(a0),-5(a0)
-.m4:	move.w	(a4),2(a4)
-	cmpa.l	#KEYS,a4
-	beq.s	.s2			; j = 0
-	cmp.w	-2(a4),d7
-	bcc.s	.s2			; key j - 1 not above key i
-	subq.l	#2,a4
-	bra.s	.s1
-.s2:	cmp.w	#4,d3			; record i to j's place
-	bne.s	.w3
-	move.l	d0,-3(a0)
-	bra.s	.w4
-.w3:	move.w	d0,-2(a0)
+	move.w	(a2),d0
+.l3:	move.w	(a4),2(a4)
+	move.b	(a0)+,(a2)+		; the word's low byte
+	move.b	(a0)+,(a2)+		; its high byte
+	move.b	(a0)+,(a2)+		; the record's byte
+	cmp.w	-(a4),d7
+	bcs.s	.l3			; key j - 1 above key i: on (short records)
+	move.w	d0,(a2)			; record i to j's place
 	swap	d0
-	move.b	d0,(a0)
-.w4:	move.w	d7,(a4)
+	move.b	d0,2(a2)
+.t9:	move.w	d7,2(a4)		; key i
 .s3:	addq.l	#2,a3
 	sub.l	d3,d6
 	addq.w	#1,d5
@@ -200,5 +199,6 @@ span_sort:
 .no:	moveq	#0,d7
 	rts
 
-	section	.bss,bss
+	section	.data,data		; (the stop and KEYS adjacent: one section)
+	dc.w	0			; the insertion's stop, before KEYS (no key below it)
 KEYS:	ds.w	NMAX
