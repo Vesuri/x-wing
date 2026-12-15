@@ -77,10 +77,13 @@ PLANTS = (
     ('a call\'s return word not pushed', '\tPUSHW\t#\\1-IPB\n\tbsr\tw22DDF', '\taddq.l\t#2,a2\n\tbsr\tw22DDF'),
     ('a resolver call\'s return word not pushed', '\tPUSHW\t#\\1-IPB\n\tbsr\t\\2', '\taddq.l\t#2,a2\n\tbsr\t\\2'),
     ('the fill one byte short', '\tbsr\thfill\n', '\tsubq.l\t#1,d7\n\tbsr\thfill\n'),
+    ('a short fill\'s second byte not written', '\tmove.b\td0,-(a0)\t\t; (the second)\n', '\tsubq.l\t#1,a0\n'),
+    ('a short fill\'s third byte not written', '\tmove.b\td0,-(a0)\t\t; (the third)\n', '\tsubq.l\t#1,a0\n'),
+    ('a four-byte fill taken short', '\tcmp.w\t#4,d1\n\tbcc.s\t.long\n', '\tcmp.w\t#5,d1\n\tbcc.s\t.long\n'),
     ('the line\'s marks not flushed', '\tbsr\tsw_flush\t\t; the line\'s marks\n', '\n'),
     ('the marks not flushed at an exit', '\tbsr\tsw_flush\t\t; a walk\'s exit: its line\'s marks so far\n', '\n'),
-    ('the marks\' first byte not lowered by a fill', '\tmove.l\td2,sw_vlo\t\t; (the fill\'s first byte)\n', '\n'),
-    ('the marks\' end not raised by a fill', '\tmove.l\td3,sw_vhi\t\t; (the fill\'s end)\n', '\n'),
+    ('the marks\' first byte not lowered by a fill', '\tmove.l\td7,sw_vlo\t\t; (the fill\'s first byte)\n', '\n'),
+    ('the marks\' end not raised by a fill', '\tmove.l\td7,sw_vhi\t\t; (the fill\'s end)\n', '\n'),
     ('the marks\' first byte not lowered by a copy', '\tmove.l\td2,sw_vlo\t\t; (the copy\'s first byte)\n', '\n'),
     ('the marks\' end not raised by a copy', '\tmove.l\ta0,sw_vhi\t\t; (the copy\'s end)\n', '\n'),
     ('the line\'s marks not marked', '\tjsr\trt_vram_mark\n\tmovem.l\t(sp)+,d6-d7/a0\n\tmove.l\t#$10000,sw_vlo\n', '\tmovem.l\t(sp)+,d6-d7/a0\n\tmove.l\t#$10000,sw_vlo\n'),
@@ -368,7 +371,8 @@ def synthetic(hs, loops):
     """Handled cases on recorded states: the first line with either span
     list's pointer ([2F46h], [2F44h]) at the buffer's end [2F48h] (the wraps to
     [2F4Ah], in no recorded run), the first line drawn again on the spans it wrote,
-    the lists' end inside them (the input list's wrap inside a same-colour run, +22E95) and with the background row [2F34h] 10h on (its
+    the line's screen offset [2F32h] at FEC0h and FF00h (its fills ending at 10000h and
+    wrapping), the lists' end inside them (the input list's wrap inside a same-colour run, +22E95) and with the background row [2F34h] 10h on (its
     steps of 140h leave AF clear in every recorded run); the call at +22C95 (in no
     recorded run), from the first of the original's states at +22C46 (entry 3) whose
     top surface [2F38h] is not FFFFh and whose stack [2F36h] is not empty, with BX the
@@ -387,6 +391,14 @@ def synthetic(hs, loops):
                        (0x2F44, 'the input span list at its end')):
         b = bytearray(ram)
         put(b, ds + off, end)
+        out.append((label, 1, O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
+    # the line's screen offset [2F32h] near the segment's end (in no recorded run: a
+    # line starts at 199 * 140h at most): a line ending at 10000h, and one past it
+    # (its fills wrapping at FFFFh)
+    for base, label in ((0xFEC0, 'the line ending at 10000h'),
+                        (0xFF00, 'the line past FFFFh')):
+        b = bytearray(ram)
+        put(b, ds + 0x2F32, base)
         out.append((label, 1, O.CapturedRAM(bytes(b), ram.captured_bytes, ram.holes), dict(regs)))
     # the line drawn again (+22E95's wrap inside a same-colour run): the spans the
     # original's line wrote from [2F46h] as the input list at [2F44h], every span

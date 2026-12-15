@@ -1441,29 +1441,51 @@ sw_s22EFE:
 ; at FFFFh writes A0000h + FFFFh and B0000h (docs/x86-notes.md). d7 a0 a4 a5
 ; clobbered.
 sw_fill:
-	moveq	#0,d7
-	move.w	d1,d7
+	tst.w	d1
 	beq	.done
-	movem.l	d2-d3,-(sp)
-	moveq	#0,d2
-	move.w	d6,d2			; DI
-	move.l	d2,d3
-	add.l	d7,d3
-	cmp.l	#$10000,d3
-	bhi	.wrap
-	cmp.l	sw_vlo,d2		; the line's marks (sw_flush): [DI, DI + CX)
-	bcc.s	.lo
-	move.l	d2,sw_vlo		; (the fill's first byte)
-.lo:	cmp.l	sw_vhi,d3
-	bls.s	.hi
-	move.l	d3,sw_vhi		; (the fill's end)
-.hi:
+	moveq	#0,d7
+	move.w	d6,d7			; DI
 	movea.l	a6,a0
 	suba.l	#$a0000-1,a0
-	suba.l	d2,a0			; one past DI's byte (the bytes go down)
+	suba.l	d7,a0			; one past DI's byte (the bytes go down)
+	cmp.l	sw_vlo,d7		; the line's marks (sw_flush): [DI, DI + CX)
+	bcc.s	.lo
+	move.l	d7,sw_vlo		; (the fill's first byte)
+.lo:	add.w	d1,d7			; DI + CX
+	bcs.s	.c			; at or past 10000h
+.e:	cmp.l	sw_vhi,d7
+	bls.s	.hi
+	move.l	d7,sw_vhi		; (the fill's end)
+.hi:	move.w	d7,d6			; DI + CX (read only at the stops +22E8B and +22EFE,
+					; which a fill cannot reach: DS below 9000h keeps
+					; DS:[CEE0h] off the screen)
+	cmp.w	#4,d1
+	bcc.s	.long
+	move.b	d0,-(a0)		; one to three bytes
+	subq.w	#1,d1
+	beq.s	.done
+	move.b	d0,-(a0)		; (the second)
+	subq.w	#1,d1
+	beq.s	.done
+	move.b	d0,-(a0)		; (the third)
+	clr.w	d1
+.done:	rts
+.c:	bne.s	.wrap			; past 10000h
+	move.l	#$10000,d7		; (ends at 10000h: a line's fill, past the frame)
+	bra.s	.e
+.long:	movem.l	d2-d3,-(sp)
+	moveq	#0,d7
+	move.w	d1,d7
 	bsr	hfill
-	bra	.next
-.wrap:	bsr	sw_mark			; past FFFFh: marked at once
+	movem.l	(sp)+,d2-d3
+	clr.w	d1
+	rts
+.wrap:	movem.l	d2-d3,-(sp)		; past FFFFh: marked at once, a word at a time
+	moveq	#0,d2
+	move.w	d6,d2			; DI
+	moveq	#0,d7
+	move.w	d1,d7
+	bsr	sw_mark
 	move.w	d7,d3
 	lsr.w	#1,d3
 	bcc	.w3
@@ -1476,10 +1498,10 @@ sw_fill:
 	move.b	d0,-1(a0)
 	addq.w	#2,d2
 .w3:	dbf	d3,.w2
-.next:	movem.l	(sp)+,d2-d3
+	movem.l	(sp)+,d2-d3
 	add.w	d1,d6
 	clr.w	d1
-.done:	rts
+	rts
 
 ; MOVSB, REP MOVSW from [4F15h]:SI (sw_bg16) to A000h:DI, CX bytes (d1.w): DI
 ; and SI + CX, CX 0, the bytes marked. A word at offset FFFFh reads or writes
