@@ -5,7 +5,8 @@ next, with its fields, its cycle units, the shares of the scanline walk
 (src/runtime/compute_walk.s), the C2P, the generated FLIGHT code, the VRAM write tracking
 and the span sorts (src/runtime/compute_spans.s), and the walk's counts: lines (visits of
 w22780), spans emitted (w22DDF), fills (sw_fill) and background copies (sw_copy). The
-first capture's start field is read from OUT/gdb.log's CAPTURE lines.
+capture's start field is read from OUT/gdb.log's CAPTURE lines. Captures may be missing (a
+run that kept only some, for the disk): a frame across a missing one is left out.
 
     tools/perf_frames.py OUT [--elf amiga/out/XWing.elf] [--min-spans N]
 
@@ -33,9 +34,8 @@ def main():
     args = ap.parse_args()
     ends = [int(m) for m in re.findall(r"CAPTURE \d+ end field (\d+)", (args.out / "gdb.log").read_text())]
     caps = sorted(args.out.glob("profile-*.bin"), key=lambda p: int(p.stem.split("-")[1]))
-    if not ends or len(caps) != len(ends):
-        sys.exit("perf_frames: no CAPTURE lines or captures missing (--keep-capture)")
-    start = ends[0] - 100
+    if not ends or not caps or any(int(p.stem.split("-")[1]) > len(ends) for p in caps):
+        sys.exit("perf_frames: no CAPTURE lines or no captures (--keep-capture)")
     syms = sorted(P.symbols("m68k-amiga-elf-objdump", args.elf))
     addrs = [a for a, _ in syms]
     by = {n: a for a, n in syms}
@@ -58,8 +58,11 @@ def main():
         return {"compute_walk.s": "walk", "compute_spans.s": "spans"}.get(src.get(n), "other")
 
     fields = []
+    where = []  # each field's (capture, field number)
     for cap in caps:
-        for cycles, idle, pcs, cost in P.decode(cap)["fields"]:
+        k = int(cap.stem.split("-")[1])
+        for j, (cycles, idle, pcs, cost) in enumerate(P.decode(cap)["fields"]):
+            where.append((k, ends[k - 1] - 100 + j))
             pcs = np.asarray(pcs)
             u, inv = np.unique(pcs, return_inverse=True)
             g = Counter()
@@ -70,7 +73,7 @@ def main():
     print("field  len   Mcyc  walk%  c2p%  FLT%  vram% spans%  lines  spans  fills copies")
     sel = []
     for a, b in zip(marks, marks[1:]):
-        if b == a:
+        if b == a or where[b][1] - where[a][1] != b - a:  # (a missing capture between)
             continue
         cy = sum(fields[i][0] for i in range(a, b))
         g, c = Counter(), Counter()
@@ -78,7 +81,7 @@ def main():
             g.update(fields[i][1])
             c.update(fields[i][2])
         pct = {k: 100 * g[k] / cy for k in ("walk", "c2p", "FLT", "vram", "spans")}
-        print(f"{start + a:5d} {b - a:4d} {cy / 1e6:6.2f} {pct['walk']:6.1f} {pct['c2p']:5.1f} {pct['FLT']:5.1f} "
+        print(f"{where[a][1]:5d} {b - a:4d} {cy / 1e6:6.2f} {pct['walk']:6.1f} {pct['c2p']:5.1f} {pct['FLT']:5.1f} "
               f"{pct['vram']:5.1f} {pct['spans']:5.1f} {c['w22780']:6d} {c['w22DDF']:6d} {c['sw_fill']:5d} {c['sw_copy']:6d}")
         if args.min_spans is not None and c["w22DDF"] >= args.min_spans and b - a < 20:
             sel.append((cy, g["walk"], g["vram"], c["w22DDF"]))
