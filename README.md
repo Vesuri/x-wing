@@ -11,11 +11,11 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.8 (11.12.2026), a beta**.
+Current Amiga release: **0.9 (15.12.2026), a beta**.
 
-## What to expect from 0.8
+## What to expect from 0.9
 
-0.8 is a beta: it runs the whole game, with music, sound effects and speech, and is
+0.9 is a beta: it runs the whole game, with music, sound effects and speech, and is
 partly optimized. What it needs now is play on more machines and more of the game than
 the tests reach.
 

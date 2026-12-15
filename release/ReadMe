@@ -125,6 +125,12 @@
 
  History:
  --------
+ version 0.9 (15.12.2026):
+ - faster with nebulae and explosions in view
+ - faster in the jump to and from hyperspace
+ - music: drum hits and melody notes that were sometimes left out now
+   play
+
  version 0.8 (11.12.2026):
  - faster with nebulae in view
  - music: notes start right on the beat, and the percussion and a few
