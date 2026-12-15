@@ -54,6 +54,12 @@
 
 	include	"equates.i"
 
+; the checkpoint's fields from sw_ck (the bss below)
+CK_ST	equ	32
+CK_LOGP	equ	40
+CK_X	equ	44
+CK_36	equ	46
+
 	xdef	rt_hle_span_walk
 	xref	rt_vram_mark
 	xref	rt_stop_unknown
@@ -86,10 +92,14 @@ CALLE	macro
 	PUSHW	#\1-IPB
 	bsr	w22DDF
 	endm
-; a resolver call site, exit \1 (sw_back): the registers, SP, the host stack,
-; the stack's top [2F36h] and count [2F3Dh], the four guest words below SP (the
-; resolver pushes at most its two return words, DI and BX) as here, the write
-; log empty
+; a resolver call site, exit \1 (sw_back): the registers, SP (the host stack),
+; the four guest words below SP (the resolver pushes at most its two return
+; words, DI and BX) as here, the write log empty. a0 is dead at every site (the
+; resolver clobbers it). The stack's top [2F36h] only at exit 4 (CKPT4): the
+; plane test lies in sw_r1, which never writes it or the count [2F3Dh], and sw_r0
+; writes both after its last sw_r1 call, so only exit 4's call to sw_r1 after
+; sw_r0 can meet the test with them changed. The count is 0 there (+22C69's
+; MOV [2F3Dh],0 is the only way to +22C95), so sw_back clears it
 ; +2269C, +2274E: the records from \1 to \2 (\3 bytes, the pointer at \4) sorted
 ; (span_sort, src/runtime/compute_spans.s): AX BX DI as the original's last pass
 ; leaves them, DH 0; a list it declines stops loudly at \5
@@ -109,14 +119,16 @@ SORT	macro
 	and.w	#$00ff,d2		; DH 0
 	endm
 CKPT	macro
-	move.w	#\1,sw_ckx
-	movem.l	d0-d3/d6/a2/a4,sw_ck
-	move.l	1(a2),sw_ckst
-	move.l	5(a2),sw_ckst+4
-	move.l	sp,sw_cksp
-	move.w	($7ffe-$2f36,a3),sw_ck36
-	move.b	($7fff-$2f3d,a3),sw_ck3d
-	move.l	#sw_logbuf,sw_logp
+	lea	sw_ck,a0
+	movem.l	d0-d3/d6/a2/a4/sp,(a0)
+	move.l	1(a2),CK_ST(a0)
+	move.l	5(a2),CK_ST+4(a0)
+	move.w	#\1,CK_X(a0)
+	move.l	#sw_logbuf,CK_LOGP(a0)
+	endm
+CKPT4	macro
+	CKPT	4
+	move.w	($7ffe-$2f36,a3),CK_36(a0)
 	endm
 ; call the resolver's \2, its return word the offset \1 in FLIGHT.OVL
 CALLR	macro
@@ -1142,7 +1154,7 @@ w22C87:	cmp.w	#2,($7ffe-$2f36,a3)
 	move.w	d5,d7
 	cmp.w	#-1,d7
 	beq	w227D4
-w22C95:	CKPT	4
+w22C95:	CKPT4
 	CALLR	$22c98,sw_r0
 	move.w	d0,d3			; BX = AX
 	move.b	#$ff,($7fff-$2f3d,a3)
@@ -1989,7 +2001,6 @@ sw_log:	move.l	a4,-(sp)
 ; the plane test met: the writes undone, the state at the checkpoint's call
 ; site, out at that exit
 sw_back:
-	movea.l	sw_cksp,sp
 	movea.l	sw_logp,a0
 	bra.s	.t
 .u:	subq.l	#6,a0
@@ -1997,12 +2008,16 @@ sw_back:
 	move.b	4(a0),(a4)
 .t:	cmpa.l	#sw_logbuf,a0
 	bne.s	.u
-	movem.l	sw_ck,d0-d3/d6/a2/a4
-	move.l	sw_ckst,1(a2)
-	move.l	sw_ckst+4,5(a2)
-	move.w	sw_ck36,($7ffe-$2f36,a3)
-	move.b	sw_ck3d,($7fff-$2f3d,a3)
-	move.w	sw_ckx,d7
+	lea	sw_ck,a0
+	movem.l	(a0),d0-d3/d6/a2/a4/sp
+	move.l	CK_ST(a0),1(a2)
+	move.l	CK_ST+4(a0),5(a2)
+	move.w	CK_X(a0),d7
+	cmp.w	#4,d7
+	bne.s	.n4
+	move.w	CK_36(a0),($7ffe-$2f36,a3)	; (exit 4 only: CKPT4)
+	clr.b	($7fff-$2f3d,a3)		; (0 at +22C95: CKPT4)
+.n4:
 	subq.w	#1,d7
 	beq.s	sw_x1
 	subq.w	#1,d7
@@ -2096,13 +2111,11 @@ sw_okmcb:	ds.l	1		; and the MCB's bytes 1 to 4 then
 sw_oksig:	ds.b	1		; and its signature
 sw_bgseg:	ds.w	1
 sw_entry:	ds.w	1
-sw_ckx:	ds.w	1		; the checkpoint: its exit
-sw_ck36:	ds.w	1		; [2F36h]
-sw_ck3d:	ds.b	1		; [2F3Dh]
 	cnop	0,4
-sw_ck:	ds.l	7		; d0-d3 d6 a2 a4
-sw_cksp:	ds.l	1		; the host stack
-sw_ckst:	ds.l	2		; the guest's 8 bytes below SP
-sw_logp:	ds.l	1		; the write log's end
+sw_ck:	ds.l	8		; the checkpoint: d0-d3 d6 a2 a4 sp
+	ds.l	2		; CK_ST: the guest's 8 bytes below SP
+sw_logp:	ds.l	1		; CK_LOGP: the write log's end
+	ds.w	1		; CK_X: its exit
+	ds.w	1		; CK_36: [2F36h] (exit 4)
 sw_logbuf:	ds.b	6*64		; address, byte, pad
 sw_logend:
