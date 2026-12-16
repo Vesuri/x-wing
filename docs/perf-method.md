@@ -154,6 +154,70 @@ hold the reasons behind them. The steps and their gate are in the
     over all 243 intervals median 17.3 ms, mean 19.0 ms. The window's intervals above
     16.0 ms are the 386's work, not the wait (INFERRED).
 
+### Full intro timing
+
+Run the pinned Sound Blaster DOS reference and the named PAL Amiga presets with
+`FASTYES.CFG`. Start in the repository with `. amiga/env.sh` and a fresh generation
+(`make gen-fresh`). Choose new output directories for each run.
+
+```sh
+nice -n 10 python3 tools/frame_interval.py --intro
+nice -n 10 python3 tools/perf_film.py tmp/intro-040 --scene intro-full --cpu 68040 --intro-image tmp/intro-image
+nice -n 10 python3 tools/perf_film.py tmp/intro-030 --scene intro-full --cpu 68030 --intro-image tmp/intro-image
+nice -n 10 python3 tools/frame_interval.py --intro --trace ref/dosbox/runs/INTRO_RUN/trace \
+    --amiga tmp/intro-040 --amiga tmp/intro-030
+```
+
+`INTRO_RUN` is the `intro-...` run named by the first command. Both fixtures must
+reach FRONTEND.OVL+01C82 (`m02i-intro-played`). The analysis checks all 7,608
+copy returns at +0E602 and +0E654 in order. DOS calls within 5 ms of a frame's
+first return share that frame. The Amiga uses the corresponding first-return
+ordinals even when work on the two halves spreads over multiple fields. The
+report includes scene durations, frame medians and p95s, gaps between scenes and
+I/O fields within the gaps, using 20 ms per Amiga PAL field. Use `--mmu-off` and
+`--cpu-frequency 40000000` in separate 040 control runs with the same image.
+
+The isolated image uses the translator's diagnostic hooks before and after the
+two copy calls. It buffers copy stamps, copper-list handoffs, Sound Blaster
+requests and six screen/palette samples. GDB dumps them at the endpoint. Each
+paired PNG shows guest VRAM and DAC at the last copy return for its frame.
+`intro-report.json` also gives the next display handoff whose queued copy count
+reaches that frame, including the queue and show fields. These are separate from
+the selected VRAM images, since the field task may publish during guest draws.
+
+DOS sound snapshots at ADLIB_W.IMS+05632 hold the programmed sample bytes before
+DMA. The report pairs Sound Blaster requests by length and FNV-1a hash of the
+unsigned PCM, including clips later interrupted. Repeated identities are paired
+in order with preference for the nearest picture position. It reports unpaired
+cues, nominal overlaps from length/rate and which Amiga requests displaced the
+previous DSP timer. The cue offset compares device request time against the same
+DOS picture anchor on each machine. A negative delta means the Amiga requested
+the sample earlier relative to the picture. Paula's queued playback can start
+later than its request. These traces include digitized effects as well as speech.
+
+For routine attribution, add `--mmu-off --intro-profile` to a separate 030 run.
+It takes a 100-field instruction profile after each of the six spot checks and
+writes `profile-frame-*.txt`. Price copies on the exact 040 with the PAL beam
+brackets already in the unprofiled trace (`copy_ms_per_frame` in the report).
+These brackets include the diagnostic call overhead and any interrupt that
+preempted the copy. The report excludes frames with inconsistent beam brackets
+from copy-cost averages and counts the rejected brackets. It uses the field
+stamps for cadence. Keep the profile run and all original-derived files in the
+ignored output directories.
+
+The fixture's first 040 survey matched all 43 DOS sample requests by payload and
+found one extra Amiga request. The six checkpoint pairs show the same shots. Five
+pairs have identical pixels and all six palettes match. The credits averaged
+38.1 ms inside the two copy calls out of 153.6 ms per animation frame (MEASURED,
+one 040 survey, 1,187 frames). The bracket covers the whole compare-and-copy call.
+
+The survey took 361.45 s on DOS, 375.38 s on `a1200-030` and 490.94 s on
+`a1200-040` from the first LucasArts copy to `m02i`. The MMU-off 040 took
+472.02 s with the same diagnostic image, with 14.74 s of the difference in the
+credits. Keeping the MMU and setting 40 MHz took 491.46 s (MEASURED, one run per
+arm). All four Amiga timing arms matched the DOS copy stream. The six 030
+instruction profiles each accounted for 100 PAL fields.
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per

@@ -1,0 +1,106 @@
+/* Diagnostic buffers dumped at m02i. No host calls while the intro runs. */
+#include "observer.h"
+#include "intro_shots.h"
+#include "amiga_platform.h"
+#include "runtime.h"
+
+#define MAX_COPIES 8192
+#define MAX_SHOWS 8192
+#define MAX_SAMPLES 128
+#define PIXELS 64000
+#define PALETTE 768
+
+struct stamp { uint32_t field, beam; };
+struct copy { struct stamp begin, end; uint16_t io, site; };
+struct shown { uint32_t serial, queued, field, copy; };
+struct sample { uint32_t field, bytes, rate, replaced, hash_hi, hash_lo; };
+
+volatile uint32_t intro_copy_count, intro_show_count, intro_sample_count, intro_shot_count;
+volatile uint32_t intro_observer_error;
+struct copy intro_copies[MAX_COPIES];
+struct shown intro_shows[MAX_SHOWS];
+struct sample intro_samples[MAX_SAMPLES];
+uint8_t intro_screens[sizeof intro_shot_calls / sizeof *intro_shot_calls][PIXELS + PALETTE];
+
+static struct stamp copy_begin;
+static uint32_t pending_site, queued_field, queued_copy, queued_serial;
+
+static struct stamp stamp(void)
+{
+    struct stamp s;
+    do {
+        s.field = amiga_frames;
+        s.beam = *(volatile const uint32_t *)0xdff004;
+    } while (s.field != amiga_frames);
+    return s;
+}
+
+/* The profile fixture stops at this seam in its own run only. */
+void __attribute__((noinline)) intro_profile_mark(void)
+{
+    __asm__ volatile("" : : : "memory");
+}
+
+void intro_copy_point(uint32_t point)
+{
+    struct stamp now = stamp();
+    if (point < 2) {
+        if (pending_site) intro_observer_error |= 1;
+        copy_begin = now;
+        pending_site = point + 1;
+        return;
+    }
+    uint32_t n = intro_copy_count;
+    if (n == MAX_COPIES || point - 1 != pending_site) {
+        intro_observer_error |= 1;
+        return;
+    }
+    intro_copies[n] = (struct copy){copy_begin, now, (uint16_t)amiga_io_frames, (uint16_t)(point - 2)};
+    intro_copy_count = ++n;
+    pending_site = 0;
+    uint32_t shot = intro_shot_count;
+    if (shot >= sizeof intro_shot_calls / sizeof *intro_shot_calls || n != intro_shot_calls[shot]) return;
+
+    const uint8_t *window = rt_guest - 0xa0000;
+    for (uint32_t i = 0; i < PIXELS; ++i) intro_screens[shot][i] = window[-(int32_t)i];
+    for (uint32_t i = 0; i < PALETTE; ++i) intro_screens[shot][PIXELS + i] = rt_dac[i];
+    intro_shot_count = shot + 1;
+    intro_profile_mark();
+}
+
+void intro_display_queue(uint32_t serial)
+{
+    queued_serial = serial;
+    queued_field = amiga_frames;
+    queued_copy = intro_copy_count;
+}
+
+void intro_display_show(uint32_t serial)
+{
+    uint32_t n = intro_show_count;
+    if (n == MAX_SHOWS || serial != queued_serial) {
+        intro_observer_error |= 2;
+        return;
+    }
+    intro_shows[n] = (struct shown){serial, queued_field, amiga_frames, queued_copy};
+    intro_show_count = n + 1;
+}
+
+void intro_sample(uint32_t field, uint32_t linear, uint32_t bytes, uint32_t rate, uint32_t replaced)
+{
+    uint32_t n = intro_sample_count;
+    if (n == MAX_SAMPLES) {
+        intro_observer_error |= 4;
+        return;
+    }
+    /* The DSP has already accepted the block. Hash its original unsigned bytes,
+     * like the DOS observer, before the guest can reuse the buffer. */
+    const uint8_t *src = rt_guest - linear;
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    for (uint32_t i = 0; i < bytes; ++i) {
+        hash ^= *src--;
+        hash = (hash << 40) + hash * 435u;
+    }
+    intro_samples[n] = (struct sample){field, bytes, rate, replaced, (uint32_t)(hash >> 32), (uint32_t)hash};
+    intro_sample_count = n + 1;
+}

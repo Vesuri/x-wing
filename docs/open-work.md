@@ -192,6 +192,7 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       488.3 s and the 030 preset 373.5 s. The 040 figures below are from the production
       image. The buffered timing build reproduced the ranking on the 040 and supplied
       the 030 control. Durations run from the first to the last matched frame in each shot.
+      Use the [full intro timing fixtures](perf-method.md#full-intro-timing) for new comparisons.
 
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
@@ -202,21 +203,6 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.2 | 7.1 |
       | Rolling credits | 2332–3518 | 121.4 | 181.9 | 120.5 |
 
-      1. Make the timing comparison repeatable. Add an intro mode to the timing
-         fixtures in `tools/frame_interval.py` and `tools/perf_film.py`. Use both
-         copy-return sites (FRONTEND.OVL+0E602 and +0E654) and stop at +01C82.
-         Group passes less than 5 ms from the first pass on DOS and use the same
-         ordered calls as Amiga anchors. Check the call sequence
-         and the endpoint in both runs. Buffer Amiga stamps through the measured window
-         and dump them afterwards. Record scene duration, median and p95 frame interval,
-         time between shots and picture-to-speech offset at matching cues. Pair Sound
-         Blaster starts by sample identity and record overlaps or missing cues. Keep a
-         few matched screen and palette captures to verify the shot boundaries and
-         relate the copy stamps to frames actually shown. Use the named PAL presets
-         for timing. Compare the 040 with only its MMU setting changed, then vary its
-         configured 25 MHz clock in a separate control if needed. Use instruction
-         profiles on the supported 030 profiling build to locate routines and beam
-         brackets on the exact 040 preset to price them there.
       2. Check the shared screen-copy path first. The credits issue 1,187 updates of
          200×200 at x=60 (MEASURED, DOS rectangle probe). The caller splits each into
          two copies at the 100-line boundary. `screen_compare` accepts width 320 only,

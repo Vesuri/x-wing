@@ -14,6 +14,9 @@ extern "C" {
 #include "amiga_platform.h"
 #include "fm_paula.h"
 #include "palette_copper.h"
+#ifdef XWING_INTRO_TIMING
+#include "observer.h"
+#endif
 }
 #include "XWing.h"
 #include "Audio.h"
@@ -88,9 +91,15 @@ volatile uint16_t amiga_display_line = 0;
 // Audit seams: queue snapshot before re-enabling interrupts, and actual
 // handoff after updating the shown-frame metadata. Neither runs guest code.
 void __attribute__((noinline)) amiga_display_queued(uint32_t serial) {
+#ifdef XWING_INTRO_TIMING
+    intro_display_queue(serial);
+#endif
     __asm__ volatile("" : : "r"(serial) : "memory");
 }
 void __attribute__((noinline)) amiga_display_shown(uint32_t serial) {
+#ifdef XWING_INTRO_TIMING
+    intro_display_show(serial);
+#endif
     __asm__ volatile("" : : "r"(serial) : "memory");
 }
 }

@@ -15,4 +15,7 @@ FLIGHT.OVL,0x25a57,flight_cell_run,code,MEASURED,"self-modified run of mov byte 
 FRONTEND.OVL,0x1808c,frontend_mouse_poll,code,MEASURED,"INT 33h AX=0003h in the frontend's busy loops (milestone site `menu` is the next instruction)"
 FRONTEND.OVL,0x7f54a,crawl_draw,code,DERIVED,"the crawl's draw callback, calling the scaled bitmap row for each visible text line"
 FRONTEND.OVL,0x7fb5e,crawl_scaled_row,code,MEASURED,"335C:000E; DOSBox-X snapshots of the intro's scaled text rows (tools/native_entries.py crawl-row)"
+FRONTEND.OVL,0x0e602,screen_copy_top_return,code,MEASURED,"Return from compare-and-copy for the part above row 100 (tools/frame_interval.py --intro)"
+FRONTEND.OVL,0x0e654,screen_copy_bottom_return,code,MEASURED,"Return from compare-and-copy for the part from row 100 (tools/frame_interval.py --intro)"
+ADLIB_W.IMS,0x05632,sb_dma_programmed,code,DERIVED,"After unmasking channel 1, BX is offset, DL is page and CX is count minus one (tools/frame_interval.py --intro)"
 FLIGHT.OVL,0x1b7d0,flight_mouse_poll,code,MEASURED,"INT 33h AX=0003h once per flight frame (milestone site `frame` is the next instruction)"

@@ -57,6 +57,13 @@ intervals of 16 and 17 fields followed (MEASURED: the field of every plat_presen
 5 fields before the scene). The intro's pace differs from run to run, so a field mark
 (--scene at) can miss the scene.
 
+--scene intro-full: play through m02i on the named PAL preset for --cpu (68030 or
+68040). Buffer guest-copy and display stamps, Sound Blaster requests and six
+screens. --intro-image DIR builds or reuses an isolated diagnostic image.
+--mmu-off changes only that setting. --cpu-frequency HZ is a separate control.
+--intro-profile captures the same spots with the supported 030 MMU-off profiler.
+Use tools/frame_interval.py --intro --amiga OUT to compare the traces.
+
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
 mark is the first call of the bitmap zoomer's draw. The frames are the next FRAMES
 visits to that draw (default 30), from the large logo down.
@@ -292,9 +299,9 @@ def check_emulator() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--exe", type=Path, default=ROOT / "amiga/out/XWing.exe")
-    ap.add_argument("--elf", type=Path, default=ROOT / "amiga/out/XWing.elf")
-    ap.add_argument("--scene", choices=SCENES, default="film")
+    ap.add_argument("--exe", type=Path)
+    ap.add_argument("--elf", type=Path)
+    ap.add_argument("--scene", choices=(*SCENES, "intro-full"), default="film")
     ap.add_argument("--frames", type=int)
     ap.add_argument("--at", type=int, help="--scene at: the field the window starts at (the first frame from it)")
     ap.add_argument("--mark", type=int, help="--scene fire: the mark's field instead of 10,700 (with --frames 0 "
@@ -308,7 +315,29 @@ def main() -> int:
     ap.add_argument("--keep-capture", action="store_true",
                     help="keep the instruction capture for profile analysis or cost calibration")
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--intro-image", type=Path, help="isolated image directory for --scene intro-full")
+    ap.add_argument("--intro-profile", action="store_true", help="capture intro profiles on the 030 without MMU")
+    ap.add_argument("--mmu-off", action="store_true", help="disable only the intro preset's MMU")
+    ap.add_argument("--cpu-frequency", type=int, help="override only the intro preset's CPU frequency in Hz")
     args = ap.parse_args()
+    if args.scene == "intro-full":
+        if args.cpu not in {"68030", "68040"}:
+            ap.error("--scene intro-full requires --cpu 68030 or 68040")
+        if args.cpu_frequency is not None and (args.cpu_frequency <= 0 or args.mmu_off):
+            ap.error("--cpu-frequency must be positive and is a separate control from --mmu-off")
+        if args.intro_profile and (args.cpu != "68030" or not args.mmu_off or args.no_profile):
+            ap.error("--intro-profile requires --cpu 68030 --mmu-off and enables profiling")
+        if any(v is not None for v in (args.exe, args.elf, args.frames, args.at, args.mark, args.captures)) or args.display_trace:
+            ap.error("--scene intro-full uses its own image and frame settings")
+        from intro_amiga import capture
+        try:
+            return capture(args, check_emulator(), share())
+        except ValueError as error:
+            sys.exit(str(error))
+    if args.intro_image or args.intro_profile or args.mmu_off or args.cpu_frequency is not None:
+        ap.error("intro timing controls require --scene intro-full")
+    args.exe = args.exe or ROOT / "amiga/out/XWing.exe"
+    args.elf = args.elf or ROOT / "amiga/out/XWing.elf"
     scene = SCENES[args.scene]
     if args.mark is not None:
         if args.scene != "fire":

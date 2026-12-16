@@ -70,6 +70,16 @@ ifneq ($(PLANT_FADE),)
 CCFLAGS += -DXWING_PLANT_FADE
 endif
 
+# Intro timing observer, built in its own directory by tools/intro_amiga.py.
+ifneq ($(INTRO_TIMING),)
+CCFLAGS += -DXWING_INTRO_TIMING -I"$(REPO)/tools/intro-timing" -I"$(INTRO_TIMING)"
+OBJECTS += obj/intro_observer.o obj/intro_hook.o
+obj/intro_observer.o: $(REPO)/tools/intro-timing/observer.c $(INTRO_TIMING)/intro_shots.h | obj
+	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -c -o $@ $<
+obj/intro_hook.o: $(REPO)/tools/intro-timing/hook.s | obj
+	$(VASM) $(VASMFLAGS) -o $@ $<
+endif
+
 # The Sound Blaster build (P10, translator/image.py's default driver ADLIB_W.IMS; owner,
 # 2026-11-27: the AdLib setup is no longer supported):
 # the speech player's Chip blocks (Audio.cpp, sb_play.c, sb_cache.c).
@@ -112,6 +122,9 @@ endif
 # reads it, and objdump -S takes minutes on every link.
 LISTING ?=
 ifneq ($(RELEASE),)
+ifneq ($(INTRO_TIMING),)
+$(error Intro timing is a diagnostic build)
+endif
 CCFLAGS += -DXWING_RELEASE
 LISTING =
 endif

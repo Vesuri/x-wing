@@ -21,6 +21,9 @@
 #include "amiga_platform.h"
 #include "FileDate.h"
 #include "file_buffer.h"
+#ifdef XWING_INTRO_TIMING
+#include "observer.h"
+#endif
 #ifdef XWING_REPLAY
 #include "replay_clocks.h"
 uint8_t replay_vga_status(void);
@@ -767,6 +770,9 @@ uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
     if (dsp_bit < 0) {
         rt_stop("DSP block without a CIA-B timer for its end (linear, length)", linear, length);
     }
+#ifdef XWING_INTRO_TIMING
+    uint32_t start_field = amiga_frames;
+#endif
     amiga_audio_sb_block(linear, length, rate);
     /* length * E-clock / rate in 32 bits (no libgcc): exact up to 65535 Hz */
     uint32_t eclock = amiga_ntsc ? ECLOCK_NTSC : ECLOCK_PAL, div = rate ? rate : 1, shift = 0;
@@ -783,6 +789,9 @@ uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
     dsp_left = ticks;
     dsp_load();
     Enable();
+#ifdef XWING_INTRO_TIMING
+    intro_sample(start_field, linear, length, rate, dropped);
+#endif
     return dropped;
 #endif
 }

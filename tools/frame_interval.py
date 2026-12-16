@@ -8,6 +8,7 @@ stretch's frame count, median and mean interval and the median over all of them.
 
     tools/frame_interval.py m17-combat-film [--site frame] [--from SNAPSHOT]
     tools/frame_interval.py --trace ref/dosbox/runs/NAME/trace   (a run already made)
+    tools/frame_interval.py --intro [--trace TRACE] [--amiga OUT ...]
 
 --site: a MODULE+HEX or a tools/reference.py site alias (frame: FLIGHT's frame label);
 --from 0: only the frames from the milestone's first snapshot to its last (its meter
@@ -25,6 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'tools'))
 import reference  # noqa: E402
 import seeds  # noqa: E402
+import intro_timing  # noqa: E402
 
 
 def run(name: str, site: str, rows: dict) -> Path:
@@ -45,6 +47,14 @@ def run(name: str, site: str, rows: dict) -> Path:
     for path in seeds.files(name):
         cmd += ['--seed', str(path)]
     subprocess.run(cmd, check=True)
+    return REPO / 'ref/dosbox/runs' / run_name / 'trace'
+
+
+def run_intro() -> Path:
+    run_name = f"intro-{time.strftime('%Y%m%d-%H%M%S')}"
+    subprocess.run([sys.executable, str(REPO / 'tools/pc_run.py'), run_name,
+                    '--fastyes', '--time-limit', '600', '--snapshots', intro_timing.snapshot_spec(),
+                    '--exit-after', 'end', '--probes', intro_timing.PROBES], check=True)
     return REPO / 'ref/dosbox/runs' / run_name / 'trace'
 
 
@@ -104,11 +114,24 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('milestone', nargs='?')
     ap.add_argument('--trace', type=Path)
+    ap.add_argument('--intro', action='store_true', help='compare the complete intro at both copy sites')
+    ap.add_argument('--amiga', type=Path, action='append', default=[], help='intro survey output directory')
     ap.add_argument('--site', default='frame')
     ap.add_argument('--from', dest='start', help='snapshot index the frames count from')
     ap.add_argument('--merge', type=float, default=5.0)
     ap.add_argument('--gap', type=float, default=300.0)
     args = ap.parse_args()
+    if args.intro:
+        if args.milestone or args.start is not None or (args.site, args.merge, args.gap) != ('frame', 5.0, 300.0):
+            ap.error('--intro uses the m02i endpoint and its own matched copy anchors')
+        trace = args.trace or run_intro()
+        try:
+            intro_timing.report(trace, args.amiga)
+        except (OSError, ValueError) as error:
+            sys.exit(str(error))
+        return 0
+    if args.amiga:
+        ap.error('--amiga requires --intro')
     with reference.TABLE.open() as f:
         rows = {r['name']: r for r in csv.DictReader(f)}
     if not args.trace and not args.milestone:

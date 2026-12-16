@@ -87,6 +87,8 @@ def main() -> int:
                              '(reference/dosbox-x-sb.conf) and installation '
                              '(tmp/dos/configured-sb), with its DSP and DMA streams '
                              '(trace/sound.csv, trace/dma.csv)')
+    parser.add_argument('--fastyes', action='store_true',
+                        help='use FASTYES.CFG as OPTIONS.CFG in the fresh run, as amiga/run.sh does')
     parser.add_argument('--opl', action='store_true',
                         help='log every AdLib register write with emulated ms (trace/opl.csv)')
     parser.add_argument('--probes', default='',
@@ -104,6 +106,9 @@ def main() -> int:
     verify_emulator()
     run = new_run('pc', args.name)
     fresh_game(run, configured='sb' if args.sb else True)
+    if args.fastyes:
+        game = run / 'c/XWING'
+        (game / 'OPTIONS.CFG').write_bytes((game / 'FASTYES.CFG').read_bytes())
     seeds.place(args.seed, run / 'c/XWING')
     (run / 'trace').mkdir()
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
