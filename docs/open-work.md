@@ -17,7 +17,7 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
    is the combat window (owner decision 2026-11-19); its frames fixture is at a median of
    about 180 ms per frame on the 68030 model (MEASURED, [perf-method](perf-method.md#steps)).
    P8 ends with step 15 done and the film measured as it then stands (owner decision
-   2026-12-01, `docs/design.md`). The intro has no target yet (the owner's to set).
+   2026-12-01, `docs/design.md`). The intro work in item 1.5 uses DOS timing as its reference.
    Smaller translator items, priced under 4% of m17, are dropped (owner decision
    2026-12-04); further gains need natives with other algorithms, as a native that
    transcribes the original saves at most about a fifth of its routine.
@@ -186,6 +186,100 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             jump's end: a file load (code outside the image, the OS and FS-UAE's host
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
+   5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED on `ede574a` with
+      the Sound Blaster build, `amiga/run.sh`'s `FASTYES.CFG` and no keys. From the first
+      LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.6 s, the 040 preset
+      488.3 s and the 030 preset 373.5 s. The 040 figures below are from the production
+      image. The buffered timing build reproduced the ranking on the 040 and supplied
+      the 030 control. Durations run from the first to the last matched frame in each shot.
+
+      | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
+      |---|---:|---:|---:|---:|
+      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.2 | 30.0 |
+      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.3 | 26.4 |
+      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.2 | 7.7 |
+      | X-Wing preparations in the hangar | 1640–1740 | 10.3 | 13.2 | 10.2 |
+      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.2 | 7.1 |
+      | Rolling credits | 2332–3518 | 121.4 | 181.9 | 120.5 |
+
+      1. Make the timing comparison repeatable. Add an intro mode to the timing
+         fixtures in `tools/frame_interval.py` and `tools/perf_film.py`. Use both
+         copy-return sites (FRONTEND.OVL+0E602 and +0E654) and stop at +01C82.
+         Group passes less than 5 ms from the first pass on DOS and use the same
+         ordered calls as Amiga anchors. Check the call sequence
+         and the endpoint in both runs. Buffer Amiga stamps through the measured window
+         and dump them afterwards. Record scene duration, median and p95 frame interval,
+         time between shots and picture-to-speech offset at matching cues. Pair Sound
+         Blaster starts by sample identity and record overlaps or missing cues. Keep a
+         few matched screen and palette captures to verify the shot boundaries and
+         relate the copy stamps to frames actually shown. Use the named PAL presets
+         for timing. Compare the 040 with only its MMU setting changed, then vary its
+         configured 25 MHz clock in a separate control if needed. Use instruction
+         profiles on the supported 030 profiling build to locate routines and beam
+         brackets on the exact 040 preset to price them there.
+      2. Check the shared screen-copy path first. The credits issue 1,187 updates of
+         200×200 at x=60 (MEASURED, DOS rectangle probe). The caller splits each into
+         two copies at the 100-line boundary. `screen_compare` accepts width 320 only,
+         so those copies run the generated row loop at +16638, including repeated
+         compares and ES changes for differing words (DERIVED from FRONTEND and
+         `src/runtime/compute_screen.s`). Ackbar issues a width-292 strip every frame
+         alongside a width-320 rectangle, and the hangar preparations use both full-width
+         and narrower updates (MEASURED). Count entries, decline reasons, changed
+         words, VRAM marks and converted pixels for all three. If the strided compare
+         accounts for a substantial part of the gap, extend `screen_compare` with a
+         checked native for the observed even widths, starting with 200 and 292.
+         Walk rows with host pointers, compare longs and write only the original's changed words.
+         Resolve contiguous EMS windows and mark only affected spans. Add the odd-width
+         byte path only if the hangar measurements justify it. Check the alternate
+         return at +16685, row ends, EMS boundaries, overlapping ranges and the original's
+         registers, flags, stack and write coverage. Compare the same credits frames,
+         Ackbar markers and hangar frames with and without the change.
+      3. Profile the remaining animation work. For the **Turkana patrol** and **TIE
+         attack**, measure the existing `screen_compare`, `sprite_decode` and
+         `sprite_draw` paths, their generated fallbacks, and C2P on matched frames.
+         Include the patrol's busy full-screen frames and the attack's laser and
+         explosion spikes, using the 12,540-byte sample anchor in `--scene laser`.
+         Compare native declines and EMS refills per sprite, pixels decoded, marks per
+         row, converted pixels and time in Sound Blaster and FM service. Fix the largest
+         measured common cost once, then remeasure both shots and the hangar.
+         For **Ackbar**, if the strip fix leaves a gap, price the animated bridge
+         background, sprite work and speech service separately. For the **launch**,
+         compare draw, video conversion, ready-to-show wait and audio on the same
+         frames. Its DOS mean is 51.1 ms, about half the other scenes' 102 ms, so
+         check presentation on two- and three-field intervals as well as total shot
+         time. If the guest has finished drawing and misses that cadence, trace the
+         queue and redundant conversions before changing any draw routine.
+      4. Trace cut delays from the last old frame to the first new frame. Start with
+         Ackbar (3.46 s vs 0.83 s DOS), the wide hangar (3.28 s vs 0.82 s) and the
+         hangar preparations (3.26 s vs 0.79 s). The three spend 0.14–0.26 s in the
+         Amiga OS I/O windows (MEASURED). Time file reads and EMS mapping, translated
+         resource decode and scene setup, palette fade steps, PIT and VGA retrace
+         waits, and presentation of the first new frame. Trace the same phases on DOS
+         to account for the original waits. If reading dominates, check repeated opens,
+         read-ahead and handbacks. If setup dominates, profile the common loader or
+         decoder. If fades or waits dominate, compare DAC updates, PIT ticks and
+         3DAh status against DOS before fixing the service or redundant display work.
+         Recheck the cuts into the Imperial bridge, the X-Wing logo and the credits
+         against the same phase breakdown. Preserve the guest's fade and speech scheduling logic.
+      5. Finish the credits as a separate throughput check after the last speech cue.
+         Profile the start, densely filled middle and end after the screen-copy change.
+         Separate scroll and glyph work from compare, dirty tracking and conversion.
+         If the scroll or glyph loop is still hot, use its DOS entry states to price a
+         guarded wide row or span operation. If presentation is hot, check whether
+         the two copies cause extra conversions of the same rows and track the affected
+         spans on both display buffers. Remeasure the full 121.4 s DOS window and
+         verify the scroll steps, palette, music, skip and handoff to copy protection.
+      6. Validate each accepted change on matched frames and cuts, then run the full
+         intro on both presets. Use the DOS durations above as the comparison and the
+         030 shot durations as a control. Keep changes whose repeated measurements
+         move the affected shots or cuts closer to DOS. Report the remaining gap and the
+         change in picture-to-speech offset through the last spoken scene. Use the
+         zoom and crawl as cadence controls. Preserve frame order and the original
+         PIT and Sound Blaster behavior. Run the affected x86 oracles, guards and
+         sabotage checks (`t-screen-compare` and `t-sab-screen-compare` for the copy),
+         the `m02i-intro-played` lockstep and relevant replay checks, and
+         `test-amiga-speech` for changes before the credits. Record the measurements
+         and their method in [perf-method](perf-method.md).
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
