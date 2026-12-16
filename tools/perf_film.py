@@ -44,6 +44,10 @@ arrival starting) over 6 back-to-back captures of 100 fields, OUT/profile-1.bin 
 (SIM_KEYS): flight from the film's own scene, the cockpit up by field 2,731; the mark
 at field 2,900.
 
+--captures N: N back-to-back captures of the scene's fields from its mark (OUT/profile-1.bin
+onwards, CAPTURE lines in gdb.log), as --scene hyperspace has by default; --scene zoom
+--captures 8 runs from the logo zoom on through the text crawl.
+
 --scene at: no keys; the intro from field --at: the mark is the first published frame
 from that field, the frames the next FRAMES plat_present calls (default 30).
 
@@ -262,6 +266,8 @@ def main() -> int:
     ap.add_argument("--at", type=int, help="--scene at: the field the window starts at (the first frame from it)")
     ap.add_argument("--mark", type=int, help="--scene fire: the mark's field instead of 10,700 (with --frames 0 "
                     "the profile starts there: the flight's load, from the hangar at about field 8,251)")
+    ap.add_argument("--captures", type=int,
+                    help="back-to-back captures of the scene's fields from the mark (as --scene hyperspace's)")
     ap.add_argument("--cpu", default="68030")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--keep-capture", action="store_true",
@@ -302,6 +308,8 @@ def main() -> int:
     if args.scene == "at" and args.at is None:
         sys.exit("--scene at needs --at FIELD")
     text = text.replace("@OUT@", os.path.relpath(capture, ROOT / "amiga"))
+    if args.captures:
+        scene = dict(scene, captures=args.captures)
     if scene.get("captures", 1) > 1:
         # back-to-back captures (one holds at most 100 fields): profile-1.bin onwards
         line = f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n'
