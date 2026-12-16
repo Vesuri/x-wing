@@ -130,7 +130,8 @@ hold the reasons behind them. The steps and their gate are in the
   per x86 form and per routine, inclusive.
 - **Instruction ranges** (`tools/profile_report.py --range FIRST LAST`): the hottest
   instructions between two ELF symbols with their costs, counts and disassembly. Use
-  the image that produced the `--keep-capture` file.
+  the image that produced the `--keep-capture` file. `--draws LABEL N` keeps exactly
+  N complete intervals between visits to the draw label inside the profile.
 - **Overhead census** (`tools/overhead_census.py`): a meter result's generated cycles by
   role, each executed 68k instruction classed from the shapes the translator emits (the
   reversed address build, the EMS check and its out-of-line path, the video check and mark,
@@ -166,6 +167,61 @@ the 68040 the non-cycle-exact preset. The DOS reference paces these scenes at ab
 | 68020 | 500 / 493.8 / 380–660 | 380 / 387.6 / 360–460 |
 | 68030 | 100 / 103.4 / 100–120 | 100 / 101.4 / 60–140 |
 | 68040 | 100 / 106.2 / 80–140 | 120 / 111.0 / 60–160 |
+
+The scaled crawl row now uses host pointers and a 16.16 step. The x86 oracle
+checks both far returns, including the final ADC's flags and the stack writes.
+The row alone reduced the measured mean crawl interval from 101.4 to 100.0 ms
+on the 68030 and from 111.0 to 107.6 ms on the 68040 (one run each, medians
+100 and 120 ms respectively).
+
+In the zoom's first 100 fields, the previous native spent 30.22% in its draw
+body, 4.93% in `refill`, 0.45% in `refill1` and 2.28% in `rt_ems_ds`.
+`--range rt_hle_zoom_draw refill` showed the pixel stores, repeated row setup
+and the stack writes among the hottest instructions. Lines that fit one
+source window now run with three host pointers for the source, the column table
+and the destination. The stack writes happen once per line. The rewritten
+draw body occupied 31.29% over 19 draws, against 18 draws in the earlier window,
+and the refill and EMS routines fell out of the top 30. In the 29-interval fixture
+the mean moved from 103.4 to 101.4 ms on the 68030 and from 106.9 to 104.8 ms on
+the 68040. Both medians stayed at 100 ms.
+
+In the first 24 crawl frames, the original `--display-trace` run logged 48
+presents and 9,730 converted rows. The read-only DS annotation and the native's
+corresponding path logged 24 presents and 781 converted rows from the first
+present on, including two full-screen conversions during startup. DS fallbacks
+stayed at zero. Before the change, loading the read-only 905Fh source marked
+every row, and the next present converted that backlog on the alternate bitmap
+even when it was given a narrow rectangle. The queue now receives the screen
+copy's dirty rectangles and converts the affected rows of the available bitmap.
+The 68040 crawl's median and mean moved from 120 and 104.8 ms to 100 and 99.3 ms
+after the display change. The 68030 held at a 100 ms median and its mean moved
+from 100.7 to 100.0 ms.
+
+With all of the intro changes, the same 68020 fixture measured the zoom at a
+median of 420 ms (mean 435.2 ms) and the crawl at 140 ms (mean 150.3 ms).
+
+The sprite decoder and unclipped draw read each contiguous six-byte header
+through one checked source window. The draw keeps the destination origin in an
+address register. Their shared copy uses the block mover directly when the
+bytes fit the current window, and keeps the guarded chunk walk at a boundary.
+The original x86 comparisons covered 156 decoder runs and 104 draw runs.
+
+MEASURED on the 68030 by capturing 100 fields after `--frames 15` and reporting
+12 complete draw intervals (`tools/profile_report.py --draws FE_7F54A 12` for the
+crawl and `--draws FE_16A42 12` for the zoom). Each arm entered its native 12
+times. The columns sum the native's text range (`rt_hle_sprite_decode` to
+`rt_hle_sprite_draw`, or `rt_hle_sprite_draw` to `rt_hle_zoom_draw`) and the
+shared copy and refill range (`refill1` to `fill`).
+
+| Window | Cycle units before | Cycle units after |
+|---|---:|---:|
+| Crawl sprite decode and helpers | 5,213,166 | 5,009,798 |
+| Zoom sprite draw and helpers | 5,984,539 | 5,389,450 |
+
+Both scenes held a 100 ms median in the 29-interval fixture. The 68030 means
+were 101.4 to 102.1 ms for the zoom and 100.0 to 100.7 ms for the crawl. The
+68040 means were 104.1 to 102.8 ms and 99.3 to 100.0 ms respectively. The guest's
+timer wait controls the pace once the draws fit its interval.
 
 ## Cost model
 
