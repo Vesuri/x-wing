@@ -186,7 +186,6 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             jump's end: a file load (code outside the image, the OS and FS-UAE's host
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
-   5. Host lockstep through m02i for the [intro zoom and crawl](perf-method.md#intro-zoom-and-crawl).
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
