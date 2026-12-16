@@ -186,6 +186,48 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             jump's end: a file load (code outside the image, the OS and FS-UAE's host
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
+   5. The intro's STAR WARS logo zoom and its text crawl, slow on CPUs slower than the
+      68030 (owner, 2026-12-16). The original paces both at 103 ms a frame
+      (`tools/frame_interval.py m02i-intro-played --site FRONTEND.OVL+165D9`; its compare-
+      and-copy entered twice a frame), and the 68030 model keeps that pace: the zoom a
+      present every 5.2 fields, the crawl every 2.6, two presents a frame (MEASURED,
+      `tools/route_shots.py`, one run). Profile (`tools/perf_film.py --scene zoom --captures
+      8`, the 68030 model, the image of `d6a366e`, one run; the zoom fields 1,729 to
+      1,829, the crawl 2,029 to 2,529):
+      - the zoom: `rt_hle_zoom_draw` 16.1%, `rt_hle_sprite_draw` 7.2%,
+        `rt_hle_screen_compare` 4.6%, and a wait for the frame's time, about 18% (the
+        game's input poll, FRONTEND.OVL+0B696, +0B60C, +0B41E, +18082 and XWING.EXE+012E7
+        6,150 times in 100 fields, with `rt_int33`, `Input::sample` and `plat_mouse`);
+      - the crawl: FRONTEND.OVL+7FB5E 24.0% (generated: the scaled row, 335C:000E, one
+        row of the text bitmap stepped at a 16.16 rate, its set pixels written in one
+        colour, a leaf; its loop +7FB9B to +7FBB7), the C2P 28.9%, `rt_hle_sprite_decode`
+        7.1%, `rt_hle_screen_compare` 3.0%, `rt_vram_ds` 2.3%, the input poll 4%.
+      The plan, in order:
+      1. Measure the frame interval of both on the 68020 and the 68040 models against
+         the 103 ms (a `--scene crawl` mark in `tools/perf_film.py`, the crawl's frames by
+         its scaled-row calls, beside `--scene zoom`); with no headroom the input poll
+         goes, and the costs above are the frame.
+      2. The crawl's scaled row as a native (needs the owner's authorization in
+         `docs/design.md`, P8 hand natives): FRONTEND.OVL+7FB5E to its RETF at +7FBBD,
+         the source and destination as host pointers, the 16.16 step with ADDX, the
+         colour in a register; the LOOPNE's exit when SI wraps to 0 kept, the exit's AX,
+         CX, DX and flags the original's. Oracle: a differential against Unicorn on
+         entries recorded in the crawl (as `tests/test_sprite_row.py`), plants, and host
+         lockstep to m02i. Estimate: a quarter of its 24% (INFERRED).
+      3. The zoom's draw rewritten as a native in the 2026-12-05 sense (its
+         authorization stands): `rt_hle_zoom_draw` keeps the guest's registers, its
+         per-repeat pushes and a byte read with a window check per pixel in memory (the
+         `Z_` slots, `GETB`); per line the destination as a host pointer and the column
+         table in an address register, the source line read through one checked window,
+         the dead stack words written once at the exit. Profiled line by line first
+         (`--keep-capture`); its oracle as now plus plants for the new paths.
+      4. The crawl's C2P: log `plat_present`'s rectangles and the rows converted in the
+         crawl; if the two presents a frame convert rows that did not change or convert
+         one row twice, convert each frame's changed rows once (platform code).
+      5. `rt_hle_sprite_decode` (7.1% of the crawl) and `rt_hle_sprite_draw` (7.2% of
+         the zoom), both step 13 natives from before the 2026-12-05 rule: line-level
+         profiles, then the same rewrite where they hold the guest's state in memory.
+      Each step measured on the 68030 and the 68040 against the one before it.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
