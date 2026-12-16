@@ -1126,6 +1126,10 @@ Z_BP	equ	60			; BP
 Z_K	equ	62			; the repeats left
 Z_SRC	equ	64			; [bp+6]
 Z_DIK	equ	66			; this repeat's DI
+Z_LINE_SRC equ	68			; mapped host pointer at the line's start
+Z_LINE_ROOM equ	72			; bytes left in its source window
+Z_COL_PTR equ	76			; this line's first column count
+Z_LINE_BYTES equ	80			; checked bytes consumed by the line
 
 ; \1.w = the table word at CS:\2.w (\2 a data register, zero-extended here; a1)
 TABW	macro
@@ -1308,12 +1312,18 @@ rt_hle_zoom_draw:
 	add.l	d4,d0
 	cmp.l	#$88c,d0
 	bhi.s	.ff
+	move.l	a0,Z_LINE_SRC(a5)
+	move.l	d7,Z_LINE_ROOM(a5)
+	bpl.s	.window
+	clr.l	Z_LINE_ROOM(a5)
+.window:
 	move.w	Z_LX(a5),d0
 	add.w	#$274,d0
 	TABP	d0,a1
 	moveq	#0,d3			; the span
 	tst.b	(sp)+
 	bne.s	.vk
+	move.w	d1,Z_LINE_BYTES(a5)
 	move.w	d1,d4			; a plain line: CX, then each pixel's REP count
 .vp:	moveq	#0,d0
 	move.b	-(a1),d0
@@ -1329,7 +1339,7 @@ rt_hle_zoom_draw:
 	bra	zoom_fail
 .vk:	move.w	d1,d2			; a coded line: DX its pixels left
 .vc:	tst.w	d2
-	beq.s	.vx
+	beq.s	.vbytes
 	GETB	d4
 	moveq	#0,d0
 	move.b	d4,d0
@@ -1352,6 +1362,10 @@ rt_hle_zoom_draw:
 	moveq	#1,d4
 	SKIP	d4
 	bra.s	.vc
+.vbytes:
+	move.w	d6,d0
+	sub.w	Z_LSI(a5),d0
+	move.w	d0,Z_LINE_BYTES(a5)
 .vx:	move.w	Z_REP(a5),d0		; the extent: 320 * (repeats - 1) + the span
 	subq.w	#1,d0
 	mulu.w	#320,d0
@@ -1360,6 +1374,9 @@ rt_hle_zoom_draw:
 	add.l	d4,d0
 	cmp.l	Z_OLIM(a5),d0
 	bhi	zoom_fail
+	ZX	d0,Z_LINE_BYTES(a5)
+	cmp.l	Z_LINE_ROOM(a5),d0
+	bls	.contiguous
 	; drawn: PUSH SI, PUSH AX (AL the repeats), then per repeat
 	move.w	Z_AH(a5),d0
 	move.b	Z_REP+1(a5),d0
@@ -1447,6 +1464,7 @@ rt_hle_zoom_draw:
 .re:	add.w	#320,Z_DIK(a5)		; POP DX, CX, BX, DI; ADD DI,140h
 	tst.b	Z_K(a5)
 	bne	.rp
+.line_done:
 	; the line's end (1A9F:01D6, AL 0): the registers its pops leave
 	move.w	Z_AH(a5),d0
 	clr.b	d0
@@ -1530,6 +1548,117 @@ rt_hle_zoom_draw:
 	lea	LOC+SAVED(sp),sp
 	moveq	#1,d7			; the resume at the RETF
 	rts
+
+; Most lines fit the source window already checked during the span pass. Repeat
+; those with host pointers and native counters, committing the guest stack words
+; once. A line crossing a segment or EMS page uses the guarded loop above.
+.contiguous:
+	movea.l	Z_LINE_SRC(a5),a3
+	ZX	d0,Z_LDI(a5)
+	add.l	Z_ES16(a5),d0
+	lea	1(a6),a2
+	suba.l	d0,a2			; first repeat's destination
+	ZX	d0,Z_LX(a5)
+	add.w	#$274,d0
+	movea.l	Z_CSH(a5),a4
+	suba.l	d0,a4
+	move.l	a4,Z_COL_PTR(a5)
+	ZX	d7,Z_REP(a5)
+.repeat:
+	movea.l	a3,a0
+	movea.l	a2,a1
+	movea.l	Z_COL_PTR(a5),a4
+	move.w	Z_CNT(a5),d2
+	lsr.w	#1,d2
+	bcs.s	.packet
+.plain:
+	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.plain_skip
+	move.b	-(a0),d4
+	move.w	d2,d0
+	and.w	#$ff00,d0
+	or.w	d0,d3
+	subq.w	#1,d3
+.plain_paint:
+	move.b	d4,-(a1)
+	dbra	d3,.plain_paint
+	bra.s	.plain_next
+.plain_skip:
+	subq.l	#1,a0
+.plain_next:
+	subq.w	#1,d2
+	bne.s	.plain
+	bra.s	.next_repeat
+.packet:
+	tst.w	d2
+	beq.s	.next_repeat
+	moveq	#0,d5
+	move.b	-(a0),d5
+	lsr.w	#1,d5
+	bcs.s	.run
+	sub.w	d5,d2
+.literal:
+	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.literal_skip
+	move.b	-(a0),d4
+	subq.w	#1,d3
+.literal_paint:
+	move.b	d4,-(a1)
+	dbra	d3,.literal_paint
+	bra.s	.literal_next
+.literal_skip:
+	subq.l	#1,a0
+.literal_next:
+	subq.w	#1,d5
+	bne.s	.literal
+	bra.s	.packet
+.run:
+	sub.w	d5,d2
+	move.b	-(a0),d4
+.run_column:
+	moveq	#0,d3
+	move.b	-(a4),d3
+	beq.s	.run_next
+	subq.w	#1,d3
+.run_paint:
+	move.b	d4,-(a1)
+	dbra	d3,.run_paint
+.run_next:
+	subq.w	#1,d5
+	bne.s	.run_column
+	bra.s	.packet
+.next_repeat:
+	lea	-320(a2),a2
+	subq.w	#1,d7
+	bne.w	.repeat
+	move.l	a6,d5
+	sub.l	a2,d5
+	addq.l	#1,d5
+	sub.l	Z_ES16(a5),d5
+	move.w	d5,Z_DIK(a5)
+	movea.l	Z_HB(a5),a2
+	move.w	Z_AH(a5),d0
+	clr.b	d0
+	move.w	d0,11(a2)
+	sub.w	#320,d5
+	move.w	d5,13(a2)
+	move.w	Z_LX(a5),d0
+	add.w	#$274,d0
+	move.w	d0,15(a2)
+	move.w	Z_CNT(a5),17(a2)
+	move.w	Z_LSI(a5),d6
+	move.w	d6,19(a2)
+	cmp.w	#1,Z_CNT(a5)
+	beq.s	.resume
+	move.w	#1,21(a2)
+.resume:
+	movea.l	a3,a0
+	move.l	Z_LINE_ROOM(a5),d7
+	ZX	d4,Z_LINE_BYTES(a5)
+	SKIP	d4
+	bra	.line_done
 
 ; A line's checks failed before it wrote: at its head, 1A9F:017A, the registers
 ; the line before left (DS the sprite's, ES the destination's, SP BP - 0Ah).

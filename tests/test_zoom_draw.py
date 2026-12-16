@@ -81,6 +81,13 @@ PLANTS = (
     ('the tables not kept apart', '\tadd.l\t#$88c,d3\n\tAPART\td0,d1,d2,d3\n', '\tadd.l\t#$88c,d3\n'),
     ('the stack not kept apart', '\tadd.l\t#$10,d3\n\tAPART\td0,d1,d2,d3\n', '\tadd.l\t#$10,d3\n'),
     ('a line exit\'s DI', '\tmove.w\tZ_HDI(a5),d7\n\tmovea.l\tLOC+28(a5),a2', '\tmove.w\tZ_LDI(a5),d7\n\tmovea.l\tLOC+28(a5),a2'),
+    ('the contiguous repeat starts at the next line', '.repeat:\n\tmovea.l\ta3,a0', '.repeat:\n\tnop'),
+    ('the contiguous repeat uses the wrong stride', '\tlea\t-320(a2),a2', '\tlea\t-319(a2),a2'),
+    ('the contiguous literal skips no source byte', '.literal_skip:\n\tsubq.l\t#1,a0', '.literal_skip:\n\tnop'),
+    ('the contiguous line leaves the wrong last DI', '\tsub.w\t#320,d5\n\tmove.w\td5,13(a2)',
+     '\tmove.w\td5,13(a2)'),
+    ('the contiguous line loses the high part of REP CX', '\tand.w\t#$ff00,d0\n\tor.w\td0,d3',
+     '\tmoveq\t#0,d0\n\tor.w\td0,d3'),
 )
 
 
@@ -162,14 +169,17 @@ def exit_point(ram, regs):
         line += 1
 
 
-def case(binary: bytes, ram, regs: dict, handled: bool, label: str, want=None) -> int:
-    if handled:
-        stop, passes = exit_point(ram, regs) or (RESUME, 0)
-        skip = {LINE: 1 << 30, stop: passes}
-        expected = O.run(ram, regs, RESUME, limit=60_000_000, returns=(LINE,), skip=skip)
-        assert tuple(expected.get('at', RESUME)) == stop, (label, 'the original stopped at', expected.get('at'))
-        if want is not None:
-            assert D7[stop] == want, (label, 'the rule resumes with', D7[stop], 'not', want)
+def original(ram, regs, label, want):
+    stop, passes = exit_point(ram, regs) or (RESUME, 0)
+    skip = {LINE: 1 << 30, stop: passes}
+    expected = O.run(ram, regs, RESUME, limit=60_000_000, returns=(LINE,), skip=skip)
+    assert tuple(expected.get('at', RESUME)) == stop, (label, 'the original stopped at', expected.get('at'))
+    if want is not None:
+        assert D7[stop] == want, (label, 'the rule resumes with', D7[stop], 'not', want)
+    return stop, expected
+
+
+def case(binary: bytes, ram, regs: dict, label: str, reference) -> int:
     count = 0
     for mode in ('live', 'store'):
         got, word_, writes, after, info, harness = S.native(binary, ram, regs, mode)
@@ -177,7 +187,7 @@ def case(binary: bytes, ram, regs: dict, handled: bool, label: str, want=None) -
         assert info['a7'] == D.STACK - 0x100, (label, 'native stack')
         d7 = info['d7.l']
         bases = {a: D.TOP - got[s] * 16 - 0x7fff for s, a in (('es', 'a1'), ('ss', 'a2'), ('ds', 'a3'))}
-        if not handled:
+        if reference is None:
             assert d7 == 0, (label, mode, 'not declined', d7)
             got.update(cs=regs['cs'], ip=regs['ip'])
             assert got == {k: v for k, v in regs.items() if k != 'flags'}, (label, 'registers changed')
@@ -188,6 +198,7 @@ def case(binary: bytes, ram, regs: dict, handled: bool, label: str, want=None) -
             assert info['segbase'] == bases, (label, mode, 'segment bases')
             count += 1
             continue
+        stop, expected = reference
         assert d7 == D7[stop], (label, mode, 'declined or wrong resume', d7, 'the rule', D7[stop])
         got.update(cs=stop[0], ip=stop[1])
         actual = dict(registers=got, flags=word_, writes=writes, ram=after,
@@ -272,6 +283,9 @@ def synthetic_cases(base: Synthetic):
                                              dest=(0x9F00, 0x0FF0), cols=ones, rows=[1] * 200)),
         ('the source wrapping at FFFFh', dict(sprite=two + code + END, src=(0x7000, 0xFFF0),
                                               cols=mixed, rows=rmixed)),
+        ('a wide plain repeat splits across the source wrap', dict(
+            sprite=plain(0, 0, p(300, 41)) + END, src=(0x7000, 0xFFF0),
+            cols=[1, 0, 2] * 107, rows=[2] * 200)),
     ]
     seg = S.frame_segment(base.ram)
     if seg is not None:
@@ -346,17 +360,24 @@ def recorded():
     return out
 
 
-def check(text: str, entries, base: Synthetic) -> int:
+def cases(entries, base: Synthetic):
+    for label, ram, regs in entries:
+        yield ram, regs, label, original(ram, regs, label, None)
+    handled, declined = synthetic_cases(base)
+    for label, kw, *want in handled:
+        ram, regs = base.build(**kw)
+        yield ram, regs, label, original(ram, regs, label, want[0] if want else None)
+    for label, kw in declined:
+        ram, regs = base.build(**kw)
+        yield ram, regs, label, None
+
+
+def check(text: str, fixtures) -> int:
     count = 0
     with tempfile.TemporaryDirectory(prefix='zoom-draw-') as d:
         binary = native_binary(Path(d), text)
-        for name, ram, regs in entries:
-            count += case(binary, ram, regs, True, name)
-        handled, declined = synthetic_cases(base)
-        for kind, cases in ((True, handled), (False, declined)):
-            for label, kw, *want in cases:
-                ram, regs = base.build(**kw)
-                count += case(binary, ram, regs, kind, label, *want)
+        for ram, regs, label, reference in fixtures:
+            count += case(binary, ram, regs, label, reference)
     return count
 
 
@@ -366,12 +387,14 @@ def main() -> int:
     base = Synthetic(entries[0][1], entries[0][2])
     source = Path(sys.argv[sys.argv.index('--source') + 1]) if '--source' in sys.argv else SOURCE
     text = source.read_text()
-    print('zoom draw:', check(text, entries, base), 'runs pass', flush=True)
+    # Every plant sees the same original results as the unmodified native.
+    fixtures = list(cases(entries, base)) if '--sabotage' in sys.argv else cases(entries, base)
+    print('zoom draw:', check(text, fixtures), 'runs pass', flush=True)
     if '--sabotage' in sys.argv:
         for name, old, new in PLANTS:
             assert text.count(old) == 1, f'plant {name}: its line is not in the source once'
             try:
-                check(text.replace(old, new), entries, base)
+                check(text.replace(old, new), fixtures)
             except AssertionError as e:
                 print(f'plant {name} caught: {str(e)[:160]}', flush=True)
             else:
