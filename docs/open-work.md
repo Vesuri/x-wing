@@ -207,7 +207,7 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          the 103 ms (a `--scene crawl` mark in `tools/perf_film.py`, the crawl's frames by
          its scaled-row calls, beside `--scene zoom`); with no headroom the input poll
          goes, and the costs above are the frame.
-      2. The crawl's scaled row as a native (needs the owner's authorization in
+      2. The crawl's scaled row as a native (authorized, owner decision 2026-12-16,
          `docs/design.md`, P8 hand natives): FRONTEND.OVL+7FB5E to its RETF at +7FBBD,
          the source and destination as host pointers, the 16.16 step with ADDX, the
          colour in a register; the LOOPNE's exit when SI wraps to 0 kept, the exit's AX,
