@@ -263,8 +263,10 @@ end
 break *c2p_vga_030
 commands
   silent
-  set $offset = $window + 1 - *(unsigned int *)($sp+4)
-  printf "CONVERT %u field %u offset %d width %u rows %u\\n", amiga_presents, amiga_frames, $offset, *(unsigned int *)($sp+12), *(unsigned int *)($sp+16)
+  if $window
+    set $offset = $window + 1 - *(unsigned int *)($sp+4)
+    printf "CONVERT %u field %u offset %d width %u rows %u\\n", amiga_presents, amiga_frames, $offset, *(unsigned int *)($sp+12), *(unsigned int *)($sp+16)
+  end
   continue
 end
 """

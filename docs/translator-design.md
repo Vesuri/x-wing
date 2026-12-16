@@ -708,7 +708,9 @@ handler reads: sync for the declared span).
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
   `make t-sprite-decode`) and `sprite_draw` (P8 step 13: FRONTEND 1B58:000D, the intro's
 unclipped sprite draw, the same file, `make t-sprite-draw`) and `zoom_draw` (P8 step 13: FRONTEND 1A9F:0172,
-the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and `span_walk` (P8 step 13: FLIGHT's line loop and scanline walk,
+the bitmap zoomer's draw through its tables, the same file, `make t-zoom-draw`) and
+  `crawl_row` (FRONTEND 335C:000E, the intro crawl's scaled bitmap row to either RETF,
+  `src/runtime/compute_crawl.s`, `make t-crawl-row`) and `span_walk` (P8 step 13: FLIGHT's line loop and scanline walk,
   FLIGHT.OVL+2259F over the frame's lines to its end at +225A9: each line's edge lists
   built, filtered, merged and sorted (+2269C and +2274E, `src/runtime/compute_spans.s`), then
   the walk with the span emitter; a row with run-through exits at the surface resolver's

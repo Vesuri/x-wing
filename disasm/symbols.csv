@@ -13,4 +13,6 @@ ADLIB.IMS,0x00000,imuse_driver_entry,code,MEASURED,"the only entry the game far-
 ADLIB.IMS,0x00a1b,imuse_timer_isr,code,MEASURED,"INT 08h handler installed by AX=2508h; PIT channel 0 divisor 1000h"
 FLIGHT.OVL,0x25a57,flight_cell_run,code,MEASURED,"self-modified run of mov byte [bx+w],al cells (annotations/self-modifying.csv)"
 FRONTEND.OVL,0x1808c,frontend_mouse_poll,code,MEASURED,"INT 33h AX=0003h in the frontend's busy loops (milestone site `menu` is the next instruction)"
+FRONTEND.OVL,0x7f54a,crawl_draw,code,DERIVED,"the crawl's draw callback, calling the scaled bitmap row for each visible text line"
+FRONTEND.OVL,0x7fb5e,crawl_scaled_row,code,MEASURED,"335C:000E; DOSBox-X snapshots of the intro's scaled text rows (tools/native_entries.py crawl-row)"
 FLIGHT.OVL,0x1b7d0,flight_mouse_poll,code,MEASURED,"INT 33h AX=0003h once per flight frame (milestone site `frame` is the next instruction)"

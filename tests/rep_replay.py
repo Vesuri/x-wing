@@ -237,7 +237,7 @@ def host_key():
     """The diagnostic image's directory, named by a digest of all it is built from, and
     the runtime objects it links."""
     objects = [ROOT / 'build/host' / (p.stem + '.o') for p in sorted((ROOT / 'src/runtime').glob('*.c'))]
-    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_spans.o', 'compute_walk.o', 'compute_sprite_row.o', 'compute_vertex.o', 'compute_edges.o', 'compute_coverage.o', 'compute_stars.o', 'compute_opl.o', 'compute_proximity.o', 'compute_objscan.o', 'compute_getc.o', 'compute_chunk.o')]
+    objects += [ROOT / 'build/host' / n for n in ('host_s.o', 'host.o', 'rt_entry.o', 'compute_screen.o', 'compute_sprite.o', 'compute_crawl.o', 'compute_spans.o', 'compute_walk.o', 'compute_sprite_row.o', 'compute_vertex.o', 'compute_edges.o', 'compute_coverage.o', 'compute_stars.o', 'compute_opl.o', 'compute_proximity.o', 'compute_objscan.o', 'compute_getc.o', 'compute_chunk.o')]
     inputs = sorted(GEN_REP.iterdir()) + objects
     digest = hashlib.sha256()
     digest.update(os.environ.get('XWING_VRAM_PLANT', '').encode())   # lower.py VRAM_PLANT
