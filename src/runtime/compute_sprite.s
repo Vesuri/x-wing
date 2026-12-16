@@ -131,6 +131,30 @@ GETW	macro
 	move.b	\2,\1
 .e\@:
 	endm
+; A sprite header is a count and, when nonzero, its x and y coordinates.
+; A contiguous header needs one window check; a split header uses GETW.
+HEADER	macro
+	cmp.l	#6,d7
+	blt.s	.split\@
+	move.w	-(a0),\1
+	beq.s	.empty\@
+	move.w	-(a0),\2
+	move.w	-(a0),\3
+	addq.w	#6,d6
+	subq.l	#6,d7
+	bra	.done\@
+.empty\@:
+	addq.w	#2,d6
+	subq.l	#2,d7
+	bra	\5
+.split\@:
+	GETW	\1,\4
+	tst.w	\1
+	beq	\5
+	GETW	\2,\4
+	GETW	\3,\4
+.done\@:
+	endm
 ; SI + \1.l (0-FFFFh), nothing read
 SKIP	macro
 	add.w	\1,d6
@@ -278,12 +302,8 @@ rt_hle_sprite_decode:
 	moveq	#0,d7			; the first read takes a chunk
 	; 1B58:0351: the lines above [bp+10h]
 .s:	movea.w	d6,a4
-	GETW	d1,d4
-	tst.w	d1
-	beq	.e0
-	GETW	d3,d4
+	HEADER	d1,d3,d2,d4,.e0
 	add.w	L_X(a5),d3
-	GETW	d2,d4
 	add.w	L_Y(a5),d2
 	cmp.w	L_YMIN(a5),d2
 	bge	.c2
@@ -314,12 +334,8 @@ rt_hle_sprite_decode:
 .l:	sf	L_FIRST(a5)
 	move.w	a4,L_SIP(a5)
 	movea.w	d6,a4
-	GETW	d1,d4
-	tst.w	d1
-	beq	.e0
-	GETW	d3,d4
+	HEADER	d1,d3,d2,d4,.e0
 	add.w	L_X(a5),d3
-	GETW	d2,d4
 	add.w	L_Y(a5),d2
 .c2:	cmp.w	L_YMAX(a5),d2		; 1B58:00C2
 	bgt	.e3
@@ -886,6 +902,8 @@ rt_hle_sprite_draw:
 	APART	d0,d1,d2,d3
 .ems:	move.w	L_SPRDS(a5),G_DS(a6)	; the guard's segment
 	movem.l	LOC+4(a5),d1-d3		; CX DX BX at the entry
+	lea	1(a6),a4
+	suba.l	D_ES16(a5),a4		; destination origin for all the rows
 	move.w	#SEGD,D_AX(a5)		; MOV AX,3A07h (relocated)
 	move.w	D_DI0(a5),d5		; DI: the destination's offset
 	move.w	D_SPRSI(a5),d6
@@ -898,13 +916,8 @@ rt_hle_sprite_draw:
 	move.w	d3,D_HBX(a5)
 	move.w	d5,D_HDI(a5)
 	move.w	d6,D_HSI(a5)
-	GETW	d4,d0			; AX: the count
-	move.w	d4,D_AX(a5)
-	beq	.end
-	move.w	d4,d1			; CX
-	GETW	d3,d0
+	HEADER	d1,d3,d4,d0,.end
 	add.w	D_X(a5),d3		; BX
-	GETW	d4,d0
 	add.w	D_Y(a5),d4
 	mulu.w	D_STR(a5),d4		; MUL WORD [bp+0Eh]: DX:AX
 	move.w	d4,D_AX(a5)
@@ -919,10 +932,8 @@ rt_hle_sprite_draw:
 	ZX	d4,d1
 	DSPAN	d5,d4
 	ZX	d0,d5
-	add.l	D_ES16(a5),d0
-	movea.l	a6,a1
+	movea.l	a4,a1
 	suba.l	d0,a1
-	addq.l	#1,a1
 	move.w	d5,d1
 	add.w	d4,d1			; DI past the copy
 	bsr	copy
@@ -935,10 +946,8 @@ rt_hle_sprite_draw:
 	ZX	d4,d1
 	DSPAN	d5,d4
 	ZX	d0,d5
-	add.l	D_ES16(a5),d0
-	movea.l	a6,a1
+	movea.l	a4,a1
 	suba.l	d0,a1
-	addq.l	#1,a1
 .kl:	tst.w	d3			; 1B58:004C
 	beq.s	.kd
 	GETB	d4
@@ -970,7 +979,8 @@ rt_hle_sprite_draw:
 	sub.l	D_ES16(a5),d5
 	bra	.l
 	; the end: a count 0 (OR AX,AX)
-.end:	bsr	draw_frame
+.end:	move.w	D_HCX(a5),d1		; the terminator only changes AX
+	bsr	draw_frame
 	move.w	D_DSE(a5),G_DS(a6)
 	move.w	D_ES(a5),G_ES(a6)
 	movea.l	a6,a1
@@ -1758,6 +1768,8 @@ refill1:
 ; d4.l bytes from DS:SI to -(a1); d0 d4 d5 used
 copy:	tst.l	d4
 	beq.s	.d
+	cmp.l	d4,d7
+	bge.s	.fits
 	tst.l	d7
 	bgt.s	.h
 	bsr	refill
@@ -1770,6 +1782,10 @@ copy:	tst.l	d4
 	add.w	d5,d6
 	bsr.s	mb
 	bra.s	copy
+.fits:	sub.l	d4,d7
+	add.w	d4,d6
+	move.l	d4,d5
+	bra.s	mb
 .d:	rts
 
 ; d5.l bytes from -(a0) to -(a1); d0 d5 used

@@ -54,6 +54,8 @@ word, put, plain, coded, END, pixels = S.word, S.put, S.plain, S.coded, S.END, S
 
 # plants: (name, the source text, its replacement); each must be caught
 PLANTS = (
+    ('a sprite terminator clobbers CX', '\tmove.w\tD_HCX(a5),d1\t\t; the terminator only changes AX\n',
+     '\tmoveq\t#0,d1\n'),
     ('a span check one byte late', '\tcmp.l\tD_OLIM(a5),d0\n\tbhi\tdraw_line_fail',
      '\tcmp.l\tD_OLIM(a5),d0\n\tbcc\tdraw_line_fail'),
     ('a line head\'s AX not kept', '\tmove.w\tD_AX(a5),D_HAX(a5)\n', '\n'),

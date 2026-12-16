@@ -60,6 +60,8 @@ DRV_DS_SLOT = (DRVSEG + GAME_DS_SLOT[1]) * 16 + GAME_DS_SLOT[2]
 
 # plants: (name, the source line, its replacement); each must be caught
 PLANTS = (
+    ('the contiguous header swaps its coordinates', '\tmove.w\t-(a0),\\2\n\tmove.w\t-(a0),\\3\n',
+     '\tmove.w\t-(a0),\\3\n\tmove.w\t-(a0),\\2\n'),
     ('a literal one byte short', '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#1,d5\n.y:\tmove.b\t-(a0),-(a1)',
      '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#2,d5\n\tbmi.s\t.e\n.y:\tmove.b\t-(a0),-(a1)'),
     ('a run one byte short', '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#1,d5\n.y:\tmove.b\td0,-(a1)',
@@ -219,11 +221,7 @@ def exit_point(ram, regs):
         bx, dx = s16(wrd() + x0), s16(wrd() + y0)
 
 
-def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str, want=None) -> int:
-    """One entry under both EMS modes; returns the runs checked. handled: True (the
-    stop exit_point gives), False (declined at the entry checks) or 'walk' (declined
-    in the first line or a skipped one, exit_point's 'decline'). want: the d7 the
-    case is built for."""
+def original(ram, regs, handled, label, want):
     if handled is True:
         point = exit_point(ram, regs)
         assert point != 'decline', (label, 'the rule declines')
@@ -233,10 +231,14 @@ def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str, want=N
         assert tuple(expected.get('at', RESUME)) == stop, (label, 'the original stopped at', expected.get('at'))
         if want is not None:
             assert D7[stop] == want, (label, 'the rule resumes with', D7[stop], 'not', want)
-    else:
-        expected = None
-        if handled == 'walk':
-            assert exit_point(ram, regs) == 'decline', (label, 'the rule does not decline')
+        return stop, expected
+    if handled == 'walk':
+        assert exit_point(ram, regs) == 'decline', (label, 'the rule does not decline')
+    return None
+
+
+def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str, reference) -> int:
+    """Check both EMS modes, including declines at entry or inside the walk."""
     count = 0
     for mode in ('live', 'store'):
         got, word, writes, after, info, harness = native(binary, ram, regs, mode)
@@ -260,6 +262,7 @@ def case(binary: bytes, ram, regs: dict, handled: bool | str, label: str, want=N
                 (label, mode, 'segment bases')
             count += 1
             continue
+        stop, expected = reference
         assert d7 == D7[stop], (label, mode, 'declined or wrong resume', d7, 'the rule', D7[stop])
         got.update(cs=stop[0], ip=stop[1])
         actual = dict(registers=got, flags=word, writes=writes, ram=after,
@@ -502,17 +505,22 @@ def code_set():
     CODE = O.code_addresses(emit.Program(), B.SEG0)
 
 
-def check(text: str, entries, base: Synthetic) -> int:
+def fixtures(entries, base: Synthetic):
+    for label, ram, regs in entries:
+        yield ram, regs, True, label, original(ram, regs, True, label, None)
+    handled, declined, walk = synthetic_cases(base)
+    for kind, cases in ((True, handled), (False, declined), ('walk', walk)):
+        for label, kw, *want in cases:
+            ram, regs = base.build(**kw)
+            yield ram, regs, kind, label, original(ram, regs, kind, label, want[0] if want else None)
+
+
+def check(text: str, entries) -> int:
     count = 0
     with tempfile.TemporaryDirectory(prefix='sprite-decode-') as d:
         binary = native_binary(Path(d), text)
-        for name, ram, regs in entries:
-            count += case(binary, ram, regs, True, name)
-        handled, declined, walk = synthetic_cases(base)
-        for kind, cases in ((True, handled), (False, declined), ('walk', walk)):
-            for label, kw, *want in cases:
-                ram, regs = base.build(**kw)
-                count += case(binary, ram, regs, kind, label, *want)
+        for ram, regs, handled, label, reference in entries:
+            count += case(binary, ram, regs, handled, label, reference)
     return count
 
 
@@ -522,12 +530,13 @@ def main() -> int:
     base = Synthetic(entries[0][1], entries[0][2])
     source = Path(sys.argv[sys.argv.index('--source') + 1]) if '--source' in sys.argv else SOURCE
     text = source.read_text()
-    print('sprite decode:', check(text, entries, base), 'runs pass', flush=True)
+    cases = list(fixtures(entries, base)) if '--sabotage' in sys.argv else fixtures(entries, base)
+    print('sprite decode:', check(text, cases), 'runs pass', flush=True)
     if '--sabotage' in sys.argv:
         for name, old, new in PLANTS:
             assert text.count(old) == 1, f'plant {name}: its line is not in the source once'
             try:
-                check(text.replace(old, new), entries, base)
+                check(text.replace(old, new), cases)
             except AssertionError as e:
                 print(f'plant {name} caught: {str(e)[:160]}', flush=True)
             else:

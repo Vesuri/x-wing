@@ -200,6 +200,8 @@ def main():
                     help="label whose executions to report per field (e.g. a per-frame routine)")
     ap.add_argument("--range", nargs=2, metavar=("START", "END"), action="append", default=[],
                     help="report the hottest individual instructions between two text symbols")
+    ap.add_argument("--draws", nargs=2, metavar=("LABEL", "COUNT"),
+                    help="report COUNT complete draw intervals starting at the first recorded LABEL")
     args = ap.parse_args()
 
     prof = decode(args.capture)
@@ -214,7 +216,23 @@ def main():
     pc_cycles, pc_count = Counter(), Counter()
     field_cycles = []
     counted = {lab: [] for lab in args.count}
+    if args.draws:
+        draw_label, raw_count = args.draws
+        if draw_label not in by_name or not raw_count.isdecimal() or int(raw_count) < 1:
+            ap.error("--draws needs a text symbol and a positive count")
+        draw_pc, draw_count = by_name[draw_label], int(raw_count)
+        seen, complete = 0, False
     for cycles, idle, pcs, cost in prof["fields"]:
+        if args.draws:
+            hits = np.flatnonzero(pcs == draw_pc)
+            if not seen and not hits.size:
+                continue
+            start = int(hits[0]) if not seen else 0
+            left = draw_count - seen
+            complete = hits.size > left
+            end = int(hits[left]) if complete else len(pcs)
+            pcs, cost = pcs[start:end], cost[start:end]
+            seen += hits.size
         field_cycles.append((cycles, idle))
         uniq, inv = np.unique(pcs, return_inverse=True)
         cyc = np.bincount(inv, weights=cost)
@@ -224,6 +242,10 @@ def main():
             pc_count[u] += n
         for lab in args.count:
             counted[lab].append(int((pcs == by_name[lab]).sum()))
+        if args.draws and complete:
+            break
+    if args.draws and not complete:
+        ap.error(f"capture must contain {draw_count + 1} visits to {draw_label}")
 
     total = sum(pc_cycles.values())
     cls, module, routine, instr, func, rolec = (Counter() for _ in range(6))
@@ -266,13 +288,16 @@ def main():
             func[name] += c
 
     pct = lambda c: f"{100 * c / total:6.2f}%"
-    fields_total = sum(c for c, _ in field_cycles)
-    print(f"unaccounted: {fields_total - total:,} of {fields_total:,} field cycles "
-          f"({100 * (fields_total - total) / max(fields_total, 1):.2f}%); worst field "
-          f"{prof['worst'][1]} {100 * prof['worst'][0]:.2f}%")
-    print(f"{len(field_cycles)} PAL fields, {total:,} cycle units "
-          f"(clock {prof['clock']}, unit {prof['unit']}); idle per field "
-          f"{sum(i for _, i in field_cycles) / len(field_cycles):,.0f}")
+    if args.draws:
+        print(f"{draw_count} draw intervals at {draw_label}, {total:,} recorded cycle units")
+    else:
+        fields_total = sum(c for c, _ in field_cycles)
+        print(f"unaccounted: {fields_total - total:,} of {fields_total:,} field cycles "
+              f"({100 * (fields_total - total) / max(fields_total, 1):.2f}%); worst field "
+              f"{prof['worst'][1]} {100 * prof['worst'][0]:.2f}%")
+        print(f"{len(field_cycles)} PAL fields, {total:,} cycle units "
+              f"(clock {prof['clock']}, unit {prof['unit']}); idle per field "
+              f"{sum(i for _, i in field_cycles) / len(field_cycles):,.0f}")
     print("\n## Class")
     for k, c in cls.most_common():
         print(f"{pct(c)}  {k}")
@@ -300,7 +325,8 @@ def main():
             m = re.match(r"^\s+([0-9a-f]+):\s+(.*)$", line)
             if m:
                 lines[int(m[1], 16)] = m[2]
-        print(f"\n## {first} through {last} (exclusive), {pct(sum(pc_cycles[p] for p in lines))}")
+        cycles = sum(pc_cycles[p] for p in lines)
+        print(f"\n## {first} through {last} (exclusive), {pct(cycles)}, {cycles:,} cycle units")
         for pc in sorted(lines, key=pc_cycles.__getitem__, reverse=True)[:args.top]:
             if pc_cycles[pc]:
                 print(f"{pct(pc_cycles[pc])}  +{pc - start:04x}  {pc_count[pc]:>8,}  {lines[pc]}")

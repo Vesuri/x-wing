@@ -63,7 +63,7 @@ visits to that draw (default 30), from the large logo down.
 
 --scene crawl: no keys; the intro's text crawl. The first scaled-row call marks the
 scene, then the crawl's draw callback marks each of the next FRAMES complete frames.
---display-trace logs each present's rectangles and each C2P call through those frames.
+--display-trace writes each present's rectangles and its C2P calls to OUT/gdb.log.
 
 --scene nebulae: the owner's nebula film (NEBULAE.CLP, placed beside COMBAT.CLP) loaded
 in the film room and playing, the mouse turning the camera onto the three nebulae
@@ -306,7 +306,7 @@ def main() -> int:
     ap.add_argument("--display-trace", action="store_true",
                     help="log present rectangles and C2P calls before the profile")
     ap.add_argument("--keep-capture", action="store_true",
-                    help="keep the capture (for tools/cost_meter.py --calibrate; 0.4 GB)")
+                    help="keep the instruction capture for profile analysis or cost calibration")
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
     scene = SCENES[args.scene]
