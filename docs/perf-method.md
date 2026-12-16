@@ -218,6 +218,86 @@ credits. Keeping the MMU and setting 40 MHz took 491.46 s (MEASURED, one run per
 arm). All four Amiga timing arms matched the DOS copy stream. The six 030
 instruction profiles each accounted for 100 PAL fields.
 
+### Intro screen compare-and-copy
+
+`screen_compare` takes even widths up to 320. Its strided path checks the
+source, copy and screen address spans through the last pixel, including the
+gaps between rows. It uses the existing EMS guard for the copy span. A row
+compares in longs with a final word when needed and stores just the differing
+words. It gives `rt_vram_mark` the first and last changed words of each row.
+The original returns at +16685 with zero DX and CX, the row gap in BX and
+the final ADD SI's carry. The native matches that state, including when the
+last compare itself wraps SI before the ADD. Odd widths use the generated loop.
+
+MEASURED with the full intro timing fixture against `0429fd3`. Each run matched
+all 7,608 DOS copy returns in order. Copy times are whole-call means per
+animation frame, excluding inconsistent beam brackets. The scene times include
+every matched frame.
+
+| Window | DOS (s) | 68040 before → after (s) | 68040 copy (ms/frame) | 68030 before → after (s) | 68030 copy (ms/frame) |
+|---|---:|---:|---:|---:|---:|
+| Full intro | 361.45 | 491.76 → 455.80 | | 375.38 → 374.80 | |
+| Ackbar | 7.75 | 15.48 → 15.40 | 9.99 → 9.27 | 7.74 → 7.74 | 3.45 → 2.97 |
+| Hangar prep | 10.23 | 13.04 → 13.06 | 10.09 → 7.46 | 10.26 → 10.22 | 5.81 → 4.14 |
+| Rolling credits | 121.36 | 183.84 → 147.40 | 38.21 → 6.03 | 121.24 → 121.24 | 27.15 → 2.20 |
+
+On the 040 the credits saved 36.44 s and still ran 26.04 s behind DOS. Hangar
+copy work fell by 2.63 ms per frame with shot duration within one PAL field of
+the baseline. Ackbar still took about twice the DOS duration. The six VRAM and
+DAC captures were byte-identical within the measured pair. Five screens matched
+DOS and all six palettes matched. The last matched Sound Blaster request had the
+same picture-relative offset in both runs, 57 ms later than on DOS. An earlier
+pair measured 182.16 → 147.06 s for the credits, using a build before the final
+carry fix. Its credits mean excludes one inconsistent beam bracket.
+On the 030, 93 pixels at the hangar checkpoint differed between arms. The
+accepted build's checkpoint matches the repeated 040 baseline byte for byte.
+
+Record the strided oracle entries from the original with `FASTYES.CFG` and
+the EMS services log. The six snapshots cover the 292-pixel Ackbar strip,
+both hangar widths (219 and 220), and both halves of the 200-pixel credits
+rectangle. The hits count from the previous snapshot. The oracle checks the
+recorded entries and synthetic boundaries in both EMS harness modes, with
+registers, defined flags, stack, RAM and video write coverage at each return.
+Aliased EMS views in the credits snapshots are checked for equal starting
+bytes. The oracle allows accesses only where the copy uses each logical byte
+through a single view.
+
+```sh
+nice -n 10 python3 tools/pc_run.py native-ccopy-m02i-intro-played \
+    --adlib --services --polls build/gen/poll-points.csv --time-limit 600 \
+    --snapshots 'entry0@FRONTEND.OVL+165d9#1,entry1@FRONTEND.OVL+165d9#50,entry2@FRONTEND.OVL+165d9#200,entry3@FRONTEND.OVL+165d9#500' \
+    --exit-after entry3
+nice -n 10 python3 tools/pc_run.py native-ccopy-strided-m02i-intro-played \
+    --fastyes --services --time-limit 600 \
+    --snapshots 'entry0@FRONTEND.OVL+165d9#3555,entry1@FRONTEND.OVL+165d9#196,entry2@FRONTEND.OVL+165d9#2,entry3@FRONTEND.OVL+165d9#1,entry4@FRONTEND.OVL+165d9#2217,entry5@FRONTEND.OVL+165d9' \
+    --exit-after entry5
+nice -n 10 make t-screen-compare t-sab-screen-compare
+```
+
+`tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF` counts eight complete
+frames after each of the three matched spot checks from an `--intro-profile`
+capture. It counts the native entry and any decline branch, word and byte
+stores to the screen, calls of the two mark routines inside the copies, and
+converted pixels from C2P's width and row count. Use the diagnostic ELF that
+ran and its recorded instruction profiles. Use the unprofiled 040 captures
+for scene times and beam brackets. The 030 counts below use the candidate
+before the final carry fix, which changed two stack offsets after the copy loop.
+
+| 030 profiled frames | Copy widths (calls) | Declines before → after | Changed words on both arms | Copy marks before → after | Converted pixels before → after |
+|---|---|---:|---:|---:|---:|---:|
+| Ackbar, 1581–1588 | 292 (8), 320 (16) | 8 → 0 | 65,457 | 16 → 16 | 1,024,000 → 1,024,000 |
+| Hangar prep, 1691–1698 | 320 (16) | 0 → 0 | 12,364 | 16 → 16 | 960,000 → 1,024,000 |
+| Credits, 2701–2708 | 200 (16) | 16 → 0 | 23,293 | 23,293 → 750 | 912,256 → 1,024,000 |
+
+The sampled Ackbar strips wrote zero changed words. The eight hangar frames
+exercised full-width copies. The 220-pixel path is covered by the DOS entries
+and the full-shot timing. The 219-pixel path remains generated.
+
+The copy oracle passed 108 runs and caught all 11 plants. The compute contract,
+code-write and IRQ-row checks and their plants passed. The generated poll set
+matched the baseline byte for byte. The ordinary 040 image passed the speech
+smoke test with 45 blocks started at `m02i` and 32 blocks ended by the last probe.
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per

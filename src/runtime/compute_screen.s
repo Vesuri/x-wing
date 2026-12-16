@@ -4,16 +4,16 @@
 ; "P8 hand natives").
 ;
 ; rt_hle_screen_compare: FRONTEND 1A5E:0119 (FRONTEND.OVL+165D9), the screen
-; library's compare-and-copy, for a full-width rectangle (width 320, the path
-; from 1A5E:01C6 to its RETF at +166B2). The original compares the source
+; library's compare-and-copy, for even widths up to 320 pixels. The original compares the source
 ; rectangle with a copy word by word (REPE CMPSW) and writes each differing
 ; word to the copy and to the screen. Here: the same stack words, CS:[2] and
 ; CS:[6]; the copy's range through the EMS guard once (rt_ems_es); longs
 ; compared in guest address order and each differing word written to the copy
-; and the screen; the screen's changed span marked once (rt_vram_mark, D9);
-; the registers and flags the original leaves at +166B2 (d7 = 2: the row's
-; second resume, compute.resume_dispatch). Any other entry declines (d7 = 0)
-; before any mutation: another width, height 0 or past 204 (320 x height past
+; and the screen; the changed span marked once for a full-width copy, once per
+; changed row for a strided copy (rt_vram_mark, D9). Both returns keep the
+; original registers and flags: +16685 (d7 = 1) or +166B2 (d7 = 2).
+; Other entries decline (d7 = 0) before any mutation: zero, odd or oversized
+; widths, height 0 or past 204 (320 x height past
 ; FFFFh), DF or TF set, SP below 8 or above FFE8h (the frame would wrap), the
 ; screen segment outside 9001h-AF9Fh (no window of it meets the frame), the
 ; copy below D001h, the source at D001h or above (its reads would need the
@@ -36,14 +36,16 @@ L_CS16	equ	0			; CS * 16
 L_SS16	equ	4
 L_SP	equ	8
 L_BPL	equ	12			; linear SS:BP after the ENTER (SP - 2)
-L_N	equ	16			; bytes, 320 x height
+L_N	equ	16			; checked span, 320 * (height - 1) + width
 L_SCR	equ	20			; the screen segment, CS:[6]
 L_SRC	equ	24
 L_SI	equ	28
 L_CPY	equ	32			; the copy segment, CS:[2]
 L_DI	equ	36
 L_P0	equ	40			; the copy's first word's host end
-RNG	equ	44			; NR (lo, hi) linear ranges
+L_WIDTH	equ	44			; words at L_WIDTH and L_ROWS
+L_ROWS	equ	46
+RNG	equ	48			; NR (lo, hi) linear ranges
 NR	equ	7
 LOC	equ	RNG+NR*8
 
@@ -111,14 +113,22 @@ rt_hle_screen_compare:
 	subq.l	#2,d7
 	move.l	d7,L_BPL(sp)
 	ARG	$12			; width
+	tst.w	d7
+	beq	.decline
 	cmp.w	#320,d7
+	bhi	.decline
+	btst	#0,d7
 	bne	.decline
+	move.w	d7,L_WIDTH(sp)
 	ARG	$14			; height
 	tst.w	d7
 	beq	.decline
 	cmp.w	#204,d7
 	bhi	.decline
+	move.w	d7,L_ROWS(sp)
+	subq.w	#1,d7
 	mulu.w	#320,d7
+	add.w	L_WIDTH(sp),d7
 	move.l	d7,L_N(sp)
 	ARG	$16			; the screen: (arg >> 4) + CS:[4]
 	lsr.w	#4,d7
@@ -249,16 +259,75 @@ rt_hle_screen_compare:
 	movea.l	a6,a0
 	suba.l	d7,a0
 	addq.l	#1,a0			; the source's first word's host end
+	cmp.w	#320,L_WIDTH(sp)
+	bne	.strided
 	move.l	L_N(sp),d0		; AX: the MUL's low word while no word differs
 	move.l	d0,d1
 	lsr.l	#2,d1
 	subq.l	#1,d1			; longs - 1
 	suba.l	a4,a4			; the first word written: none
+	bsr	.longs
+	bsr	.mark
+	move.l	L_CPY(sp),d2		; DX = CS:[2]
+	move.l	L_SCR(sp),d3		; BX = CS:[6]
+	; REPE CMPSW's equal compare or OR CX,CX: ZF, CF clear.
+	move.b	#4,G_FL+1(a6)
+	moveq	#2,d7			; resume at +166B2
+	bra	.return
+
+.strided:
+	moveq	#0,d3
+	move.w	#320,d3
+	sub.w	L_WIDTH(sp),d3		; gap between the rows in both buffers
+.row:
+	moveq	#0,d0			; AX: AND AX,1, then the last differing word
+	suba.l	a4,a4
+	move.w	L_WIDTH(sp),d1
+	lsr.w	#2,d1
+	subq.w	#1,d1
+	bmi.s	.tail
+	bsr.s	.longs
+.tail:
+	btst	#1,L_WIDTH+1(sp)
+	beq.s	.row_mark
+	move.w	-(a0),d6
+	cmp.w	-(a1),d6
+	beq.s	.row_mark
+	move.w	d6,(a1)
+	move.w	d6,(a1,d2.l)
+	move.w	d6,d0
+	movea.l	a1,a5
+	cmpa.w	#0,a4
+	bne.s	.row_mark
+	movea.l	a5,a4
+.row_mark:
+	move.l	a0,-(sp)
+	bsr	.mark_row
+	movea.l	(sp)+,a0
+	suba.l	d3,a0
+	suba.l	d3,a1
+	subq.w	#1,L_ROWS(sp)
+	bne.s	.row
+	; DEC DX: ZF, PF, no SF/OF/AF. CF comes from the preceding ADD SI,BX.
+	moveq	#0,d7
+	move.w	L_SI+2(sp),d7
+	add.w	L_N+2(sp),d7		; 16-bit SI after the last compare
+	add.l	d3,d7			; carry out of the guest's final word add
+	swap	d7
+	or.b	#4,d7
+	move.b	d7,G_FL+1(a6)
+	moveq	#0,d2			; DX
+	moveq	#1,d7			; resume at +16685
+	bra	.return
+
+; Compare one contiguous run in guest word order. The caller sets d1 to
+; the number of longs minus one, and may follow it with a single word.
+.longs:
 .loop:	move.l	-(a0),d6
 	cmp.l	-(a1),d6
 	bne.s	.diff
 .next:	dbra	d1,.loop
-	bra.s	.done
+	rts
 .diff:	move.l	(a1),d7
 	cmp.w	d6,d7			; the long's low word: the first in guest order
 	beq.s	.high
@@ -281,40 +350,43 @@ rt_hle_screen_compare:
 	bne.s	.next
 	movea.l	a5,a4
 	bra.s	.next
-.done:	cmpa.w	#0,a4
-	beq.s	.unmarked
-	; the screen's changed bytes, once: offset DI' + (P0 - 2 - first), bytes
-	; first - last + 2
+
+; Both paths mark the span between their first and last stored words.
+; The row path preserves a0, the source pointer, above its BSR.
+.mark_row:
+	lea	8(sp),a0
+	bra.s	.mark_span
+.mark:
+	lea	4(sp),a0
+.mark_span:
+	cmpa.w	#0,a4
+	beq.s	.marked
 	move.l	a4,d6
 	sub.l	a5,d6
 	addq.l	#2,d6
-	move.l	L_P0(sp),d7
+	move.l	L_P0(a0),d7
 	subq.l	#2,d7
 	sub.l	a4,d7
-	add.l	L_DI(sp),d7
-	move.l	L_SCR(sp),a0
+	add.l	L_DI(a0),d7
+	move.l	L_SCR(a0),a0
 	suba.l	#$a000,a0		; the segment's distance from A000h
 	move.l	a0,d1
 	lsl.l	#4,d1
 	movea.l	d1,a0
 	jsr	rt_vram_mark
-.unmarked:
+.marked:
+	rts
+.return:
 	moveq	#0,d1			; CX
-	move.l	L_CPY(sp),d2		; DX = CS:[2]
-	move.l	L_SCR(sp),d3		; BX = CS:[6]
-	move.l	d2,d7
-	lsl.l	#4,d7
+	move.l	L_CPY(sp),d6
+	lsl.l	#4,d6
 	lea	-$7fff(a6),a1		; ES = DX, its plain base
-	suba.l	d7,a1
-	; flags of REPE CMPSW's last, equal compare or OR CX,CX: ZF, PF; CF OF SF
-	; clear (AF: 0, undefined after the OR)
-	move.b	#4,G_FL+1(a6)
+	suba.l	d6,a1
 	clr.b	G_PF(a6)
 	clr.b	G_AF(a6)
 	lea	LOC(sp),sp
 	movem.l	20(sp),a4/a5		; SI DI as at the entry
 	lea	SAVED(sp),sp
-	moveq	#2,d7			; the resume at +166B2
 	rts
 .decline:
 	lea	LOC(sp),sp

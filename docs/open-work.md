@@ -186,40 +186,22 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             jump's end: a file load (code outside the image, the OS and FS-UAE's host
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
-   5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED on `ede574a` with
-      the Sound Blaster build, `amiga/run.sh`'s `FASTYES.CFG` and no keys. From the first
-      LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.6 s, the 040 preset
-      488.3 s and the 030 preset 373.5 s. The 040 figures below are from the production
-      image. The buffered timing build reproduced the ranking on the 040 and supplied
-      the 030 control. Durations run from the first to the last matched frame in each shot.
-      Use the [full intro timing fixtures](perf-method.md#full-intro-timing) for new comparisons.
+   5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED after the
+      [screen compare-and-copy change](perf-method.md#intro-screen-compare-and-copy),
+      from the first LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.45 s,
+      the 040 preset 455.80 s and the 030 preset 374.80 s. Shot durations run from
+      the first to the last matched frame. Use the
+      [full intro timing fixtures](perf-method.md#full-intro-timing) for new comparisons.
 
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
-      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.2 | 30.0 |
-      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.3 | 26.4 |
-      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.2 | 7.7 |
-      | X-Wing preparations in the hangar | 1640–1740 | 10.3 | 13.2 | 10.2 |
-      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.2 | 7.1 |
-      | Rolling credits | 2332–3518 | 121.4 | 181.9 | 120.5 |
+      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.4 | 30.1 |
+      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.5 | 26.5 |
+      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.4 | 7.7 |
+      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 13.1 | 10.2 |
+      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.5 | 7.1 |
+      | Rolling credits | 2332–3518 | 121.4 | 147.4 | 121.2 |
 
-      2. Check the shared screen-copy path first. The credits issue 1,187 updates of
-         200×200 at x=60 (MEASURED, DOS rectangle probe). The caller splits each into
-         two copies at the 100-line boundary. `screen_compare` accepts width 320 only,
-         so those copies run the generated row loop at +16638, including repeated
-         compares and ES changes for differing words (DERIVED from FRONTEND and
-         `src/runtime/compute_screen.s`). Ackbar issues a width-292 strip every frame
-         alongside a width-320 rectangle, and the hangar preparations use both full-width
-         and narrower updates (MEASURED). Count entries, decline reasons, changed
-         words, VRAM marks and converted pixels for all three. If the strided compare
-         accounts for a substantial part of the gap, extend `screen_compare` with a
-         checked native for the observed even widths, starting with 200 and 292.
-         Walk rows with host pointers, compare longs and write only the original's changed words.
-         Resolve contiguous EMS windows and mark only affected spans. Add the odd-width
-         byte path only if the hangar measurements justify it. Check the alternate
-         return at +16685, row ends, EMS boundaries, overlapping ranges and the original's
-         registers, flags, stack and write coverage. Compare the same credits frames,
-         Ackbar markers and hangar frames with and without the change.
       3. Profile the remaining animation work. For the **Turkana patrol** and **TIE
          attack**, measure the existing `screen_compare`, `sprite_decode` and
          `sprite_draw` paths, their generated fallbacks, and C2P on matched frames.
@@ -228,16 +210,16 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          Compare native declines and EMS refills per sprite, pixels decoded, marks per
          row, converted pixels and time in Sound Blaster and FM service. Fix the largest
          measured common cost once, then remeasure both shots and the hangar.
-         For **Ackbar**, if the strip fix leaves a gap, price the animated bridge
-         background, sprite work and speech service separately. For the **launch**,
+         For **Ackbar**, price the animated bridge background, sprite work and speech
+         service separately. For the **launch**,
          compare draw, video conversion, ready-to-show wait and audio on the same
          frames. Its DOS mean is 51.1 ms, about half the other scenes' 102 ms, so
          check presentation on two- and three-field intervals as well as total shot
          time. If the guest has finished drawing and misses that cadence, trace the
          queue and redundant conversions before changing any draw routine.
       4. Trace cut delays from the last old frame to the first new frame. Start with
-         Ackbar (3.46 s vs 0.83 s DOS), the wide hangar (3.28 s vs 0.82 s) and the
-         hangar preparations (3.26 s vs 0.79 s). The three spend 0.14–0.26 s in the
+         Ackbar (3.34 s vs 0.81 s DOS), the wide hangar (3.68 s vs 0.81 s) and the
+         hangar preparations (3.46 s vs 0.79 s). The three spend 0.10–0.54 s in the
          Amiga OS I/O windows (MEASURED). Time file reads and EMS mapping, translated
          resource decode and scene setup, palette fade steps, PIT and VGA retrace
          waits, and presentation of the first new frame. Trace the same phases on DOS

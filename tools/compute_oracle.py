@@ -109,29 +109,39 @@ def frame_holes(pages):
 
 
 def ems_mapping(trace, name):
-    """The frame's pages at snapshot `name` from the trace's INT 67h log (events.csv.gz,
-recorded with --services: every call's status is its svc_ret's AH)."""
+    return ems_mappings(trace, (name,))[name]
+
+
+def ems_mappings(trace, names):
+    """Frame pages at the requested snapshots from the trace's INT 67h service log."""
     import xwing_model as M
     if not M.events_path(trace).exists():
         raise ValueError(f'{trace}: no events.csv.gz for the EMS frame mapping')
     pages = [None] * 4
     ints = svcs = 0
     pending = None
-    reached = False
+    remaining = set(names)
+    captured = {}
     import subprocess
-    # only INT 67h's lines and the snapshots: the log holds every software INT
-    proc = subprocess.Popen(['/bin/sh', '-c', 'gzip -dc "$1" | grep -E "$2"', 'events',
-                             str(M.events_path(trace)),
-                             r'^[0-9]+,((int|svc|svc_ret),[^,]*,[^,]*,67 |snapshot,)'],
+    # Filter the large trace by literal fields, then check the parsed columns.
+    proc = subprocess.Popen(['/bin/sh', '-c', 'gzip -dc "$1" | LC_ALL=C grep -F -e ",67 " -e ",snapshot,"',
+                             'events', str(M.events_path(trace))],
                             stdout=subprocess.PIPE, text=True, errors='replace')
     rows = (line.rstrip('\n').split(',', 4) for line in proc.stdout)
     for _icount, kind, _mod, _off, detail in rows:
         if kind == 'snapshot':
-            if detail == name:
-                reached = True
-                break
+            if detail in remaining:
+                if ints != svcs:
+                    raise ValueError(f'EMS calls without their service log ({ints} INT 67h, {svcs} logged): '
+                                     'record with --services')
+                if pending is not None:
+                    raise ValueError('EMS service log: the snapshot is inside an INT 67h call')
+                captured[detail] = pages.copy()
+                remaining.remove(detail)
+                if not remaining:
+                    break
             continue
-        if not detail.startswith('67 '):
+        if kind not in ('int', 'svc', 'svc_ret') or not detail.startswith('67 '):
             continue
         regs = dict(kv.split('=') for kv in detail.split()[1:])
         ax = int(regs['ax'], 16)
@@ -161,17 +171,12 @@ recorded with --services: every call's status is its svc_ret's AH)."""
                 raise ValueError(f'EMS function {fn:02x}h is not modelled')
     proc.stdout.close()
     proc.wait()
-    if not reached:
-        raise ValueError(f'{trace}: snapshot {name} is not in events.csv.gz')
-    if ints != svcs:
-        raise ValueError(f'EMS calls without their service log ({ints} INT 67h, {svcs} logged): '
-                         'record with --services')
-    if pending is not None:
-        raise ValueError('EMS service log: the snapshot is inside an INT 67h call')
-    return pages
+    if remaining:
+        raise ValueError(f'{trace}: snapshots {sorted(remaining)} are not in events.csv.gz')
+    return captured
 
 
-def load_entry(path):
+def load_entry(path, *, pages=None):
     ram = (path / 'ram.bin').read_bytes()
     captured_bytes = len(ram)
     if (path / 'regs.json').exists():
@@ -216,7 +221,9 @@ def load_entry(path):
         ram = bytearray(ram)
         ram[0xa0000:0xb0000] = bytes(planes[((a & ~3) << 2) | (a & 3)] for a in range(0x10000))
         ram = bytes(ram) + bytes(X.RAM - len(ram))
-        holes = [MODE13_HOLE] + frame_holes(ems_mapping(path.parent, path.name.removeprefix('snap-')))
+        if pages is None:
+            pages = ems_mapping(path.parent, path.name.removeprefix('snap-'))
+        holes = [MODE13_HOLE] + frame_holes(pages)
     if len(ram) != X.RAM or set(regs) != set(X.REGS + X.SEGS + ('ip', 'flags')):
         raise ValueError('entry requires complete RAM and register state')
     if any(type(v) is not int or not 0 <= v <= 0xffff for v in regs.values()):
