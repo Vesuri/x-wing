@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|sim|fire|nebula|nebulae|explosion|intro|speech|zoom|at|laser] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|sim|fire|nebula|nebulae|explosion|intro|speech|zoom|crawl|at|laser] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -58,9 +58,12 @@ intervals of 16 and 17 fields followed (MEASURED: the field of every plat_presen
 (--scene at) can miss the scene.
 
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
-mark is the 57th published frame, the zoom's second (its frames are the 56th to about
-the 100th, MEASURED: the field of every plat_present call); the frames are the next
-FRAMES plat_present calls (default 30), from the large logo down.
+mark is the first call of the bitmap zoomer's draw. The frames are the next FRAMES
+visits to that draw (default 30), from the large logo down.
+
+--scene crawl: no keys; the intro's text crawl. The first scaled-row call marks the
+scene, then the crawl's draw callback marks each of the next FRAMES complete frames.
+--display-trace logs each present's rectangles and each C2P call through those frames.
 
 --scene nebulae: the owner's nebula film (NEBULAE.CLP, placed beside COMBAT.CLP) loaded
 in the film room and playing, the mouse turning the camera onto the three nebulae
@@ -216,11 +219,14 @@ continue
 continue
 delete $bpnum
 """),
-    "zoom": dict(keys="", seeds=None, label="plat_present", frames=30, name="intro's logo zoom", mark="""\
-break plat_present
-while amiga_presents < 57
-  continue
-end
+    "zoom": dict(keys="", seeds=None, label="FE_16A42", frames=30, name="intro's logo zoom", mark="""\
+break *FE_16A42
+continue
+delete $bpnum
+"""),
+    "crawl": dict(keys="", seeds=None, label="FE_7F54A", frames=30, name="intro's text crawl", mark="""\
+break *FE_7FB5E
+continue
 delete $bpnum
 """),
     "speech": dict(keys="", seeds=None, label="amiga_audio_sb_block", frames=0, fields=2,
@@ -237,6 +243,31 @@ printf "SB_BEAM out %u %u %u\\n", amiga_frames, *(unsigned short *)0xdff004, *(u
 delete $bpnum
 """),
 }
+
+DISPLAY_TRACE = """\
+set $window = 0
+break *plat_present
+commands
+  silent
+  set $window = *(unsigned int *)($sp+4)
+  set $rect = *(struct plat_rect **)($sp+8)
+  set $rects = *(int *)($sp+12)
+  printf "PRESENT %u field %u rectangles %d fallbacks %u\\n", amiga_presents + 1, amiga_frames, $rects, rt_vram_ds_falls
+  set $i = 0
+  while $i < $rects
+    printf "RECT %u %u %u %u\\n", $rect[$i].x0, $rect[$i].y0, $rect[$i].x1, $rect[$i].y1
+    set $i = $i + 1
+  end
+  continue
+end
+break *c2p_vga_030
+commands
+  silent
+  set $offset = $window + 1 - *(unsigned int *)($sp+4)
+  printf "CONVERT %u field %u offset %d width %u rows %u\\n", amiga_presents, amiga_frames, $offset, *(unsigned int *)($sp+12), *(unsigned int *)($sp+16)
+  continue
+end
+"""
 
 
 def share() -> Path:
@@ -270,6 +301,8 @@ def main() -> int:
                     help="back-to-back captures of the scene's fields from the mark (as --scene hyperspace's)")
     ap.add_argument("--cpu", default="68030")
     ap.add_argument("--no-profile", action="store_true")
+    ap.add_argument("--display-trace", action="store_true",
+                    help="log present rectangles and C2P calls before the profile")
     ap.add_argument("--keep-capture", action="store_true",
                     help="keep the capture (for tools/cost_meter.py --calibrate; 0.4 GB)")
     ap.add_argument("--timeout", type=int, default=3600)
@@ -301,6 +334,15 @@ def main() -> int:
     text = (ROOT / "amiga/perf_film.gdb").read_text().replace("@FRAMES@", str(args.frames))
     text = text.replace("@FIELDS@", str(scene.get("fields", 100)))
     text = text.replace("@LABEL@", scene["label"])
+    if args.display_trace:
+        if not args.no_profile or args.frames < 2:
+            ap.error("--display-trace needs --no-profile and at least two frames")
+        first = text.index(f'break {scene["label"]}\nset $n = 0')
+        last = text.index('delete $bpnum\n', first) + len('delete $bpnum\n')
+        text = (text[:first] + DISPLAY_TRACE + 'set $draws = 0\n'
+                + f'break {scene["label"]} if ($draws = $draws + 1) == {args.frames}\n'
+                + 'continue\nprintf "DISPLAY_END draws %u field %u\\n", $draws, amiga_frames\n'
+                + 'delete breakpoints\n' + text[last:])
     if "mark" in scene:
         wait = "break amiga_script_mark\ncontinue\ndelete $bpnum\n"
         assert text.count(wait) == 1
@@ -310,15 +352,15 @@ def main() -> int:
     text = text.replace("@OUT@", os.path.relpath(capture, ROOT / "amiga"))
     if args.captures:
         scene = dict(scene, captures=args.captures)
-    if scene.get("captures", 1) > 1:
+    if args.no_profile:
+        text = text.replace(f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")
+    elif scene.get("captures", 1) > 1:
         # back-to-back captures (one holds at most 100 fields): profile-1.bin onwards
         line = f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n'
         assert text.count(line) == 1
         text = text.replace(line, "".join(
             line.replace("profile.bin", f"profile-{k}.bin") + f'printf "CAPTURE {k} end field %u\\n", amiga_frames\n'
             for k in range(1, scene["captures"] + 1)))
-    if args.no_profile:
-        text = text.replace(f'monitor profile {scene.get("fields", 100)} "" "{os.path.relpath(capture, ROOT / "amiga")}"\n', "")
     (out / "fixture.gdb").write_text(text)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -351,6 +393,13 @@ def main() -> int:
     if r.returncode or "XWING_PERF_OK" not in lines:
         print("\n".join(lines[-15:]))
         sys.exit(f"perf_film: no window (exit {r.returncode}); see {out / 'gdb.log'}")
+    if args.display_trace:
+        presents = sum(x.startswith('PRESENT ') for x in lines)
+        conversions = sum(x.startswith('CONVERT ') for x in lines)
+        if not presents or not conversions or not any(x.startswith('DISPLAY_END ') for x in lines):
+            sys.exit(f"perf_film: incomplete display trace; see {out / 'gdb.log'}")
+        print(f"{scene['name']}, {presents} presents and {conversions} C2P calls; {out / 'gdb.log'}")
+        return 0
     fields = [int(x.split()[-1]) for x in lines if x.startswith("FRAME ")]
     mark = next(int(x.split()[2]) for x in lines if x.startswith("WINDOW_MARK "))
     iv = [b - a for a, b in zip(fields, fields[1:])] or [0]     # --scene speech: no frames

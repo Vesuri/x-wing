@@ -198,6 +198,8 @@ def main():
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--count", action="append", default=[],
                     help="label whose executions to report per field (e.g. a per-frame routine)")
+    ap.add_argument("--range", nargs=2, metavar=("START", "END"), action="append", default=[],
+                    help="report the hottest individual instructions between two text symbols")
     args = ap.parse_args()
 
     prof = decode(args.capture)
@@ -286,6 +288,22 @@ def main():
     print(f"\n## Guest instructions (top {args.top})")
     for (mod, off, suf), c in instr.most_common(args.top):
         print(f"{pct(c)}  {mod}+{off:05X}{suf}")
+    for first, last in args.range:
+        start, end = by_name[first], by_name[last]
+        if start >= end:
+            ap.error(f"{first} must precede {last}")
+        obj = subprocess.run([args.objdump, "-d", "--no-show-raw-insn",
+                              f"--start-address={start}", f"--stop-address={end}", args.elf],
+                             capture_output=True, text=True, check=True).stdout
+        lines = {}
+        for line in obj.splitlines():
+            m = re.match(r"^\s+([0-9a-f]+):\s+(.*)$", line)
+            if m:
+                lines[int(m[1], 16)] = m[2]
+        print(f"\n## {first} through {last} (exclusive), {pct(sum(pc_cycles[p] for p in lines))}")
+        for pc in sorted(lines, key=pc_cycles.__getitem__, reverse=True)[:args.top]:
+            if pc_cycles[pc]:
+                print(f"{pct(pc_cycles[pc])}  +{pc - start:04x}  {pc_count[pc]:>8,}  {lines[pc]}")
     print(f"\n## Runtime/platform functions (top {args.top})")
     for k, c in func.most_common(args.top):
         print(f"{pct(c)}  {k}")

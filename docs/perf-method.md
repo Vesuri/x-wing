@@ -58,9 +58,13 @@ hold the reasons behind them. The steps and their gate are in the
     Its start varies by a few frames between runs, so the window is anchored to the
     scene's load: the first frame interval of more than 60 fields after present 1250, then
     100 presents on. The window: the field at each of the next 30 `plat_present` calls.
-  - **Zoom** (`--scene zoom`): the intro's STAR WARS logo zoom, with no keys. The window
-    starts at the 57th `plat_present` call, the zoom's second frame, and is the field at
-    each of the next 30 calls, from the large logo down.
+  - **Zoom** (`--scene zoom`): the intro's STAR WARS logo zoom, with no keys. The first
+    bitmap draw (`FE_16A42`) marks the scene. The window is the next 30 draws. Earlier
+    runs counted from present 57, which on the 68020 can include the preceding scene.
+  - **Crawl** (`--scene crawl`): the intro's text crawl, with no keys. The first scaled
+    row (`FE_7FB5E`) marks the scene. The next 30 visits to the crawl's draw callback
+    (`FE_7F54A`) time complete animation frames. `--display-trace --no-profile --frames 24`
+    logs the rectangles, cumulative DS fallbacks and the prepared bitmap's C2P calls.
   - **Speech** (`--scene speech`): the intro's first Sound Blaster block of at least
     1,000 bytes, with no keys. The call's emulated time, entry to return, from the beam
     position (VPOSR, VHPOSR) at both, gdb's stops outside it (interrupts and DMA inside
@@ -124,6 +128,9 @@ hold the reasons behind them. The steps and their gate are in the
     window.
 - **Lowering cost** (`tools/lowering_cost.py`) and **call tree** (`tools/profile_tree.py`):
   per x86 form and per routine, inclusive.
+- **Instruction ranges** (`tools/profile_report.py --range FIRST LAST`): the hottest
+  instructions between two ELF symbols with their costs, counts and disassembly. Use
+  the image that produced the `--keep-capture` file.
 - **Overhead census** (`tools/overhead_census.py`): a meter result's generated cycles by
   role, each executed 68k instruction classed from the shapes the translator emits (the
   reversed address build, the EMS check and its out-of-line path, the video check and mark,
@@ -145,6 +152,20 @@ hold the reasons behind them. The steps and their gate are in the
     the keys, every interval 16.0 ms (a timer's pace, DERIVED from its constancy), and
     over all 243 intervals median 17.3 ms, mean 19.0 ms. The window's intervals above
     16.0 ms are the 386's work, not the wait (INFERRED).
+
+### Intro zoom and crawl
+
+MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per
+scene and CPU with 29 intervals per run. Figures are PAL field time in milliseconds.
+The 68020 uses the bare A1200 CPU with Fast RAM, the 68030 the cycle-exact preset, and
+the 68040 the non-cycle-exact preset. The DOS reference paces these scenes at about
+103 ms per animation frame.
+
+| CPU | Zoom median / mean / range (ms) | Crawl median / mean / range (ms) |
+|---|---:|---:|
+| 68020 | 500 / 493.8 / 380–660 | 380 / 387.6 / 360–460 |
+| 68030 | 100 / 103.4 / 100–120 | 100 / 101.4 / 60–140 |
+| 68040 | 100 / 106.2 / 80–140 | 120 / 111.0 / 60–160 |
 
 ## Cost model
 
