@@ -44,6 +44,14 @@ static uint8_t file_stamped[MAX_FILES], file_modified[MAX_FILES];
 static struct DateStamp file_stamps[MAX_FILES];
 static struct file_buffer file_buffers[MAX_FILES];  /* read-ahead (file_buffer.h) */
 
+/* Share the intro's repeatedly reopened archive in Fast RAM. Each handle
+ * still owns its read position. Discard the shared bytes before mutations. */
+#define HANGAR_CACHE_LIMIT (160u * 1024u)
+static const char hangar_path[] = "RESOURCE/HANGER1.LFD";
+static uint8_t *hangar_data;
+static uint32_t hangar_size;
+static uint8_t hangar_handle[MAX_FILES];
+
 int32_t file_buffer_raw_read(int32_t f, void *dst, uint32_t n)
 {
     return Read((BPTR)f, dst, (LONG)n);
@@ -78,10 +86,68 @@ void file_buffer_raw_free(uint8_t *data)
     FreeMem(data, FILE_BUFFER_BYTES);
 }
 
+static int is_hangar_path(const char *path)
+{
+    for (uint32_t i = 0; i < sizeof hangar_path; ++i) {
+        if (path[i] != hangar_path[i]) return 0;
+    }
+    return 1;
+}
+
+/* In an I/O window. A read-only cached handle becomes an ordinary handle at
+ * its current position before it reaches a service that needs dos.library. */
+static void materialize_hangar(int32_t k)
+{
+    BPTR f = Open((CONST_STRPTR)hangar_path, MODE_OLDFILE);
+    if (!f || file_buffer_raw_seek((int32_t)f, (int32_t)file_buffers[k].pos, 0) < 0) {
+        if (f) Close(f);
+        rt_stop("cannot reopen cached hangar", k, file_buffers[k].pos);
+    }
+    files[k] = f;
+    struct file_buffer *b = &file_buffers[k];
+    b->data = 0;
+    b->start = b->pos;
+    b->fill = b->ended = 0;
+    hangar_handle[k] = 0;
+}
+
+static void drop_hangar(void)
+{
+    if (!hangar_data) return;
+    for (int32_t k = 0; k < MAX_FILES; ++k) {
+        if (hangar_handle[k]) materialize_hangar(k);
+    }
+    FreeMem(hangar_data, hangar_size);
+    hangar_data = 0;
+}
+
+/* Return to the regular open on a missing file, short read, or a failed
+ * allocation. Fill inside the opening request's existing I/O window. */
+static void load_hangar(void)
+{
+    BPTR f = Open((CONST_STRPTR)hangar_path, MODE_OLDFILE);
+    if (!f) return;
+    int32_t size = file_buffer_raw_seek((int32_t)f, 0, 2);
+    if (size > 0 && (uint32_t)size <= HANGAR_CACHE_LIMIT &&
+        file_buffer_raw_seek((int32_t)f, 0, 0) == 0) {
+        uint8_t *data = AllocMem((ULONG)size, MEMF_FAST | MEMF_REVERSE);
+        if (data) {
+            if (file_buffer_raw_read((int32_t)f, data, (uint32_t)size) == size) {
+                hangar_data = data;
+                hangar_size = (uint32_t)size;
+            } else {
+                FreeMem(data, (ULONG)size);
+            }
+        }
+    }
+    Close(f);
+}
+
 /* In a window: a file's contents may change (a write, a creation, a deletion, a
  * truncation), so no handle keeps bytes read before it. */
 static void drop_buffers(void)
 {
+    drop_hangar();
     for (int32_t k = 0; k < MAX_FILES; ++k) {
         if (files[k] && file_buffer_drop(&file_buffers[k], (int32_t)files[k]) < 0) {
             rt_stop("cannot seek a buffered file", k, file_buffers[k].pos);
@@ -130,7 +196,7 @@ static BPTR open_new(const char *path)
 static int32_t open_as(const char *path, LONG mode)
 {
     for (int32_t k = 0; k < MAX_FILES; ++k) {
-        if (!files[k]) {
+        if (!files[k] && !hangar_handle[k]) {
             int n = 0;
             while (path[n] && n < PATH_BYTES - 1) {
                 file_paths[k][n] = path[n];
@@ -177,8 +243,29 @@ static int32_t truncate_at(int32_t handle)
 /* MODE_OLDFILE reads and writes an existing file. */
 int32_t plat_open(const char *path, int32_t mode)
 {
-    (void)mode;
+    if (mode == 0 && is_hangar_path(path)) {
+        for (int32_t k = 0; k < MAX_FILES; ++k) {
+            if (files[k] || hangar_handle[k]) continue;
+            if (!hangar_data) {
+                amiga_io_begin();
+                load_hangar();
+                amiga_io_end();
+                if (!hangar_data) break;
+            }
+            file_buffer_open(&file_buffers[k]);
+            file_buffers[k].data = hangar_data;
+            file_buffers[k].fill = hangar_size;
+            file_buffers[k].ended = 1;
+            for (uint32_t i = 0; i < sizeof hangar_path; ++i) {
+                file_paths[k][i] = hangar_path[i];
+            }
+            file_stamped[k] = file_modified[k] = 0;
+            hangar_handle[k] = 1;
+            return k;
+        }
+    }
     amiga_io_begin();
+    if (mode != 0) drop_hangar();
     int32_t handle = open_as(path, MODE_OLDFILE);
     amiga_io_end();
     return handle;
@@ -236,7 +323,15 @@ int32_t plat_seek(int32_t handle, int32_t offset, int32_t whence)
     if (position >= 0) {
         return position;
     }
+    if (hangar_handle[handle] && whence == 2) {
+        int64_t to = (int64_t)hangar_size + offset;
+        if (to >= 0 && to <= hangar_size) {
+            b->pos = (uint32_t)to;
+            return (int32_t)to;
+        }
+    }
     amiga_io_begin();
+    if (hangar_handle[handle]) materialize_hangar(handle);
     position = file_buffer_seek(b, (int32_t)files[handle], offset, whence);
     amiga_io_end();
     return position;
@@ -267,11 +362,18 @@ void plat_file_stamp(int32_t handle, uint32_t time, uint32_t date)
 
 void plat_close(int32_t handle)
 {
+    if (hangar_handle[handle] && !file_stamped[handle]) {
+        file_buffers[handle].data = 0;
+        file_buffer_close(&file_buffers[handle]);
+        hangar_handle[handle] = 0;
+        return;
+    }
 #ifdef XWING_REPLAY
     if (REPLAY_FILE_DATE && file_modified[handle] && !file_stamped[handle])
         plat_file_stamp(handle, REPLAY_FILE_TIME, REPLAY_FILE_DATE);
 #endif
     amiga_io_begin();
+    if (hangar_handle[handle]) materialize_hangar(handle);
     /* After Close, so its filesystem stamp cannot overwrite the DOS timestamp.
      * By the opened path: NameFromFH needs ACTION_PARENT_FH, which kickfs
      * lacks; the current directory changes only around the run. kickfs
@@ -1019,10 +1121,11 @@ void amiga_guest_close(void)
     timer_close();
     rt_dos_close();
     for (int32_t k = 0; k < MAX_FILES; ++k) {
-        if (files[k]) {
+        if (files[k] || hangar_handle[k]) {
             plat_close(k);
         }
     }
+    drop_hangar();
     if (guest_stack) {
         FreeMem(guest_stack, GUEST_STACK_BYTES);
         guest_stack = 0;
