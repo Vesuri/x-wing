@@ -1127,6 +1127,127 @@ nice -n 10 python3 tests/test_intro_palette.py --amiga "$capture"
 rg '^TURKANA_(OS_BEGIN|IO_OK)' "$capture/gdb.log"
 ```
 
+#### Launch burst and hangar-prep control
+
+MEASURED on the PAL `a1200-040` preset using one retained full intro run
+per row. Launch duration covers the 140 first-copy intervals from frame
+1741 to 1881. The burst is the ten intervals ending at 1802–1811.
+The preceding hangar-prep shot gives the 100-interval pacing control.
+
+| Build and fixture | Hangar prep (ms/frame) | Launch (s) | Burst (ms/frame) | Rest of launch (ms/frame) |
+|---|---:|---:|---:|---:|
+| DOS | 102.30 | 7.175 | 51.49 | 51.23 |
+| Before short sprite packets (`a0bfdd3`) | 102.40 | 10.62 | 114 | 72.92 |
+| Short sprite packets (`79a9b58`) | 102.80 | 10.30 | 130 | 69.23 |
+| Ackbar bridge (`0160a16`) | 102.60 | 10.20 | 134 | 68.15 |
+| Palette fixture baseline (`0160a16`) | 102.80 | 10.18 | 134 | 68.00 |
+| Palette natives (`faa3aed`) | 102.20 | 9.26 | 110 | 62.77 |
+
+After the palette natives, mean ready-to-ready time was 66.26 ms for
+launch. Its copy-interval median and p95 were 60 and 80 ms. The burst
+median was 80 ms, with one 400 ms interval ending at frame 1811. The
+rest of launch still averaged 11.54 ms over DOS.
+
+The caller probes bracket animation, the sprite layer at `+0EBA8`, its
+clipped call at `+0EC97`, the auxiliary draw at `+1724C` and the callers
+around screen composition and rectangle updates. These are inclusive beam
+times. For example, the clipped decoder runs inside the sprite layer and
+animation, and C2P can run during composition or pacing. The report uses
+the union for time outside the brackets. Rectangle update at `+0DC19` and
+its clip path at `+11420` enclose the copies that define the measurement
+boundaries. The report omits the partial call from each of those brackets
+at either end of each window.
+
+MEASURED in the `faa3aed` PAL 040 run with launch probes, launch took
+9.46 s at 67.62 ms mean ready interval. The burst averaged 106.0 ms
+per copy interval and the rest 64.62 ms. The hangar-prep control averaged
+102.40 ms. The separate sprite census ran the same windows at 104.0,
+64.46 and 102.40 ms respectively.
+
+| Inclusive phase, median ms per interval | Hangar prep | Burst | Rest of launch |
+|---|---:|---:|---:|
+| Clipped decode `+174DA` | 8.15 | 28.66 | 28.25 |
+| C2P conversion | 35.74 | 21.18 | 19.33 |
+| Screen compare and copy | 6.10 | 3.65 | 2.93 |
+| Rectangle clipping `+11420` | 6.66 | 4.30 | 3.48 |
+| Rectangle copy `+16792` | 3.74 | 2.24 | 2.08 |
+| Auxiliary sprite draw `+1724C` | 0.00 | 0.49 | 0.10 |
+| Resource lock `+131BC` | 7.45 | 4.95 | 4.36 |
+| Resource release `+1328E` | 0.91 | 0.67 | 0.58 |
+| PIT pacing | 22.65 | 0.07 | 0.08 |
+
+The burst median was 80 ms. Its largest interval was 300 ms at frame 1810,
+with 230 ms inside the clipped decoder. At frame 1811 the 180 ms interval
+included 84 ms in rectangle clipping and 44 ms in post-draw, with 28 ms
+in the decoder. An average of 0.63 ms per burst interval fell outside the
+probes. The run captured 100 prep and 140 launch pacing calls, with no
+file or AmigaOS windows in either shot. Inconsistent beam pairs excluded
+from the totals comprised 147 lock or release brackets and one unclipped
+draw bracket.
+
+Both PAL runs reached `m02i` and matched all 7,608 DOS copy sites and all
+43 DOS PCM payloads in order. Their six screen and DAC checkpoints matched
+the palette-native control byte for byte. The work run also submitted the
+same extra dogfight request seen in that control.
+
+MEASURED in the DOS input trace, the burst calls the clipped decoder three
+times per interval. Two calls clip to all 320 columns of rows 173–199.
+The third reaches up to row 87 or 88. The rectangle copy at `+16792` runs
+once per frame with width and stride 320. The burst copies 112 rows eight
+times and 113 rows twice. The other launch intervals include 49 copies of
+27 rows. Each burst interval makes one auxiliary draw with the same origin
+`(9, 90)`, dimensions `226 × 91` and X reversal. DOS records 59.5 resource
+locks and the same number of releases per burst interval, 53.8 per interval
+in the rest of launch and 89.1 per interval in hangar prep.
+
+MEASURED in a separate `faa3aed` PAL 040 sprite census, burst decoding
+expanded 226,440 bytes to scratch and wrote 229,980 visible bytes across
+the ten intervals. Of 54,190 packets, 14,230 (26.3%) were four to eight
+bytes long, including 12,330 repeats. All 50 source refills used the EMS
+guard. The clipped decoder processed 5,394 packets per interval in the
+60 preceding launch intervals, 5,419 in the burst and 1,631 in the 70
+following intervals. Hangar prep averaged 780. The packet counts already
+include the short-packet changes.
+
+Repeat the launch measurement after the shared C2P work. If launch still
+exceeds the DOS budget, price a four- to eight-byte packet path in the
+existing clipped decoder against these same inputs. The decoder must still
+produce the original scratch bytes and handle packets split across EMS
+pages.
+
+Use the full DOS timing tape for cadence, the DOS cut tape for the work
+probe boundaries and a separate diagnostic build for the sprite census.
+Pass retained `--intro-shot-work`, `--intro-palette-work` or
+`--intro-phases` directories to `cadence` to compare successive builds.
+
+```sh
+. amiga/env.sh
+timing=ref/dosbox/runs/INTRO_RUN/trace
+cuts=ref/dosbox/runs/INTRO_CUTS/trace
+nice -n 10 python3 tools/perf_film.py tmp/launch-040-work --scene intro-full --cpu 68040 --intro-launch-work "$cuts"
+nice -n 10 python3 tools/perf_film.py tmp/launch-040-census --scene intro-full --cpu 68040 \
+    --intro-sprite-census "$timing" --intro-sprite-window launch
+nice -n 10 python3 tools/intro_launch.py cadence "$timing" tmp/launch-040-work
+nice -n 10 python3 tools/intro_launch.py work "$cuts" tmp/launch-040-work
+nice -n 10 python3 tools/intro_sprite_census.py "$timing" tmp/launch-040-census --launch
+nice -n 10 python3 tools/frame_interval.py --intro --trace "$timing" --amiga tmp/launch-040-work --amiga tmp/launch-040-census
+```
+
+Capture the original inputs through the same DOS end snapshot. The tracer
+skips two stack words. At a function entry those are the far return address.
+At the sprite call sites they are the source far pointer.
+
+```sh
+module=FRONTEND.OVL
+probes="$module+0e602:0=frame_a,$module+0e654:0=frame_b"
+probes="$probes,$module+0eb62:7=decode_a,$module+0ec97:7=decode_b"
+probes="$probes,$module+16792:9=rectangle_blit,$module+11420:3=rectangle_clip"
+probes="$probes,$module+131bc:1=resource_lock,$module+1328e:1=resource_unlock,$module+0f08b:6=aux_sprite"
+nice -n 10 python3 tools/pc_run.py intro-launch-shapes --fastyes --time-limit 600 \
+    --probes "$probes,$module+01c82:0=end" --snapshots "end@$module+01c82" --exit-after end
+nice -n 10 python3 tools/intro_launch.py shapes ref/dosbox/runs/intro-launch-shapes/trace "$timing"
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three

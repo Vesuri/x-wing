@@ -68,7 +68,9 @@ screens. --intro-image DIR builds or reuses an isolated diagnostic image.
 --intro-phases dumps frame readiness and display conversion stamps.
 --intro-shot-work DOS_TRACE adds draw and PIT-pacing brackets over the four slow shots.
 --intro-palette-work DOS_TRACE prices palette, draw and file work in the slow windows.
+--intro-launch-work DOS_TRACE brackets launch and its hangar-prep control.
 --intro-sprite-census DOS_TRACE counts native sprite work in DOS-matched windows.
+--intro-sprite-window launch counts the launch and hangar-prep windows.
 Use tools/frame_interval.py --intro --amiga OUT to compare the traces.
 
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
@@ -329,7 +331,9 @@ def main() -> int:
     ap.add_argument("--intro-cuts", type=Path, help="record scene cut brackets using the DOS cut trace for anchors")
     ap.add_argument("--intro-shot-work", type=Path, help="record draw and pacing brackets in the four slow intro shots")
     ap.add_argument("--intro-palette-work", type=Path, help="record palette, draw and file brackets in the slow windows")
+    ap.add_argument("--intro-launch-work", type=Path, help="record launch callers and hangar-prep phases")
     ap.add_argument("--intro-sprite-census", type=Path, help="count rows, packets and EMS refills in the slow shots")
+    ap.add_argument("--intro-sprite-window", choices=("slow", "launch"), default="slow")
     ap.add_argument("--intro-credits", type=Path, help="profile credits frames anchored to a full DOS intro trace")
     ap.add_argument("--intro-handoff", type=Path, help="check the credits music and copy-protection handoff")
     ap.add_argument("--intro-skip-at", type=int, help="press Enter on this field of a handoff run")
@@ -338,6 +342,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.sample_bytes is not None and (args.scene != 'speech' or not 1 <= args.sample_bytes <= 65536):
         ap.error('--sample-bytes requires --scene speech and a length of 1–65536 bytes')
+    if args.intro_sprite_window != "slow" and not args.intro_sprite_census:
+        ap.error("--intro-sprite-window requires --intro-sprite-census")
     if args.scene == "intro-full":
         if args.cpu not in {"68030", "68040"}:
             ap.error("--scene intro-full requires --cpu 68030 or 68040")
@@ -345,12 +351,11 @@ def main() -> int:
             ap.error("--cpu-frequency must be positive and is a separate control from --mmu-off")
         if args.intro_profile and (args.cpu != "68030" or not args.mmu_off or args.no_profile):
             ap.error("--intro-profile requires --cpu 68030 --mmu-off and enables profiling")
-        if ((args.intro_shot_work and args.intro_palette_work) or
-                (args.intro_shot_work or args.intro_palette_work) and
-                any((args.intro_cuts, args.intro_profile, args.intro_credits, args.intro_handoff))):
-            ap.error("--intro-shot-work and --intro-palette-work use separate DOS anchors and phase probes")
-        if args.intro_sprite_census and any((args.intro_cuts, args.intro_shot_work, args.intro_palette_work, args.intro_profile,
-                                             args.intro_credits, args.intro_handoff)):
+        work_modes = sum(bool(trace) for trace in (args.intro_shot_work, args.intro_palette_work, args.intro_launch_work))
+        if work_modes > 1 or work_modes and any((args.intro_cuts, args.intro_profile, args.intro_credits, args.intro_handoff)):
+            ap.error("intro work probes use separate DOS anchors")
+        if args.intro_sprite_census and any((args.intro_cuts, work_modes, args.intro_profile, args.intro_credits,
+                                             args.intro_handoff)):
             ap.error("--intro-sprite-census uses its own DOS anchors and native counters")
         if args.intro_credits and (not args.intro_profile or args.intro_cuts):
             ap.error("--intro-credits requires --intro-profile and its own anchors")
@@ -365,7 +370,8 @@ def main() -> int:
             return capture(args, check_emulator(), share())
         except ValueError as error:
             sys.exit(str(error))
-    if any((args.intro_image, args.intro_profile, args.intro_phases, args.intro_cuts, args.intro_shot_work, args.intro_palette_work,
+    if any((args.intro_image, args.intro_profile, args.intro_phases, args.intro_cuts, args.intro_shot_work,
+            args.intro_palette_work, args.intro_launch_work,
             args.intro_credits, args.intro_handoff, args.intro_sprite_census, args.intro_skip_at is not None,
             args.mmu_off, args.cpu_frequency is not None)):
         ap.error("intro timing controls require --scene intro-full")

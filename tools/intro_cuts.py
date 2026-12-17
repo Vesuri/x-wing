@@ -81,6 +81,27 @@ PALETTE_POINTS = SHOT_POINTS + tuple(
         *(span for span in SPANS if span[0] in {'read', 'open', 'seek', 'close'}),
     )
     for address, edge in ((start, 'in'), (end, 'out')))
+LAUNCH_FRAMES = ((1641, 1740), (1742, 1881))
+LAUNCH_BURST = (1802, 1811)
+LAUNCH_SPANS = (
+    ('animation', 0x0DA4A, 0x0DA4F),       # +073C4
+    ('sprite_layer', 0x0EBA8, 0x0ECB8),
+    ('aux_sprite', 0x0F08B, 0x0F090),      # +1724C
+    ('rectangle_blit', 0x16792, 0x167ED),
+    ('composition', 0x0DC20, 0x0DC77),
+    ('composition_palette', 0x0DC51, 0x0DC56),  # +04AEC
+    ('rectangle_update', 0x0DC19, 0x0DC1E),     # +0DDC2
+    ('rectangle_clip', 0x11420, 0x11503),
+    ('post_draw', 0x0DC78, 0x0DCF5),
+    ('resource_lock', 0x131BC, 0x1328C),
+    ('resource_unlock', 0x1328E, 0x132C1),
+)
+LAUNCH_POINTS = PALETTE_POINTS + tuple(
+    (intro.FRONTEND, address, f'{name}_{edge}')
+    for name, start, end in LAUNCH_SPANS
+    for address, edge in ((start, 'in'), (end, 'out'))) + (
+        (intro.FRONTEND, 0x114E3, 'rectangle_clip_out'),
+    )
 
 
 def shot_bounds(dos):
@@ -89,9 +110,13 @@ def shot_bounds(dos):
     return [(anchors[first - 1] + 1, anchors[last - 1] + 1) for first, last in SHOT_FRAMES]
 
 
-def palette_bounds(dos):
+def interval_bounds(dos, frames):
     anchors = intro.anchors(dos)
-    return [(anchors[first - 2] + 1, anchors[last - 1] + 1) for first, last in PALETTE_FRAMES]
+    return [(anchors[first - 2] + 1, anchors[last - 1] + 1) for first, last in frames]
+
+
+def palette_bounds(dos):
+    return interval_bounds(dos, PALETTE_FRAMES)
 
 
 def read_dos(trace):

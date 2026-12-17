@@ -21,15 +21,14 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def image(directory, cuts=(), marks_only=False, shot_work=False, sprite_headers=(), palette_work=False):
+def image(directory, cuts=(), marks_only=False, work_points=(), sprite_headers=()):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
     cut_header = directory / 'intro_cuts.h'
     sprite_files = [directory / f'intro_sprite.{ext}' for ext in ('h', 'i')]
-    work = shot_work or palette_work
+    work = bool(work_points)
     dac_probe = f'#define INTRO_DAC_OUT {intro_cuts.DAC_OUT if not work else 0xffffffff}u\n'
-    points_for_cuts = (intro_cuts.PALETTE_POINTS if palette_work else
-                       intro_cuts.SHOT_POINTS if shot_work else intro_cuts.POINTS)
+    points_for_cuts = work_points or intro_cuts.POINTS
     cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
     if marks_only:
         cut_text += '#define XWING_INTRO_CUT_PROFILE\n'
@@ -91,9 +90,19 @@ def capture(args, emulator, shared):
     out.mkdir(parents=True)
     cuts = intro_cuts.bounds(args.intro_cuts) if args.intro_cuts else ()
     frames = intro_cuts.FRAMES if cuts else tuple(shot[0] for shot in intro.SHOTS)
-    if args.intro_shot_work or args.intro_palette_work:
-        dos, _ = intro_cuts.read_dos(args.intro_shot_work or args.intro_palette_work)
-        ranges = intro_cuts.palette_bounds(dos) if args.intro_palette_work else intro_cuts.shot_bounds(dos)
+    work_trace = args.intro_shot_work or args.intro_palette_work or args.intro_launch_work
+    work_points = ()
+    if work_trace:
+        dos, _ = intro_cuts.read_dos(work_trace)
+        if args.intro_launch_work:
+            ranges = intro_cuts.interval_bounds(dos, intro_cuts.LAUNCH_FRAMES)
+            work_points = intro_cuts.LAUNCH_POINTS
+        elif args.intro_palette_work:
+            ranges = intro_cuts.palette_bounds(dos)
+            work_points = intro_cuts.PALETTE_POINTS
+        else:
+            ranges = intro_cuts.shot_bounds(dos)
+            work_points = intro_cuts.SHOT_POINTS
         cuts = tuple(i for lo, hi in ranges for i in range(lo, hi))
     if args.intro_credits or args.intro_handoff:
         _, dos, _ = intro.read_dos(args.intro_credits or args.intro_handoff)
@@ -103,11 +112,13 @@ def capture(args, emulator, shared):
     cut_profile = bool(cuts and args.intro_profile)
     cut_trace = bool(cuts and not (cut_profile or args.intro_handoff))
     sprite_headers = ()
+    sprite_windows = intro_sprite_census.WINDOWS
     if args.intro_sprite_census:
         _, dos, _ = intro.read_dos(args.intro_sprite_census)
-        sprite_headers = intro_sprite_census.headers(dos)
-    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff), bool(args.intro_shot_work),
-                     sprite_headers, bool(args.intro_palette_work))
+        if args.intro_sprite_window == 'launch':
+            sprite_windows = intro_sprite_census.LAUNCH_WINDOWS
+        sprite_headers = intro_sprite_census.headers(dos, sprite_windows)
+    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff), work_points, sprite_headers)
     if args.intro_phases or cut_trace:
         symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
         if not re.search(r'\bintro_conversion_count$', symbols, re.M):
@@ -142,13 +153,13 @@ end'''
   end
   dump binary memory {relative}/cuts.bin &intro_cuts &intro_cuts[intro_cut_count]
   printf "INTRO_CUTS %u\\n", intro_cut_count'''
-        if not (args.intro_shot_work or args.intro_palette_work) and re.search(r'\bintro_dac_steps$', symbols, re.M):
+        if not work_trace and re.search(r'\bintro_dac_steps$', symbols, re.M):
             phases += f'''
   dump binary memory {relative}/dac-uploads.bin &intro_dac_steps[0][0] &intro_dac_steps[0][intro_dac_count[0]]
   dump binary memory {relative}/dac-shown.bin &intro_dac_steps[1][0] &intro_dac_steps[1][intro_dac_count[1]]
   printf "INTRO_DAC_STEPS %u %u\\n", intro_dac_count[0], intro_dac_count[1]'''
     if sprite_headers:
-        count = len(intro_sprite_census.WINDOWS)
+        count = len(sprite_windows)
         phases += f'''
   if intro_sprite_window != {count}
     printf "INTRO incomplete sprite census\\n"
@@ -194,7 +205,7 @@ end'''
     if args.intro_handoff and not any(line.startswith('CREDITS_HANDOFF ') for line in lines):
         raise ValueError(f'{out}: credits did not reach copy protection')
     _, copies, _, _, _ = intro.read_amiga(out, allow_prefix=skip)
-    if args.intro_handoff or args.intro_credits or args.intro_shot_work or args.intro_palette_work or args.intro_sprite_census:
+    if args.intro_handoff or args.intro_credits or work_trace or args.intro_sprite_census:
         intro.check_sequence(dos[:len(copies)] if skip else dos, copies)
     metadata = dict(setup=setup, extra=extra, fs_uae=emulator, image=sha(exe), profile=args.intro_profile)
     (out / 'intro.json').write_text(json.dumps(metadata, indent=2) + '\n')

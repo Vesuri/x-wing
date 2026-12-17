@@ -219,6 +219,9 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          shortened that shot from 11.56 to 10.24 s against 7.75 s on DOS.
          The [palette span natives](perf-method.md#palette-copy-and-comparison-in-the-slow-shots)
          saved 4.06 s over the full 040 intro in one matched pair.
+         The [launch profile](perf-method.md#launch-burst-and-hangar-prep-control)
+         measures the remaining sprite decode and conversion costs against
+         the hangar-prep control.
          - **7.1** Price a shared C2P change on the exact 040 preset. Record the 32-pixel
             groups changed by screen compare and the groups each back bitmap converts
             across both bitmap ages. For TIE attack and late Turkana, pin and price
@@ -227,12 +230,12 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             marks with their tracking overhead included. Also price the narrow
             rectangles from launch and Ackbar. Keep the conversion that reduces
             ready-to-ready time and yields byte-identical planar output in `t-c2p-vga`,
-            its plants and matched captures of both bitmaps.
-         - **7.5** For launch, rerun frames 1741–1881 after each shared change and compare the
-            1802–1811 burst with the rest of the shot. If the 040 still misses the
-            51 ms DOS budget, bracket the next largest caller in that burst and test
-            its input shape before choosing another native. Use the hangar-prep shot
-            as the 103 ms control ahead of launch.
+            its plants and matched captures of both bitmaps. Rerun the launch
+            burst, the rest of launch and hangar prep after the C2P change.
+            If launch still exceeds the DOS budget, price inline handling of
+            four- to eight-byte packets in the existing clipped decoder. Keep
+            the scratch bytes and EMS-boundary behavior covered by
+            `t-sprite-decode` and `t-sab-sprite-decode`.
          - **7.6** Alternate baseline and candidate full intro runs on `a1200-040`, then
             repeat on `a1200-030`. Compare each shot's duration, median, p95 and
             ready interval with DOS (about 102 ms per frame, 51 ms for launch).
