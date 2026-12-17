@@ -1328,6 +1328,17 @@ The replay input reader places the zero-visit IRQ after that completed
 service while keeping its return address and order within the group. The
 poll-set tests exercise the ordering and an IRQ at a different address.
 
+At `FRONTEND.OVL+01C82` the credits teardown has cleared the guest VGA
+buffer and changed the DAC before the next frame poll. The diagnostic
+replay captures the guest state at that label, calls `rt_video_flush`,
+and waits for the newly queued Copper list's exact VBI handoff. The
+comparison covers every displayed pixel index and DAC entry.
+
+The short PAL 040 replays matched the DOS snapshots at `FRONTEND.OVL+165D4`
+after the first VGA copy and at the fourth visit to `FRONTEND.OVL+17929`
+after a DAC upload (MEASURED). Both reached the queued Copper handoff and
+passed the display and host lockstep checks.
+
 From the candidate checkout, build the baseline in a separate worktree.
 Use a new directory for each capture.
 

@@ -192,12 +192,16 @@ def prepare(name, out, trace, late=False, exempt=None):
           f'exempt as loaded from dead stack', flush=True)
 
 
-def build(out, screen=False):
+def build(out, screen=False, flush_display=False):
     work = out / 'amiga'
     work.mkdir(exist_ok=True)
     makefile = work / 'Makefile'
     if not makefile.exists():
         makefile.symlink_to(ROOT / 'amiga/Makefile')
+    options = work / 'replay_options.i'
+    settings = f'REPLAY_FLUSH_DISPLAY equ {int(flush_display)}\n'
+    if not options.exists() or options.read_text() != settings:
+        options.write_text(settings)
     subprocess.run(['make', '-s', '-C', str(work), f'REPO={os.path.relpath(ROOT, work)}',
                     'GEN=../gen', 'REPLAY=..'] + (['REPLAY_SCREEN=1'] if screen else []), check=True)
     return work
@@ -226,6 +230,10 @@ def run(name, out, trace, work, late=False, screen=False, timeout=TIMEOUT, sfx=F
     if sfx:
         check += '\n' + SFX_REPORT.replace('@OUT@', os.path.relpath(capture, ROOT / 'amiga'))
     template = template.replace('set $bm = &amiga_bitmap', check + '\nset $bm = &amiga_bitmap')
+    if name == H.DISPLAY_FLUSH_MILESTONE:
+        handoff = 'if $display->queue.pending >= 0'
+        assert template.count(handoff) == 1
+        template = template.replace(handoff, FLUSH_DISPLAY + '\n' + handoff)
     (capture / 'fixture.gdb').write_text(template)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
@@ -280,6 +288,22 @@ def run(name, out, trace, work, late=False, screen=False, timeout=TIMEOUT, sfx=F
         raise SystemExit('\n'.join(problems))
     print(f'Amiga diagnostic replay {name}: registers, state, RAM, DAC, shown pixels and '
           f'service history match DOSBox-X', flush=True)
+
+
+# The credits teardown changes VGA before the next frame poll. Stop at the
+# flush's publication with interrupts still excluded so the normal handoff
+# check below cannot miss its VBI. A flush with no publication is a failure.
+FLUSH_DISPLAY = r'''set $flush_serial = (unsigned int)($display->queuedSerial + 1)
+tbreak *rt_replay_flushed
+set $flush_done_bp = $bpnum
+tbreak *amiga_display_queued
+continue
+if $pc != &amiga_display_queued || $display->queuedSerial != $flush_serial || $display->queue.pending < 0
+  printf "XWING_REPLAY_DISPLAY_FLUSH_FAILED\n"
+  quit 1
+end
+delete $flush_done_bp
+printf "XWING_REPLAY_DISPLAY_FLUSH_QUEUED %u\n", $flush_serial'''
 
 
 # The effect smoke (--sfx, make t-amiga-sfx): at the replay's end the effect
@@ -375,6 +399,6 @@ if __name__ == '__main__':
     trace = H.host_reference(args.milestone, bypassed=args.bypass)
     prepare(args.milestone, out, trace, late=args.bypass,
             exempt=read_exempt(args.exempt, args.milestone, trace) if args.exempt else None)
-    work = build(out, screen=args.screen)
+    work = build(out, screen=args.screen, flush_display=args.milestone == H.DISPLAY_FLUSH_MILESTONE)
     run(args.milestone, out, trace, work, late=args.bypass, screen=args.screen, timeout=args.timeout,
         sfx=args.sfx)

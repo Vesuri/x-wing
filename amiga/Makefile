@@ -125,8 +125,8 @@ endif
 OBJECTS += obj/replay_c.o obj/replay_s.o
 obj/replay_c.o: $(REPO)/tests/amiga_replay.c $(REPLAY)/replay_data.h | obj
 	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -c -o $@ $<
-obj/replay_s.o: $(REPO)/tests/amiga_replay.s | obj
-	$(VASM) $(VASMFLAGS) -o $@ $<
+obj/replay_s.o: $(REPO)/tests/amiga_replay.s replay_options.i | obj
+	$(VASM) $(VASMFLAGS) -I. -o $@ $<
 endif
 
 # Release image: no diagnostic arguments or tool types (amiga_platform.c).

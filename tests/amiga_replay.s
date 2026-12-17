@@ -4,6 +4,7 @@
 	xdef rt_replay_point,rt_replay_enter,rt_replay_return,rt_replay_done
 	xref replay_point,replay_next,replay_enter,replay_return
 	xref replay_cs,replay_ip,rt_irq
+	include "replay_options.i"
 	section .text,code
 rt_replay_enter:
 	move.w ccr,-(sp)
@@ -68,7 +69,18 @@ rt_replay_point:
 ; Hold the recorded final guest state while the real VBI publishes its queued
 ; frame. Returning here would execute unrecorded guest code during the capture.
 rt_replay_done:
-	bra.s rt_replay_done
+	ifne REPLAY_FLUSH_DISPLAY
+	xdef rt_replay_flushed
+	xref rt_video_flush
+	; The fixture captures the guest state at rt_replay_done first.
+	move.w ccr,-(sp)
+	movem.l d0-d7/a0-a6,-(sp)
+	jsr rt_video_flush
+	movem.l (sp)+,d0-d7/a0-a6
+	move.w (sp)+,ccr
+rt_replay_flushed:
+	endif
+	bra.s *
 
 	xdef rt_replay_rep
 	xref replay_rep

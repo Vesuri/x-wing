@@ -2993,6 +2993,9 @@ DEAD_SABOTAGE = {
 }
 # The game's mouse polls (tools/reference.py SITES menu and frame): a frame ends there.
 FRAME_ENDS = {"FE_1808E", "FLT_1B7D2"}
+# The Amiga diagnostic flushes pending pixels and DAC before capturing this
+# endpoint. Compare the entire published picture even without a guest poll.
+DISPLAY_FLUSH_MILESTONE = "m02i-intro-played"
 BYPASS_MILESTONE = "m03p-protection-passed"
 RETURN_SITE = "FE_79843"   # the protection screen's return, 3273:0B03 (annotations/hle.csv)
 # Control past the screen: the bypass answers wrongly, and the lockstep must fail.
@@ -3269,7 +3272,8 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
             if frame:
                 # a label other than the mouse poll (a frame end) is mid-frame: what
                 # the guest stored since the last present is not shown yet (D9)
-                pending = None if label in FRAME_ENDS else set(h.vram_written)
+                presented = label in FRAME_ENDS or milestone == DISPLAY_FLUSH_MILESTONE
+                pending = None if presented else set(h.vram_written)
                 if pending:
                     print(f"amiga shown: {label} is not a frame end; {len(pending)} pixels "
                           f"stored since the last present are not compared (D9)")
