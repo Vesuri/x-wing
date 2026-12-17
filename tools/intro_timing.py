@@ -84,15 +84,9 @@ def read_dos(trace):
     return end, events, dos_samples(trace, dmas)
 
 
-def dos_samples(trace, dmas):
-    """Read programmed block identity before DMA, including samples cut short.
-
-    At ADLIB_W.IMS+05632 BX is the DMA offset, DL the page, CX the count minus
-    one. The snapshots precede the DSP's start command. Clock starts at the
-    final write of 14h's length to the DSP, not at the first mixer read.
-    """
-    programmed = []
-    for i in range(1, len(dmas) + 1):
+def dma_blocks(trace):
+    """Bytes programmed at ADLIB_W.IMS+05632, before the DSP starts DMA."""
+    for i in range(1, DMA_COUNT + 1):
         shot = trace / f'snap-dma-{i}'
         regs = {key: int(word, 16) for key, word in re.findall(
             r'\b(bx|cx|dx)=([0-9a-f]+)', (shot / 'regs.txt').read_text())}
@@ -101,8 +95,12 @@ def dos_samples(trace, dmas):
         data = (shot / 'ram.bin').read_bytes()[start:start + size]
         if len(data) != size:
             raise ValueError(f'{shot}: DMA bytes outside snapshot')
-        programmed.append((size, fnv(data)))
+        yield data
 
+
+def dos_samples(trace, dmas):
+    """Time requests at the final write of the length, including clips cut short."""
+    programmed = [(len(data), fnv(data)) for data in dma_blocks(trace)]
     with (trace / 'sound.csv').open() as stream:
         writes = [(float(r['ms']), int(r['value'], 16)) for r in csv.DictReader(stream)
                   if (r['module'], r['offset'], r['direction'], r['port']) ==

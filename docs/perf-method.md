@@ -619,11 +619,11 @@ with and without the archive cache.
 MEASURED with the same cut probes in each 040 arm. The 030 uses the full intro
 observer without the cut buffers so it fits in 8 MiB. Every arm matched the
 order of all 7,608 DOS copies and kept the six VRAM and DAC samples identical
-to the baseline. The 030 matched all 43 speech payloads. Each 040 matched those
+to the baseline. The 030 matched all 43 digital audio payloads. Each 040 matched those
 43 in order and made one extra request at the first dogfight cut. The zoom and
 crawl both kept 100 ms median and 120 ms p95 copy cadence.
 
-At the last matched spoken cue (DOS frame 2120) the step 5 image was 117 and
+At the last matched digital audio cue (DOS frame 2120) the step 5 image was 117 and
 97 ms later relative to the picture than DOS. The palette and reversed-read
 image was 57 and 77 ms later. With the archive cache the offsets were 117 and
 77 ms on the 040 and 17 ms on the 030. On the 040 the cue at the Ackbar exit
@@ -691,7 +691,7 @@ and the X-Wing logo (1.45 s). The wide-hangar shot itself added 0.05 s.
 
 All four runs matched the order of 7,608 copies. The six screen and DAC
 samples were byte-identical, and the zoom and crawl kept 100 ms median and
-120 ms p95 cadence. Each final arm started exactly the 43 DOS speech
+120 ms p95 cadence. Each final arm started exactly the 43 DOS digital audio
 payloads in order. The 040 comparison arm without the batch made one extra
 request at the first dogfight. The final 040 speech smoke reached `m02i`
 with 44 blocks started, including the one-byte test, and counted 31
@@ -708,7 +708,7 @@ spoken cue. Positive is later relative to the matched picture.
 | 1930 | 975 → 675 | 455 → 375 |
 | 1979 | 806 → 1,426 | 906 → 546 |
 | 2075 | 864 → 964 | 804 → 624 |
-| 2120 (last spoken cue) | 57 → 117 | 17 → 17 |
+| 2120 (last digital audio cue) | 57 → 117 | 17 → 17 |
 
 ```sh
 run=ref/dosbox/runs/INTRO_CUTS
@@ -1068,7 +1068,7 @@ counter added 260 ms and the beam brackets put about 262 ms in one
 AmigaOS window. The file and raw file probes recorded no calls there.
 The separate debugger run reached that window from `amiga_audio_sb_block`
 at copy ordinal 2082. The speech cache grew from zero to 1,560,576 bytes
-while that window was open, at the first spoken block.
+while that window was open, at the intro's first digital effect, `tieappr1`.
 
 The TIE outliers shifted between frames in the matched runs. The largest
 baseline excess, at frame 1428, included 287 ms inside screen compare and
@@ -1246,6 +1246,48 @@ probes="$probes,$module+131bc:1=resource_lock,$module+1328e:1=resource_unlock,$m
 nice -n 10 python3 tools/pc_run.py intro-launch-shapes --fastyes --time-limit 600 \
     --probes "$probes,$module+01c82:0=end" --snapshots "end@$module+01c82" --exit-after end
 nice -n 10 python3 tools/intro_launch.py shapes ref/dosbox/runs/intro-launch-shapes/trace "$timing"
+```
+
+#### Full intro comparison on both PAL presets
+
+Compare `a0bfdd3`, the build before the short-packet change, with `9931072`,
+which includes short packets, the Ackbar bridge native and the palette spans.
+Use display-phase instrumentation on both builds with `FASTYES.CFG` and the
+stock `a1200-040` and `a1200-030` presets. Run baseline then candidate twice
+on each preset, finishing the 040 series before starting the 030 series.
+Reuse one diagnostic image per build.
+
+`tools/intro_compare.py` checks the ordered copy sites, screen and DAC
+checkpoints, and DOS PCM payloads on every arm. It reports the duration,
+median and p95 copy intervals for each scene, the mean ready-to-ready
+interval where consecutive frames have ready stamps, and each PCM request's
+offset relative to its DOS picture anchor. It identifies spoken blocks by
+matching the DOS DMA bytes against the pinned `SPEECH.LFD`. The 43 DOS
+digital audio requests include 19 blocks from 16 spoken clips, ending with
+`redtwo` at frame 2059. The late requests at 1930, 1979 and 2075 and the
+final digital audio request at 2120 are effects.
+
+From the candidate checkout, build the baseline in a separate worktree.
+Use a new directory for each capture.
+
+```sh
+repo="$PWD"
+base="$repo/tmp/intro-ab-baseline"
+git worktree add --detach "$base" a0bfdd3
+mkdir -p "$base/tmp"
+ln -s ../../dos "$base/tmp/dos"
+ln -s ../../ref "$base/ref"
+(cd "$base" && nice -n 10 make gen)
+for cpu in 68040 68030; do
+    for pair in 1 2; do
+        (cd "$base" && . amiga/env.sh && nice -n 10 python3 tools/perf_film.py "tmp/intro-$cpu-$pair" \
+            --scene intro-full --cpu "$cpu" --intro-image tmp/intro-ab-image --intro-phases)
+        (. amiga/env.sh && nice -n 10 python3 tools/perf_film.py "tmp/intro-$cpu-$pair" \
+            --scene intro-full --cpu "$cpu" --intro-image tmp/intro-ab-image --intro-phases)
+    done
+done
+nice -n 10 python3 tools/intro_compare.py ref/dosbox/runs/INTRO_RUN/trace \
+    --baseline "$base"/tmp/intro-68???-[12] --candidate tmp/intro-68???-[12] > tmp/intro-ab.json
 ```
 
 ### Rolling credits
