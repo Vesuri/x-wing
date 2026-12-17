@@ -494,6 +494,89 @@ blocks by `m02i` and had 32 completions by its final probe. The chunk-copy
 oracle passed 198 cases and caught all 26 plants. The compute contract,
 code-write and IRQ-row checks and their plants passed.
 
+### Wide hangar DAC and loader follow-up
+
+`FRONTEND.OVL+17908..+17910` polls `3DAh` until bit 3 clears and sets again.
+The upload at `+17917..+17927` issues one DAC index write per upload and three
+component writes per colour. These writes update a shadow DAC. The display task
+patches the inactive Copper list and queues it for the next vertical blank.
+`XWing::setPalette` returns after queuing the list, and converts dirty rows of
+the inactive bitmap on the way. Separately, `XWing::beginIO` flushes the display
+and can wait up to three fields for its queued list before starting the OS I/O
+field counter.
+
+Test Drive 3 `b624ac4` bypasses a `3DAh` wait at its frame-copy site in production
+and lets the Copper publish at vertical blank. Its palette fade still uses the
+VGA status model from `6388407`. X-Wing uses the retrace wait once per fade step,
+so a bypass can change which intermediate palettes reach the display. Ultima
+Underworld `c7f02fd` provides a separate example of coalescing a palette change
+with its picture through `plat_palette_next`.
+
+MEASURED on the complete wide-hangar repeat. DAC uploads started every 40.064 ms
+at the median, against 14.268 ms on DOS. The next retrace poll started a median
+of 28.667 ms after the previous upload started, past the next 20 ms VGA-status
+edge. The retrace brackets total 349 ms on the 040 and 352 ms on DOS. The guest
+can miss a field while preparing and uploading the palette even though the time
+inside the retrace loop is similar. In the 439 ms of DAC brackets, two full-screen
+conversions account for 71 ms.
+
+The 1,248 ms outside the 040 cut brackets divides along the copy-to-copy
+timeline as follows. Durations subtract the union of the instrumented routines
+inside each interval. Of the remaining time, 157 ms overlaps C2P and 1,091 ms
+still includes unpriced guest, interrupt and OS work.
+
+| Interval | DOS outside brackets (ms) | 040 outside brackets (ms) | 040 C2P within that time (ms) |
+|---|---:|---:|---:|
+| Last copy to first palette step | 6 | 110 | 47 |
+| First palette step to first open | 48 | 488 | 37 |
+| First open to last close | 30 | 290 | 0 |
+| Last close to end of final palette step | 39 | 224 | 0 |
+| End of final palette step to first new copy | 9 | 136 | 73 |
+
+The retained 100-field 030 profile covers the fade-out and the start of the
+load, with the generated chunk copy. `tools/profile_tree.py` finds 13.88% in the
+palette interpolation dispatcher `+06BFE` including its two paths `+06DF2` and
+`+06F46`. Their caller `+10BA4` runs the interpolation separately from the
+`+067EA` apply bracket. The per-component helpers run 13,056 signed multiplies
+and 13,056 divisions by 256 across the window. Including one additional
+divide, their self time was 7.57%. The same window contains 16 DAC index writes
+and 4,080 writes of each RGB component. The FM loop renderer's self time is
+18.92% in this profile, so elapsed video brackets can include audio service.
+This is 030 attribution.
+
+Of the 621 ms inside the 040 reader `+11AFE`, 249 ms overlap DOS read services
+and 372 ms fall outside the measured file and EMS services. Each chunk calls
+`fread` at `XWING.EXE+01AAA`, calls the frontend clock and input routine
+`+0B41E`, then copies the stack buffer with the native from the cut change.
+In the retained 030 window, the edges from the reader to `fread` and `+0B41E`
+cost 2.45% and 1.26% of the capture respectively. The resource slot routines
+`+138CA` and `+139EC` account for 2.95% of the same capture by self time. The
+040 reader bracket includes interleaved platform work throughout the complete
+cut. A complete-cut capture needs the `fread` and `+0B41E` brackets to price
+those costs separately and probes around resource lookup and scene setup to
+price the gaps between the existing brackets.
+
+The original's 25 opens include 14 for `HANGER1.LFD`. All 393 bracketed reads
+take 512 bytes, for 201,216 bytes total. Each file, offset and length tuple is
+unique within the cut. The read-ahead replay at 8 KiB uses 44 refills, 23 seeks
+and 50 opens and closes. At 16 KiB it uses 32 refills with the same seeks and
+opens and closes. `HANGER1.LFD` alone accounts for 70 of the 117 predicted
+handbacks at 8 KiB. These are DERIVED service counts. The 040 repeat spent
+280 ms in complete OS I/O fields, and the pre-handoff display wait is outside
+that counter.
+
+```sh
+run=ref/dosbox/runs/INTRO_CUTS
+nice -n 10 python3 tools/intro_cuts.py report "$run/trace" tmp/cuts-040
+nice -n 10 python3 tools/intro_cuts.py files "$run/trace" 1446
+nice -n 10 python3 tools/intro_cuts.py files "$run/trace" 1446 --events | gzip > tmp/hangar-files.csv.gz
+nice -n 10 python3 tools/file_buffer_sweep.py tmp/hangar-files.csv.gz "$run/c/XWING" --sizes 8,16,32
+nice -n 10 python3 tools/profile_tree.py tmp/cuts-030-image/out/XWing.elf tmp/cuts-030/profile-2.bin \
+    --gen tmp/cuts-030-image/gen --frame FE_0E602
+nice -n 10 python3 tools/profile_report.py tmp/cuts-030/profile-2.bin tmp/cuts-030-image/out/XWing.elf \
+    --entries tmp/cuts-030-image/gen --count FE_17917 --count FE_1791B --count FE_1791F --count FE_17923
+```
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per

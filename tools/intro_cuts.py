@@ -3,15 +3,18 @@
 
   intro_cuts.py record NAME
   intro_cuts.py report DOS_TRACE [AMIGA_DIR ...]
+  intro_cuts.py files DOS_TRACE FRAME [--events]
 
 The Amiga trace comes from perf_film.py --scene intro-full --intro-cuts DOS_TRACE.
 File, EMS and palette brackets use the same guest addresses on both machines.
+With --events, files emits the matched DOS file service rows as CSV.
 """
 
 import argparse
 from bisect import bisect_left
 from collections import Counter, defaultdict
 import csv
+import gzip
 import json
 from pathlib import Path
 import re
@@ -92,21 +95,27 @@ def summarize(events, cut_ms, beam=False):
             raise ValueError(f'unpaired {kind} end')
     if active:
         raise ValueError(f'unpaired starts: {sorted(active)}')
-    durations = {k: sum(end - start for start, end in pairs) for k, pairs in spans.items()}
-    # A fade includes the retrace and DAC brackets. Subtract the union of
-    # all spans once, even when an event is nested within another phase.
-    covered, last = 0, 0
-    for start, end in sorted(pair for pairs in spans.values() for pair in pairs):
-        if end > last:
-            covered += end - max(start, last)
-            last = end
-    durations['outside_brackets'] = cut_ms - covered
-    return dict(counts), dict(rejects), {k: round(v, 3) for k, v in durations.items()}
+    return counts, rejects, spans
 
 
-def show_report(arm, frame, events, cut_ms, beam=False, **details):
+def covered_ms(intervals, start, end):
+    """Duration of the union clipped to a window, including nested intervals once."""
+    total, last = 0, start
+    for lo, hi in sorted(intervals):
+        lo, hi = max(lo, last), min(hi, end)
+        if hi > lo:
+            total += hi - lo
+            last = hi
+    return total
+
+
+def show_report(arm, frame, events, cut_ms, beam=False, conversions=(), **details):
     events = list(events)
     counts, rejects, spans = summarize(events, cut_ms, beam)
+    timed = [pair for pairs in spans.values() for pair in pairs]
+    timed_with_conversions = timed + list(conversions)
+    durations = {k: sum(b - a for a, b in pairs) for k, pairs in spans.items()}
+    durations['outside_brackets'] = cut_ms - covered_ms(timed, 0, cut_ms)
     timeline = [('last_old_copy', 0), *events, ('first_new_copy', cut_ms)]
     gaps = sorted(((end - start, before, after)
                    for (before, start), (after, end) in zip(timeline, timeline[1:])), reverse=True)
@@ -115,8 +124,39 @@ def show_report(arm, frame, events, cut_ms, beam=False, **details):
     dac = [ms for name, ms in events if name == 'dac_in']
     if not opened or not closed or len(dac) < 2:
         raise ValueError(f'{arm}: incomplete file or DAC probes at {intro.SCENES[frame]}')
+    retrace = spans['retrace']
+    if len(dac) == len(spans['dac']) == len(retrace) and all(
+            end <= write <= retrace[n + 1][0]
+            for n, ((_, end), write) in enumerate(zip(retrace[:-1], dac))):
+        details['median_dac_start_to_next_retrace_ms'] = round(
+            median(wait - write for write, (wait, _) in zip(dac, retrace[1:])), 3)
+    fade = spans['fade']
+    if not fade:
+        raise ValueError(f'{arm}: no consistent palette step at {intro.SCENES[frame]}')
+    edges = [0, fade[0][0], opened[0], closed[-1], fade[-1][1], cut_ms]
+    if edges == sorted(edges):
+        windows = ('before_first_palette_step', 'first_step_to_first_open', 'first_open_to_last_close',
+                   'last_close_to_last_step', 'last_step_to_first_copy')
+        phase_windows = {}
+        for name, a, b in zip(windows, edges, edges[1:]):
+            covered = covered_ms(timed, a, b)
+            window = dict(elapsed=round(b - a, 3), outside_brackets=round(b - a - covered, 3))
+            if beam:
+                window['conversion_outside_brackets'] = round(covered_ms(timed_with_conversions, a, b) - covered, 3)
+            phase_windows[name] = window
+        details['phase_windows_ms'] = phase_windows
+    if spans['loader']:
+        services = [p for name in ('read', 'open', 'seek', 'close', 'ems', 'ems_other') for p in spans[name]]
+        details['loader_outside_file_and_ems_ms'] = round(
+            sum(b - a - covered_ms(services, a, b) for a, b in spans['loader']), 3)
+    if beam:
+        details['dac_conversion_overlap_ms'] = round(sum(covered_ms(conversions, a, b)
+                                                           for a, b in spans['dac']), 3)
+        details['conversion_outside_brackets_ms'] = round(
+            covered_ms(timed_with_conversions, 0, cut_ms) - covered_ms(timed, 0, cut_ms), 3)
     print(json.dumps(dict(arm=arm, scene=intro.SCENES[frame], cut_ms=round(cut_ms, 3),
-                          spans_ms=spans, counts=counts, rejected_brackets=rejects,
+                          spans_ms={k: round(v, 3) for k, v in durations.items()},
+                          counts=counts, rejected_brackets=rejects,
                           first_open_to_last_close_ms=round(closed[-1] - opened[0], 3),
                           median_dac_interval_ms=round(median(b - a for a, b in zip(dac, dac[1:])), 3),
                           longest_between_probes=[(round(ms, 3), start, end) for ms, start, end in gaps[:3]],
@@ -125,20 +165,19 @@ def show_report(arm, frame, events, cut_ms, beam=False, **details):
 
 def within_cut(conversions, start, end):
     # Restrict the price to complete conversions inside the copy brackets.
-    count = pixels = clocks = 0
+    spans, pixels = [], 0
     for f0, b0, f1, b1, n, _ in conversions:
         if not n or not start[0] <= f0 <= f1 <= end[0]:
             continue
         try:
-            intro.beam_clocks(*start, f0, b0)
+            offset = intro.beam_clocks(*start, f0, b0)
             intro.beam_clocks(f1, b1, *end)
-            clocks += intro.beam_clocks(f0, b0, f1, b1)
+            clocks = intro.beam_clocks(f0, b0, f1, b1)
         except ValueError:
             continue
-        count += 1
+        spans.append((offset / 3546.895, (offset + clocks) / 3546.895))
         pixels += n
-    return dict(cut_conversions=count, cut_converted_pixels=pixels,
-                cut_conversion_ms=round(clocks / 3546.895, 3))
+    return spans, pixels
 
 
 def report(trace, directories):
@@ -188,13 +227,68 @@ def report(trace, directories):
                 raise ValueError(f'{directory}: displayed and converted copy ordinals disagree')
             cut_ms = to_ms(*end)
             io_ms = (copies[n][4] - copies[n - 1][4]) * 20
+            inside, cut_pixels = within_cut(conversions, start, end)
             show_report(directory.name, frame, ((POINTS[tag][2], to_ms(f, b)) for f, b, tag in section),
-                        cut_ms, beam=True, io_ms=io_ms, cut_outside_io_ms=round(cut_ms - io_ms, 3),
+                        cut_ms, beam=True, conversions=inside, cut_conversions=len(inside),
+                        cut_converted_pixels=cut_pixels, cut_conversion_ms=round(sum(b - a for a, b in inside), 3),
+                        io_ms=io_ms, cut_outside_io_ms=round(cut_ms - io_ms, 3),
                         first_new_frame_shown=shown_copy == last,
                         last_copy_to_show_ms=displayed * 20 - amiga[last - 1].ms,
                         conversion_ms=round(intro.beam_clocks(f0, b0, f1, b1) / 3546.895, 3) if pixels else 0,
-                        converted_pixels=pixels, queue_to_show_ms=(displayed - queued) * 20,
-                        **within_cut(conversions, start, end))
+                        converted_pixels=pixels, queue_to_show_ms=(displayed - queued) * 20)
+
+
+def files(trace, frame, csv_output):
+    dos, probes = read_dos(trace)
+    cut = intro.anchors(dos)[frame - 1]
+    start, end = dos[cut - 1].ms, dos[cut].ms
+    returns = {name: f'0x{resume:05x}' for name, module, _, resume in SPANS
+               if module == 'XWING.EXE' and name in {'open', 'close', 'seek', 'read'}}
+    entry = {f'{name}_in': name for name in returns}
+    first, last = Counter(), Counter()
+    for row in probes:
+        if row['name'] in entry:
+            ms, kind = float(row['ms']), entry[row['name']]
+            if ms < start:
+                first[kind] += 1
+            if ms <= end:
+                last[kind] += 1
+
+    hits, selected = Counter(), []
+    with gzip.open(trace / 'events.csv.gz', 'rt') as stream:
+        header = next(stream).rstrip('\n')
+        for line in stream:
+            row = line.rstrip('\n').split(',', 4)
+            _, kind, module, pc, _ = row
+            # Service events name the PC after INT 21h. Join by service ordinal.
+            if module != 'XWING.EXE' or returns.get(kind) != pc:
+                continue
+            hits[kind] += 1
+            if first[kind] < hits[kind] <= last[kind]:
+                selected.append(row)
+            if all(hits[k] >= last[k] for k in returns):
+                break
+    counts = Counter(row[1] for row in selected)
+    if counts != last - first or not counts:
+        raise ValueError(f'{trace}: file events do not match the cut probe counts')
+    if csv_output:
+        print(header)
+        for row in selected:
+            print(','.join(row))
+        return
+
+    opened, reads, repeated = Counter(), Counter(), Counter()
+    for _, kind, _, _, detail in selected:
+        name, *fields = detail.split()
+        values = dict(part.split('=', 1) for part in fields if '=' in part)
+        if kind == 'open':
+            opened[name] += 1
+        elif kind == 'read':
+            size, offset = int(values['got']), int(values['pos'], 16)
+            reads[name] += size
+            repeated[name, offset, size] += 1
+    print(json.dumps(dict(scene=intro.SCENES[frame], counts=counts, opens=opened, bytes_read=reads,
+                          repeated_reads=sum(n - 1 for n in repeated.values()))))
 
 
 def main():
@@ -204,11 +298,18 @@ def main():
     check = sub.add_parser('report')
     check.add_argument('dos', type=Path)
     check.add_argument('amiga', type=Path, nargs='*')
+    census = sub.add_parser('files')
+    census.add_argument('dos', type=Path)
+    census.add_argument('frame', type=int, choices=FRAMES)
+    census.add_argument('--events', action='store_true', help='emit the matched file events as CSV')
     args = ap.parse_args()
     if args.command == 'record':
         return record(args.name)
     try:
-        report(args.dos, args.amiga)
+        if args.command == 'files':
+            files(args.dos, args.frame, args.events)
+        else:
+            report(args.dos, args.amiga)
     except (ValueError, OSError) as error:
         ap.exit(1, f'{error}\n')
     return 0

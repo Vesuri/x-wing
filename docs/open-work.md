@@ -223,6 +223,27 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          the `m02i-intro-played` lockstep and relevant replay checks, and
          `test-amiga-speech` for changes before the credits. Record the measurements
          and their method in [perf-method](perf-method.md).
+         Before the final runs, price the changes from the
+         [wide hangar investigation](perf-method.md#wide-hangar-dac-and-loader-follow-up).
+         1. Batch the indexed RGB upload at `FRONTEND.OVL+17917` and price the
+            palette-only handoff using the shown bitmap's pointers. Coalesce a
+            palette update with the new picture when its rows are ready. Test the
+            uploader's `3DAh` bypass as its own production change, following Test
+            Drive 3 `b624ac4`. Compare the DOS DAC steps, the palettes actually
+            shown, fade duration, and speech cues.
+         2. Price a guarded native for the palette interpolation loops at
+            `FRONTEND.OVL+06DF2` and `+06F46`. Replace the per-component helper
+            calls with a native multiply and signed division by 256 rounded toward
+            zero, using the original palette bytes as the oracle. Use the existing
+            mapper and upload boundaries when measuring the interpolation.
+         3. Time the display drain in `beginIO` separately from OS handback and
+            raw file I/O. Price caching the 141 KiB read-only `HANGER1.LFD` against
+            the matched opens, seeks and reads, counting the cache fill. Bracket
+            the reader's `fread` and clock/input calls separately, along with the
+            resource slot lookups and scene setup between the existing probes.
+            Price the buffered `fread` path and the reversed DOS read copy from
+            Wing Commander 2 `615b6f3` against the remaining loader time while
+            preserving the reader's clock and input calls.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
