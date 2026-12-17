@@ -16,6 +16,7 @@ CALL = (0x0E5FD, 0x0E64F)
 END = 0x01C82
 DMA = 'ADLIB_W.IMS+05632'
 DMA_COUNT = 45
+CREDIT_PROFILES = (2344, 2700, 3488)
 SCENES = {
     1: 'LucasArts logo', 49: 'A long time ago', 85: 'STAR WARS zoom', 145: 'Opening crawl',
     734: 'Turkana patrol', 1028: 'Imperial bridge', 1185: 'TIE attack', 1446: 'Wide hangar',
@@ -161,13 +162,13 @@ def copy_stamp(f0, b0, field, beam, io, site):
     return Copy(site, field * 20, io * 20, clocks)
 
 
-def read_amiga(directory):
+def read_amiga(directory, allow_prefix=False):
     text = (directory / 'gdb.log').read_text()
     matches = re.findall(r'^INTRO_OK (\d+) (\d+) (\d+) (\d+) (\d+)$', text, re.M)
     if len(matches) != 1:
         raise ValueError(f'{directory}: missing unique Amiga endpoint')
     end, copies, shows, samples, shots = map(int, matches[0])
-    if shots != len(SHOTS):
+    if shots != len(SHOTS) and not (allow_prefix and shots == len(SHOTS) - 1):
         raise ValueError(f'{directory}: missing shot captures')
     events = [copy_stamp(*row) for row in records(directory, 'copies', '>IIIIHH', copies)]
     display = records(directory, 'shows', '>IIII', shows)

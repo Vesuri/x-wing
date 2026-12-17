@@ -984,6 +984,10 @@ vram_row:	; row of each 64-byte block of the frame: k / 5
 ; between them still sees the flag. Keeps every register; the CCR is
 ; clobbered. Safe at interrupt level.
 rt_vram_ds:
+	; The proved IRQ0 handler uses its private stack and cannot write VGA.
+	; Its segment restores must leave the interrupted renderer's marks alone.
+	tst.b	rt_irq0_running
+	bne.s	.done
 	st	rt_vram_ds_on
 	movem.l	d0/a0,-(a7)
 	lea	rt_vram_rows,a0
@@ -994,6 +998,7 @@ rt_vram_ds:
 	clr.w	rt_vram_top
 	move.w	#200,rt_vram_bottom
 	addq.l	#1,rt_vram_ds_falls
+.done:
 	rts
 
 ; D9 contract (SWOTL's graphics driver thunk; none in X-Wing, video.c stops):

@@ -50,20 +50,22 @@ def report(directory, dos, indices):
 
     stops = [*intro.SCENES, len(indices) + 1]
     for first, stop in zip(stops, stops[1:]):
-        if first not in {734, 1185, 1563, 1640, 1741}:
+        if first not in {734, 1185, 1563, 1640, 1741, 2332}:
             continue
-        lower, upper = indices[first - 1], indices[stop - 1]
+        lower = indices[first - 1]
+        upper = indices[stop - 1] if stop <= len(indices) else len(amiga)
         all_conversions = [entry for entry in conversions if lower < entry[-1] <= upper and entry[-2]]
         by_copy = Counter(entry[-1] for entry in all_conversions)
         cadence = Counter()
         ready_intervals, convert_clocks, waits, handoffs = [], [], [], []
         rejects = 0
-        matched = 0
+        matched = ready_frames = 0
         for frame in range(first, stop):
-            last = indices[frame]
+            last = indices[frame] if frame < len(indices) else len(amiga)
             prev = ready[indices[frame-1] - 1] if frame > first else (0, 0)
             if prev[0] and ready[last-1][0]:
                 rejects += not elapsed(prev, ready[last-1], ready_intervals)
+            ready_frames += bool(ready[last-1][0])
             i = bisect_left(shown_copies, last)
             if i == len(shown) or shown_copies[i] != last or not ready[last-1][0]:
                 continue
@@ -83,12 +85,14 @@ def report(directory, dos, indices):
         if not matched or not convert_clocks or not all_conversions:
             raise ValueError(f'{directory}: no complete display phases in {intro.SCENES[first]}')
         print(json.dumps(dict(arm=directory.name, scene=intro.SCENES[first], frames=stop-first,
-                              matched_ready_and_shown=matched, ready_intervals_sampled=len(ready_intervals),
+                              ready_frames=ready_frames, matched_ready_and_shown=matched,
+                              ready_without_show=ready_frames-matched, ready_intervals_sampled=len(ready_intervals),
                               ready_interval_ms=mean_ms(ready_intervals), conversion_ms=mean_ms(convert_clocks),
                               matched_conversions=len(convert_clocks), conversion_wait_ms=mean_ms(waits),
                               conversion_waits=len(waits), queue_to_show_fields=round(mean(handoffs), 3),
                               show_cadence_fields=dict(sorted(cadence.items())),
                               conversions=len(all_conversions), converted_pixels=sum(e[-2] for e in all_conversions),
+                              full_screen_conversions=sum(e[-2] == 64000 for e in all_conversions),
                               repeated_copy_ordinal_conversions=sum(n-1 for n in by_copy.values()),
                               rejected_brackets=rejects)), flush=True)
 

@@ -2585,7 +2585,8 @@ def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
     from the same rows (none marked, or every row's columns 100..200 with rows 50
     to 149 marked), the same rows, first and end row after both, for offsets at
     the rows' ends, the frame's ends and the 64 KiB wrap, through segments below,
-    at and above A000h."""
+    at and above A000h. The music IRQ must leave the interrupted renderer's
+    fallback state intact, including when the field task presents in the handler."""
     problems = []
     h = Host(INSTALL, elf=elf, sabotage=sabotage)
     ret = h.syms["plat_exit"]   # stop address, never executed
@@ -2593,10 +2594,12 @@ def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
     empty = bytes(800), 200, 0
     some = struct.pack(">2H", 100, 200) * 200, 50, 150
 
-    def run(fn, start, d7, d6, a0):
+    def seed(start):
         h.e.write(rows, start[0])
         h.e.write(top, start[1].to_bytes(2, "big"))
         h.e.write(bottom, start[2].to_bytes(2, "big"))
+
+    def call(fn, d7=0, d6=0, a0=0):
         h.e.reg_write(U.M68K["sr"], 0x2700)
         h.e.reg_write(U.M68K["a7"], STACK_TOP - 8)
         h.e.write(STACK_TOP - 8, ret.to_bytes(4, "big"))
@@ -2605,6 +2608,10 @@ def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
         h.e.reg_write(U.M68K["a0"], a0 & 0xFFFFFFFF)
         h.e.start(h.syms[fn], ret, timeout_us=1_000_000)
         return h.r("pc") == ret, h.mem(rows, 800), h.mem(top, 2), h.mem(bottom, 2)
+
+    def run(fn, start, d7, d6, a0):
+        seed(start)
+        return call(fn, d7, d6, a0)
 
     offsets = (0, 1, 2, 318, 319, 320, 639, 640, 0x3E7F, 0x7CFF, 63678, 63679, 63998, 63999,
                64000, 0xFFFE, 0xFFFF)
@@ -2622,6 +2629,26 @@ def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
                                         f"{'no rows' if start is empty else 'marked rows'}: "
                                         + ("no return" if not got[0] else
                                            f"row {diff} or top/bottom differ from rt_vram_mark"))
+    irq, fallback = h.syms["rt_irq0_running"], h.syms["rt_vram_ds_on"]
+    falls = h.syms["rt_vram_ds_falls"]
+    h.e.write(h.syms["rt_guest"], TOP.to_bytes(4, "big"))
+    h.e.write(irq, b"\xff")
+    seed(some)
+    partial = (True, some[0], b"\0\x32", b"\0\x96")
+    if call("rt_vram_ds") != partial or h.mem(fallback, 1) != b"\0" or h.u32(falls):
+        problems.append("IRQ0 DS restore changed the interrupted renderer's marks")
+
+    full = (True, struct.pack(">2H", 0, 320) * 200, b"\0\0", b"\0\xc8")
+    h.e.write(irq, b"\0")
+    h.e.write(falls, bytes(4))
+    if call("rt_vram_ds") != full or h.mem(fallback, 1) != b"\xff" or h.u32(falls) != 1:
+        problems.append("ordinary DS load did not mark the full screen")
+    h.e.write(irq, b"\xff")
+    if call("rt_video_refresh") != full or h.mem(fallback, 1) != b"\xff":
+        problems.append("field refresh during IRQ0 lost the renderer's pending fallback")
+    h.e.write(irq, b"\0")
+    if call("rt_video_refresh") != (True, bytes(800), b"\0\xc8", b"\0\0") or h.mem(fallback, 1) != b"\0":
+        problems.append("field refresh kept the fallback after DS and SS left VGA")
     return problems[:5]
 
 

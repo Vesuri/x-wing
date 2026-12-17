@@ -593,7 +593,11 @@ handler reads: sync for the declared span).
   film room). Vertical mickeys (`rt_mickeys_y`): 2 per count as DOSBox-X
   (host pixels), 1 on the production Amiga, as a real PC mouse's equal counts
   per inch (user 2026-10-29). Mode set marks the whole
-  frame; DAC block sets go to `plat_palette` at once. While a frame is held
+  frame. The proved music IRQ0 path uses a private stack and restores the
+  interrupted segments, so its segment loads leave the renderer's VGA marks
+  alone. A field refresh during that handler preserves any existing fallback
+  while the handler's DS and SS are active. DAC block sets go to `plat_palette`
+  at once. While a frame is held
   back, a DAC written with no rows pending (a fade's last steps) is still
   shown with it, kept aside if the next picture's rows and DAC follow (`make
   test-amiga-fade`: every present after a fade follows a black palette on

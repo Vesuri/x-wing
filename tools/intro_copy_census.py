@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count copy work and converted pixels in the 030 intro instruction profiles.
 
-  tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF [--animation]
+  tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF [--animation | --credits]
 
 The profile starts after the spot-check frame in perf_film.py's intro survey.
 Count the next eight complete, matched frames, stopping before the next copy.
@@ -88,7 +88,7 @@ def sites(elf, sym):
     return rejected, guards, native_words, width_check
 
 
-def count(path, elf, expected, next_site, animation=False):
+def count(path, elf, expected, next_site, animation=False, credits=False):
     names = symbols('m68k-amiga-elf-objdump', elf)
     sym = {name: pc for pc, name in names}
     sprites = SpriteWork(elf, names, sym) if animation else None
@@ -99,6 +99,7 @@ def count(path, elf, expected, next_site, animation=False):
     returned = {sym[f'FE_{offset:05X}']: site for site, offset in enumerate(intro.COPY)}
     c2p = sym['c2p_vga_030_k_init']
     mark = {sym['rt_vram_mark'], sym['rt_vram_mark_short']}
+    glyph = {sym['FE_17BA8']: 'glyph_calls', sym['FE_17C6F']: 'glyph_pixels'} if credits else {}
     stats = Counter()
     declines = Counter()
     widths = Counter()
@@ -150,9 +151,12 @@ def count(path, elf, expected, next_site, animation=False):
                 if width % 32 or not 32 <= width <= 320 or not 1 <= rows <= 200:
                     raise ValueError(f'{path}: invalid C2P rectangle {width}×{rows}')
                 stats['converted_pixels'] += width * rows
-            if sprites and started:
+            if (sprites or credits) and started:
                 stats['cycle_units'] += cycles
-                sprites.instruction(pc, cycles, regs, stats)
+                if sprites:
+                    sprites.instruction(pc, cycles, regs, stats)
+                if pc in glyph:
+                    stats[glyph[pc]] += 1
                 if active is not None:
                     stats['screen_copy_cycles'] += cycles
                 if pc in mark:
@@ -169,14 +173,20 @@ def main():
     ap.add_argument('dos_trace', type=Path)
     ap.add_argument('profiles', type=Path)
     ap.add_argument('elf', type=Path)
-    ap.add_argument('--animation', action='store_true', help='count sprite work at the five animation anchors')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--animation', action='store_true', help='count sprite work at the five animation anchors')
+    mode.add_argument('--credits', action='store_true', help='count glyph work and fallbacks at the credits anchors')
     ap.add_argument('--laser-profile', type=Path, help='also count the window from --scene laser --frames 0')
     args = ap.parse_args()
     _, dos, samples = intro.read_dos(args.dos_trace)
     indices = intro.anchors(dos)
     spots = (800, 1400, 1580, 1690, 1810) if args.animation else (1580, 1690, 2700)
-    windows = [(frame, args.profiles / f'profile-{i}.bin')
-               for i, (frame, _, _, _) in enumerate(intro.SHOTS, 1) if frame in spots]
+    if args.credits:
+        windows = [(frame, args.profiles / f'profile-{i}.bin')
+                   for i, frame in enumerate(intro.CREDIT_PROFILES, 1)]
+    else:
+        windows = [(frame, args.profiles / f'profile-{i}.bin')
+                   for i, (frame, _, _, _) in enumerate(intro.SHOTS, 1) if frame in spots]
     if args.laser_profile:
         laser = [sample for sample in samples if sample.size == 12540][2]
         frame = bisect_right([dos[i].ms for i in indices], laser.ms)
@@ -185,7 +195,8 @@ def main():
         ordinal = indices[frame]
         end = indices[frame + 8]
         stats, declines, widths = count(profile, args.elf,
-                                        [event.site for event in dos[ordinal:end]], dos[end].site, args.animation)
+                                        [event.site for event in dos[ordinal:end]], dos[end].site,
+                                        animation=args.animation, credits=args.credits)
         if stats.get('native_entries') != end - ordinal or not stats.get('converted_pixels'):
             raise ValueError(f'frame {frame}: incomplete workload counts')
         print(json.dumps(dict(first_frame=frame+1, last_frame=frame+8, widths=widths, declines=declines, **stats)),

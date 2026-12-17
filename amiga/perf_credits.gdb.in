@@ -1,0 +1,49 @@
+
+# First credits frame, then two further copy-ordinal anchors for VRAM and DAC.
+set $renders_at_credits = -1
+set $restarts_at_credits = -1
+set $skip_copy = 0
+break *intro_cut_mark
+commands
+  silent
+  if intro_cut_index == 0
+    set $renders_at_credits = fm_renders
+    set $restarts_at_credits = po_stats.restarts
+  else
+    set $window = (unsigned)rt_guest - 0xa0000
+    eval "dump binary memory @OUT@/credit-%u.vram %u %u", intro_cut_index, $window - 63999, $window + 1
+    eval "dump binary memory @OUT@/credit-%u.dac %u %u", intro_cut_index, (unsigned)rt_dac, (unsigned)rt_dac + 768
+  end
+  continue
+end
+if @SKIP@
+  break *amiga_script_mark
+  commands
+    silent
+    if $renders_at_credits < 0 || intro_copy_count >= 7606
+      printf "CREDITS skip marker outside credits at copy %u\n", intro_copy_count
+      quit 1
+    end
+    set $skip_copy = intro_copy_count
+    printf "CREDITS_SKIP %u %u\n", amiga_frames, $skip_copy
+    continue
+  end
+end
+break *FE_7983F
+commands
+  silent
+  if $intro_at_1c82 == 0 || $renders_at_credits < 0 || fm_renders <= $renders_at_credits || po_stats.restarts <= $restarts_at_credits
+    printf "CREDITS missing intro completion or music during the credits\n"
+    quit 1
+  end
+  if @SKIP@ && ($skip_copy == 0 || $intro_at_1c82 >= 7608)
+    printf "CREDITS no skip before the last copy\n"
+    quit 1
+  end
+  if !@SKIP@ && ($intro_at_1c82 != 7608 || intro_cut_index != 3)
+    printf "CREDITS incomplete copy or screen sequence\n"
+    quit 1
+  end
+  printf "CREDITS_HANDOFF %u copies=%u fm_renders=%u paula_restarts=%u\n", amiga_frames, $intro_at_1c82, fm_renders - $renders_at_credits, po_stats.restarts - $restarts_at_credits
+  quit 0
+end

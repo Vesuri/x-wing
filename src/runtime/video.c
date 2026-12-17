@@ -234,7 +234,9 @@ static void present(void)
     rt_vram_top = 200;
     rt_vram_bottom = 0;
     if (rt_vram_ds_on) {
-        if (at_frame(G_DS) || at_frame(G_SS) || (rt_vram_plant_es && at_frame(G_ES))) {
+        /* The music ISR temporarily uses its own DS and stack. Keep an
+         * existing fallback until the interrupted renderer resumes. */
+        if (rt_irq0_running || at_frame(G_DS) || at_frame(G_SS) || (rt_vram_plant_es && at_frame(G_ES))) {
             vram_all();
         } else {
             rt_vram_ds_on = 0;

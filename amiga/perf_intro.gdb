@@ -1,7 +1,8 @@
-# Full intro timing. Apart from the optional instruction-profile run, the first
-# stop in the intro is its endpoint. None of the stamps come from GDB stops.
+# Full intro timing. Optional profiles and credits checks stop at their anchors.
+# The timing stamps are taken by the Amiga observer.
 set pagination off
 set confirm off
+set $intro_at_1c82 = 0
 break plat_exit
 commands
   silent
@@ -24,7 +25,7 @@ end
 break *FE_01C82
 commands
   silent
-  if intro_observer_error || amiga_ntsc || intro_shot_count != @SHOTS@ || intro_copy_count == 0 || intro_sample_count == 0 || intro_show_count == 0
+  if intro_observer_error || amiga_ntsc || @SHOT_CHECK@ || intro_copy_count == 0 || intro_sample_count == 0 || intro_show_count == 0
     printf "INTRO invalid observer data: error=%u ntsc=%u copies=%u shows=%u samples=%u shots=%u\n", intro_observer_error, amiga_ntsc, intro_copy_count, intro_show_count, intro_sample_count, intro_shot_count
     quit 1
   end
@@ -34,7 +35,8 @@ commands
   dump binary memory @OUT@/screens.bin &intro_screens (&intro_screens[intro_shot_count])
 @PHASES@
   printf "INTRO_OK %u %u %u %u %u\n", amiga_frames, intro_copy_count, intro_show_count, intro_sample_count, intro_shot_count
-  quit 0
+  set $intro_at_1c82 = intro_copy_count
+  @FINISH@
 end
 continue
 quit 1

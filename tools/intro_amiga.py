@@ -20,12 +20,12 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def image(directory, cuts=(), cut_profile=False):
+def image(directory, cuts=(), marks_only=False):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
     cut_header = directory / 'intro_cuts.h'
     cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
-    if cut_profile:
+    if marks_only:
         cut_text += '#define XWING_INTRO_CUT_PROFILE\n'
     elif cuts:
         cut_text += ''.join(f'/* {module}+{address:05x} {name} */\n'
@@ -44,7 +44,7 @@ def image(directory, cuts=(), cut_profile=False):
     points = {(intro.FRONTEND, offset): i for i, offset in enumerate(intro.CALL + intro.COPY)}
     if cuts:
         cut_header.write_text(cut_text)
-        if not cut_profile:
+        if not marks_only:
             points.update({(module, address): i for i, (module, address, _) in enumerate(intro_cuts.POINTS, 4)})
     gen.generate(directory / 'gen', program=emit.Program(diagnostic_hooks=points))
     calls = ', '.join(str(ordinal) for _, ordinal, _, _ in intro.SHOTS)
@@ -70,9 +70,15 @@ def capture(args, emulator, shared):
         raise ValueError('use ASCII letters, numbers, dots, dashes or underscores in the GDB output path')
     out.mkdir(parents=True)
     cuts = intro_cuts.bounds(args.intro_cuts) if args.intro_cuts else ()
+    frames = intro_cuts.FRAMES if cuts else tuple(shot[0] for shot in intro.SHOTS)
+    if args.intro_credits or args.intro_handoff:
+        _, dos, _ = intro.read_dos(args.intro_credits or args.intro_handoff)
+        anchors = intro.anchors(dos)
+        frames = intro.CREDIT_PROFILES if args.intro_credits else (2332, 2344, 3488)
+        cuts = tuple(anchors[frame] for frame in frames)
     cut_profile = bool(cuts and args.intro_profile)
-    cut_trace = bool(cuts and not cut_profile)
-    exe, elf = image(image_dir, cuts, cut_profile)
+    cut_trace = bool(cuts and not (cut_profile or args.intro_handoff))
+    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff))
     if args.intro_phases or cut_trace:
         symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
         if not re.search(r'\bintro_conversion_count$', symbols, re.M):
@@ -109,8 +115,15 @@ end'''
   printf "INTRO_CUTS %u\\n", intro_cut_count'''
     fixture = out / 'fixture.gdb'
     text = (ROOT / 'amiga/perf_intro.gdb').read_text()
-    fixture.write_text(text.replace('@OUT@', relative).replace('@SHOTS@', str(len(intro.SHOTS)))
-                       .replace('@PROFILE@', profile).replace('@PHASES@', phases))
+    handoff = (ROOT / 'amiga/perf_credits.gdb.in').read_text() if args.intro_handoff else ''
+    skip = args.intro_skip_at is not None
+    arguments = f'KEYS={args.intro_skip_at}:shot,{args.intro_skip_at}:enter' if skip else ''
+    shots = (f'intro_shot_count < {len(intro.SHOTS) - 1}' if skip
+             else f'intro_shot_count != {len(intro.SHOTS)}')
+    fixture.write_text(text.replace('@PROFILE@', profile + handoff)
+                       .replace('@FINISH@', 'continue' if handoff else 'quit 0')
+                       .replace('@OUT@', relative).replace('@SHOT_CHECK@', shots)
+                       .replace('@SKIP@', str(int(skip))).replace('@PHASES@', phases))
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
@@ -119,7 +132,7 @@ end'''
     if args.cpu_frequency:
         extra = f'--uae_cpu_frequency={args.cpu_frequency}'
     env = dict(os.environ, DEBUG_PORT=port, FSUAE_PORT_PINNED='1', FSUAE_CLAIM_STRICT='1',
-               AMIGA_SETUP=setup, AMIGA_CPU=args.cpu, XWING_ELF=str(elf), XWING_ARGS='',
+               AMIGA_SETUP=setup, AMIGA_CPU=args.cpu, XWING_ELF=str(elf), XWING_ARGS=arguments,
                XWING_GAME_DIR=str(game), XWING_SEED_DIR='', XWING_WORKBENCH='',
                FSUAE_RUN=os.path.relpath(run, ROOT / 'amiga'), EXTRA_ARGS=extra, WARP='0', NTSC='0')
     print(f'intro timing on {setup} {extra} in {out}', flush=True)
@@ -135,11 +148,14 @@ end'''
     lines = (out / 'gdb.log').read_text().splitlines()
     if result.returncode or not any(line.startswith('INTRO_OK ') for line in lines):
         raise ValueError(f'{out}: intro failed\n' + '\n'.join(lines[-15:]))
+    if args.intro_handoff and not any(line.startswith('CREDITS_HANDOFF ') for line in lines):
+        raise ValueError(f'{out}: credits did not reach copy protection')
+    _, copies, _, _, _ = intro.read_amiga(out, allow_prefix=skip)
+    if args.intro_handoff or args.intro_credits:
+        intro.check_sequence(dos[:len(copies)] if skip else dos, copies)
     metadata = dict(setup=setup, extra=extra, fs_uae=emulator, image=sha(exe), profile=args.intro_profile)
     (out / 'intro.json').write_text(json.dumps(metadata, indent=2) + '\n')
-    intro.read_amiga(out)
     if args.intro_profile:
-        frames = intro_cuts.FRAMES if cuts else tuple(shot[0] for shot in intro.SHOTS)
         for i, frame in enumerate(frames, 1):
             path = out / f'profile-{i}.bin'
             with (out / f'profile-frame-{frame}.txt').open('w') as report:

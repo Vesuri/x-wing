@@ -187,9 +187,9 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
    5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED after the
-      [animation change](perf-method.md#intro-animation-work), from the first LucasArts
-      frame to `m02i-intro-played`, DOSBox-X took 361.45 s and the 040 preset 453.68 s.
-      The unprofiled 030 control from the
+      [credits display fix](perf-method.md#rolling-credits), from the first LucasArts
+      frame to `m02i-intro-played`, DOSBox-X took 361.45 s and the 040 preset 407.02 s.
+      The unprofiled 030 control from the earlier
       [screen copy change](perf-method.md#intro-screen-compare-and-copy) took 374.80 s.
       Shot durations run from the first to the last matched frame. Use the
       [full intro timing fixtures](perf-method.md#full-intro-timing) and the
@@ -197,21 +197,13 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
 
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
-      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.0 | 30.1 |
-      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.4 | 26.5 |
-      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.3 | 7.7 |
-      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 13.3 | 10.2 |
-      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.1 | 7.1 |
-      | Rolling credits | 2332–3518 | 121.4 | 146.8 | 121.2 |
+      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 35.9 | 30.1 |
+      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.1 | 26.5 |
+      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 11.9 | 7.7 |
+      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 10.3 | 10.2 |
+      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 10.5 | 7.1 |
+      | Rolling credits | 2332–3518 | 121.4 | 120.6 | 121.2 |
 
-      5. Finish the credits as a separate throughput check after the last speech cue.
-         Profile the start, densely filled middle and end after the screen-copy change.
-         Separate scroll and glyph work from compare, dirty tracking and conversion.
-         If the scroll or glyph loop is still hot, use its DOS entry states to price a
-         guarded wide row or span operation. If presentation is hot, check whether
-         the two copies cause extra conversions of the same rows and track the affected
-         spans on both display buffers. Remeasure the full 121.4 s DOS window and
-         verify the scroll steps, palette, music, skip and handoff to copy protection.
       6. Validate each accepted change on matched frames and cuts, then run the full
          intro on both presets. Use the DOS durations above as the comparison and the
          030 shot durations as a control. Keep changes whose repeated measurements

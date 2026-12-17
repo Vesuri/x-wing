@@ -577,6 +577,87 @@ nice -n 10 python3 tools/profile_report.py tmp/cuts-030/profile-2.bin tmp/cuts-0
     --entries tmp/cuts-030-image/gen --count FE_17917 --count FE_1791B --count FE_1791F --count FE_17923
 ```
 
+### Rolling credits
+
+The rolling credits span DOS frames 2332–3518, after the last speech cue. Three
+100-field profiles on the cycle-exact 030 MMU-off preset separate the drawing
+work from presentation after the strided screen-copy change. Self shares are
+MEASURED. C2P is the sum of the conversion kernel's blocks.
+
+| After DOS frame | Glyphs `+17BA8` | Rectangle blit `+16792` | Palette copy and compare | Screen compare and copy | C2P |
+|---|---:|---:|---:|---:|---:|
+| 2344 | 4.94% | 2.92% | 12.53% | 2.95% | 32.38% |
+| 2700 | 19.08% | 2.63% | 11.27% | 3.86% | 29.39% |
+| 3488 | 2.38% | 2.92% | 12.52% | 2.65% | 28.78% |
+
+The palette column sums `+06104` and `+062B6`, the copy and compare of RGB
+triples. The two 200-pixel screen copies make 124, 750 and 64 dirty marks over
+the next eight frames of those samples. The same windows convert 1,024,000, 1,024,000 and
+960,000 pixels. In the dense middle the music IRQ0's POP DS accounts for nine
+full-screen fallbacks, eight before IRET at `ADLIB_W.IMS+00A4E` and one before
+the BIOS chain at `+00A3B`. The interrupted renderer can hold the source
+buffer's segment in DS, whose 64 KiB window also meets VGA. The handler runs
+on a private stack, writes no VGA, and the caller's original segment state is
+restored. The fallback ignores loads inside that proved IRQ0 path and keeps an
+existing renderer fallback active through a field refresh that runs while IRQ0
+temporarily owns DS and SS. Both bitmaps retain their own changed rows.
+
+MEASURED on `a1200-040` against the retained step 4 run with the native chunk
+copy, with one repeat following the handoff to copy protection. The fixture
+matched all 7,608 DOS copy returns on every arm.
+
+| Credits workload | DOS | 040 before | 040 with IRQ0 fix |
+|---|---:|---:|---:|
+| Complete scroll (s) | 121.361 | 147.220 | 120.640 / 120.620 |
+| Median copy interval (ms) | 102.94 | 120 | 100 |
+| C2P conversions with pixels | | 2,214 | 1,142 |
+| Full-screen C2P conversions | | 2,080 | 0 |
+| Extra C2P conversions at an already converted copy ordinal | | 1,030 | 0 |
+| Converted pixels | | 134,575,488 | 14,575,872 |
+
+All 1,141 credits frames marked ready on each candidate run reached the Copper.
+The VRAM and DAC samples at frames 2344, 2700 and 3488 matched DOS byte for byte.
+Playback reached the copy-protection call at `+7983F` with 5,762 FM renders and
+2,930 Paula restarts since the credits began. The Enter route also reached that
+call after the first 6,252 of the 7,608 DOS copy returns. It recorded 2,242 FM
+renders and 1,044 Paula restarts during the shortened credits. The original's
+Enter route reaches the same call. Sound Blaster host lockstep passed at `m01`.
+The focused checks caught both IRQ0 regressions on the old host image and caught
+a disabled ordinary fallback. The production fade check passed six fades and
+caught three failures on the plant. The live 040 speech smoke counted 45 blocks
+started by `m02i` and 32 completions by its final probe. The full `m02i` diagnostic
+replay is part of item 1.5 step 6. Its fresh DOS poll reference reached the endpoint.
+
+The span trial uses three captured entries at `FRONTEND.OVL+17C5C`, each an
+unshadowed 5×8 glyph. It expands mask runs into byte, word and long stores.
+The generated loop and the isolated painter both matched x86 RAM, written byte
+addresses, registers and live flags at `+17CAE`. MEASURED on the 68020 host core,
+the generated loop executed 1,042, 1,052 and 1,027 instructions versus 114, 113
+and 110 for the painter and guest writeback. The trial's span checks run in the
+host harness and are outside those counts. The credits already track DOS timing
+with the display fix, so the span remains an isolated trial.
+
+```sh
+trace=ref/dosbox/runs/INTRO_RUN/trace
+nice -n 10 python3 tools/perf_film.py tmp/credits-profile --scene intro-full --cpu 68030 --mmu-off \
+    --intro-profile --intro-credits "$trace" --intro-image tmp/credits-profile-image
+nice -n 10 python3 tools/intro_copy_census.py "$trace" tmp/credits-profile tmp/credits-profile-image/out/XWing.elf --credits
+nice -n 10 python3 tools/perf_film.py tmp/credits-040 --scene intro-full --cpu 68040 --intro-phases \
+    --intro-image tmp/credits-image
+nice -n 10 python3 tools/intro_display_phases.py "$trace" tmp/credits-040
+nice -n 10 python3 tools/frame_interval.py --intro --trace "$trace" --amiga tmp/credits-040
+nice -n 10 python3 tools/perf_film.py tmp/credits-handoff --scene intro-full --cpu 68040 --intro-phases \
+    --intro-handoff "$trace" --intro-image tmp/credits-handoff-image
+nice -n 10 python3 tools/perf_film.py tmp/credits-skip --scene intro-full --cpu 68040 \
+    --intro-handoff "$trace" --intro-image tmp/credits-handoff-image --intro-skip-at 17000
+nice -n 10 python3 tools/pc_run.py credits-dos --fastyes --services --time-limit 600 \
+    --snapshots 'start@FRONTEND.OVL+0e654#2727,entry0@FRONTEND.OVL+17c5c,mid@FRONTEND.OVL+0e654#356,entry1@FRONTEND.OVL+17c5c,late@FRONTEND.OVL+0e654#788,entry2@FRONTEND.OVL+17c5c,end@FRONTEND.OVL+01c82' \
+    --exit-after end
+nice -n 10 python3 tools/pc_run.py credits-dos-skip --fastyes --time-limit 500 \
+    --keys 'FRONTEND.OVL+0e654#3083=enter' --snapshots 'end@FRONTEND.OVL+7983f' --exit-after end
+nice -n 10 python3 tools/intro_credits_glyph.py ref/dosbox/runs/credits-dos/trace --amiga tmp/credits-handoff
+```
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per
