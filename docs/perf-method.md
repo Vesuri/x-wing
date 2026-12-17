@@ -842,6 +842,107 @@ nice -n 10 python3 tools/profile_tree.py tmp/intro-image/out/XWing.elf tmp/intro
     --gen tmp/intro-image/gen --frame FE_0E602
 ```
 
+#### Short sprite packets
+
+The clipped decode and unclipped draw natives copy one to three bytes inline
+when the current source chunk covers the whole copy. They emit one- to
+three-byte repeats inline once the value has been read through the EMS guard.
+Longer packets and copies split by a boundary use the existing helpers. The
+clipped decoder keeps the scratch image, including on its original exits.
+
+MEASURED on the PAL `a1200-040`, one `--intro-shot-work` run per arm. The
+copy ordinals and sprite call counts match, with up to one rejected beam pair
+per sprite routine and shot. The conversion areas agree except for one
+54,720-pixel intermediate conversion that the candidate skipped in Ackbar.
+The two sprite columns sum each shot's complete call brackets.
+
+| Shot | Clipped decode (s) | Unclipped draw (s) | First-to-last matched frame (s) |
+|---|---:|---:|---:|
+| Turkana patrol | 11.419 → 9.979 | 0.205 → 0.175 | 35.94 → 34.58 |
+| TIE attack | 10.646 → 9.343 | 0.798 → 0.772 | 34.50 → 33.38 |
+| Ackbar | 2.069 → 1.841 | 1.015 → 0.877 | 11.96 → 11.56 |
+| X-Wing launch | 3.766 → 3.195 | 0.129 → 0.112 | 10.62 → 10.30 |
+
+The full intro took 401.02 → 397.18 s. Both arms reached `m02i` with all
+7,608 DOS copy sites and six byte-identical Amiga screen and DAC checkpoints.
+TIE attack's median stayed at 120 ms and its p95 moved from 180 to 200 ms
+in this pair. The earlier 040 shot-work baseline also had a 200 ms p95.
+They submitted the 43 DOS PCM payloads in order and the same extra request
+in the first dogfight. At Ackbar's DOS frame 1631 the cue was 673 → 573 ms
+early. At dogfight frame 1979 the cue was 806 → 906 ms late. The last
+spoken cue was 77 → 57 ms late.
+
+The matched normal 030 display-phase run took 370.94 → 370.18 s for the full
+intro. In table order the shots took 30.04 → 29.98, 26.46 → 26.42,
+7.74 → 7.72 and 7.12 → 7.14 s on that preset. It matched all DOS copy sites,
+all 43 PCM payloads and the six control screen and DAC samples.
+
+The 040 census counts drawn plain and coded rows, literal and repeat packet
+lengths, visible and scratch writes, and source chunk refills, including those
+that call the EMS guard. It collects counts between the matched DOS copies
+with a diagnostic build. Use a separate image to time the work with the beam
+brackets. Compare the clipped decode and unclipped draw independently.
+
+| DOS frames | Native | Plain / coded rows | Literal / repeat packets | EMS refills | Scratch / visible bytes |
+|---|---|---:|---:|---:|---:|
+| 881–1027 | Clipped | 266,053 / 28,775 | 519,446 / 789,990 | 1,659 | 4,561,128 / 4,717,416 |
+| | Unclipped | 2,187 / 2,420 | 21,368 / 34,035 | 90 | 0 / 240,748 |
+| 1361–1368 | Clipped | 13,716 / 1,160 | 18,078 / 37,327 | 72 | 234,207 / 152,067 |
+| | Unclipped | 197 / 484 | 1,744 / 2,724 | 31 | 0 / 21,435 |
+| 1401–1408 | Clipped | 13,705 / 648 | 11,984 / 25,656 | 48 | 165,224 / 119,130 |
+| | Unclipped | 199 / 1,088 | 8,642 / 15,608 | 53 | 0 / 97,591 |
+| 1428–1444 | Clipped | 29,185 / 2,302 | 30,355 / 65,858 | 133 | 426,673 / 318,776 |
+| | Unclipped | 1,169 / 1,694 | 14,311 / 22,793 | 128 | 0 / 148,042 |
+| 1802–1811 | Clipped | 2,226 / 960 | 15,850 / 38,340 | 50 | 226,440 / 229,980 |
+| | Unclipped | 580 / 129 | 801 / 1,320 | 31 | 0 / 12,227 |
+
+Across these windows 68% of clipped literals and 71% of clipped repeats were
+one to three bytes. In the unclipped draw the shares were 75% and 65%.
+All source chunk refills in these windows went through the EMS guard.
+
+```sh
+trace=ref/dosbox/runs/INTRO_RUN/trace
+nice -n 10 python3 tools/perf_film.py tmp/intro-sprites --scene intro-full --cpu 68040 \
+    --intro-sprite-census "$trace"
+nice -n 10 python3 tools/intro_sprite_census.py "$trace" tmp/intro-sprites
+```
+
+The direct-emission experiment admitted a row when a single repeat of
+8–127 pixels described the whole coded row, both source bytes were in the
+current chunk and the normal scratch and destination checks passed. It read
+the value once and filled the scratch row and the visible span. In the 68k
+harness, calls drawing a single complete 8-, 32- or 127-pixel row took 347,
+371 or 477 instructions. Direct emission took 349, 373 or 479. Clipping the
+127-pixel row to one pixel saved ten instructions (414 → 404), and clipping
+it to 61 pixels added two (445 → 447). The mixed
+320-pixel row took four extra instructions before using the regular decode
+path (3,729 → 3,733). Both arms matched the original x86 in each case.
+Only 70 of 33,845 clipped coded rows in the census met the experiment's
+single-repeat condition. On the 040 the experiment took 396.88 s for the intro
+against 397.18 s for the short-packet build. It matched all 7,608 copy sites
+and the same screen, DAC and PCM samples. In the TIE shot 238 ms of the
+242 ms saved inside the decoder came from two call brackets. The median of
+the 1,770 matched per-call differences was +3 µs. The short-packet build
+keeps the scratch copy.
+
+For mixed rows, a separate validation walk would read, decode and check each
+packet before drawing. The 030 instruction trace for TIE frames 1401–1408
+contains 60,240 executed instructions in the 648 scratch-to-visible copies,
+including their calls. Even three instructions per packet for a validation
+walk would take 112,920 instructions across the same 37,640 packets before
+clipping or storing pixels (DERIVED).
+
+The short-packet oracle adds exact one-, two- and three-byte packets in
+both paths and literals split by an EMS page. The clipped decoder also
+checks a literal whose final byte wraps to offset 0. The clipped and
+unclipped oracles passed 168 and 108 cases and caught all 21 and 17 plants.
+The compute contract, code-write and IRQ row checks and their plants passed,
+and the production Amiga image built. A separate synthetic
+`REP MOVSW` starting at source offset `FFFFh` reads the high byte at linear
+`DS*16+10000h` in the original oracle. Both the baseline and short-packet
+native take it from offset 0. The short-packet check sends that split copy
+through the existing helper.
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three

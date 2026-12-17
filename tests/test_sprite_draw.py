@@ -60,8 +60,8 @@ PLANTS = (
      '\tcmp.l\tD_OLIM(a5),d0\n\tbcc\tdraw_line_fail'),
     ('a line head\'s AX not kept', '\tmove.w\tD_AX(a5),D_HAX(a5)\n', '\n'),
     ('DX not the product\'s high word', '\tswap\td2\t\t\t; DX\n', '\tmoveq\t#0,d2\n'),
-    ('a run\'s AH not set', '\tmove.b\td4,D_AX(a5)\n\tmove.b\td4,D_AX+1(a5)\n\tbsr\tfill',
-     '\tmove.b\td4,D_AX+1(a5)\n\tbsr\tfill'),
+    ('a run\'s AH not set', '\tmove.b\td4,D_AX(a5)\n\tmove.b\td4,D_AX+1(a5)\n\tCENSUS_PACKET',
+     '\tmove.b\td4,D_AX+1(a5)\n\tCENSUS_PACKET'),
     ('a literal\'s AL not set', '\tmove.b\td4,D_AX+1(a5)\t\t; AL: the control\n', '\n'),
     ('a run past its line not caught', '.kr:\tcmp.w\td3,d0\t\t\t; a run\n\tbhi\tdraw_ctrl_fail\n', '.kr:\n'),
     ('a literal past its line not caught', '\tcmp.w\td3,d0\t\t\t; a literal\n\tbhi\tdraw_ctrl_fail\n', '\n'),
@@ -207,9 +207,12 @@ def synthetic_cases(base: Synthetic):
     p = pixels
     two = plain(0, 0, p(9, 1)) + plain(3, 1, p(4, 2))
     code = coded(0, 2, [('run', 7, 5), ('lit', p(3, 3)), ('run', 9, 2), ('lit', p(6, 4))])
+    short = coded(0, 0, [('lit', p(3, 3)), ('run', 0x22, 1), ('lit', p(2, 4)),
+                          ('run', 0x81, 2), ('lit', p(1, 5)), ('run', 0x64, 3)])
     handled = [
         ('plain lines', dict(sprite=two + END)),
         ('a coded line', dict(sprite=code + END)),
+        ('each short literal and repeat size', dict(sprite=short + END)),
         ('a coded then a plain line', dict(sprite=code + plain(1, 3, p(7, 9)) + END)),
         ('a plain then a coded line', dict(sprite=two + code + END)),
         ('zero-length controls', dict(sprite=coded(0, 0, [('lit', []), ('run', 3, 0), ('lit', p(2, 15))]) + END)),
@@ -235,6 +238,7 @@ def synthetic_cases(base: Synthetic):
         handled += [
             ('the source in the EMS frame', dict(sprite=two + code + END, src=(seg, 0x100))),
             ('the source across a frame page', dict(sprite=two + code + two + END, src=(seg, 0x3FF0))),
+            ('a short literal split by a frame page', dict(sprite=short + END, src=(seg, 0x3ff8))),
         ]
     declined = [
         ('DF set', dict(sprite=two + END, regs=dict(flags=0x7682))),

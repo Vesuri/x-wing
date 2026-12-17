@@ -60,6 +60,11 @@ DRV_DS_SLOT = (DRVSEG + GAME_DS_SLOT[1]) * 16 + GAME_DS_SLOT[2]
 
 # plants: (name, the source line, its replacement); each must be caught
 PLANTS = (
+    ('a short literal crosses the chunk without refilling', '\tsub.l\td4,d7\n\tbmi.s\t.split\\@',
+     '\tsub.l\td4,d7\n\tnop'),
+    ('the short repeat skips a final byte',
+     '\tneg.w\td5\n\tjmp\t.tail\\@(pc,d5.w*2)\n\tmove.b\td4,-(a1)\n\tmove.b\td4,-(a1)\n\tmove.b\td4,-(a1)',
+     '\tneg.w\td5\n\tjmp\t.tail\\@(pc,d5.w*2)\n\tmove.b\td4,-(a1)\n\tmove.b\td4,-(a1)\n\tnop'),
     ('the contiguous header swaps its coordinates', '\tmove.w\t-(a0),\\2\n\tmove.w\t-(a0),\\3\n',
      '\tmove.w\t-(a0),\\3\n\tmove.w\t-(a0),\\2\n'),
     ('a literal one byte short', '.b:\tand.w\t#3,d5\n\tbeq.s\t.e\n\tsubq.w\t#1,d5\n.y:\tmove.b\t-(a0),-(a1)',
@@ -369,6 +374,8 @@ def synthetic_cases(base: Synthetic):
     p = pixels
     two = plain(0, 0, p(9, 1)) + plain(3, 1, p(4, 2))
     code = coded(0, 2, [('run', 7, 5), ('lit', p(3, 3)), ('run', 9, 2), ('lit', p(6, 4))])
+    short = coded(0, 0, [('lit', p(3, 3)), ('run', 0x22, 1), ('lit', p(2, 4)),
+                          ('run', 0x81, 2), ('lit', p(1, 5)), ('run', 0x64, 3)])
     handled = [
         ('plain lines', dict(sprite=two + END)),
         ('a plain line clipped left', dict(sprite=plain(-5, 0, p(12, 5)) + END, x=2, xmin=0)),
@@ -378,6 +385,8 @@ def synthetic_cases(base: Synthetic):
         ('a plain line wholly left', dict(sprite=plain(0, 0, p(5, 8)) + two + END, x=0, xmin=10)),
         ('a plain line wholly right', dict(sprite=plain(330, 0, p(5, 8)) + two + END, x=0)),
         ('a coded line', dict(sprite=code + END)),
+        ('each short literal and repeat size', dict(sprite=short + END)),
+        ('a short literal whose final byte wraps the segment', dict(sprite=short + END, src=(0x7000, 0xfff7))),
         ('coded lines clipped left', dict(sprite=code + code + END, x=-4, xmin=0)),
         ('a coded line clipped right', dict(sprite=code + END, x=310)),
         ('a coded line clipped both sides', dict(sprite=code + END, x=0, xmin=3, xmax=11)),
@@ -405,6 +414,8 @@ def synthetic_cases(base: Synthetic):
         handled += [
             ('the source in the EMS frame', dict(sprite=two + code + END, src=(seg, 0x100))),
             ('the source across a frame page', dict(sprite=two + code + two + END, src=(seg, 0x3FF0))),
+            ('a short literal split by a frame page', dict(sprite=short + END, src=(seg, 0x3ff8))),
+            ('a short literal starting on the next frame page', dict(sprite=short + END, src=(seg, 0x3ff9))),
         ]
     declined = [
         ('DF set', dict(sprite=two + END, regs=dict(flags=0x7682))),

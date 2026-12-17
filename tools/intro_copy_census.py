@@ -33,9 +33,10 @@ class SpriteWork:
         self.refill, self.guard = min(pc for pc, name in names if name == 'refill'), sym['rt_ems_ds']
         end = sym['rt_hle_crawl_row']
         disasm = subprocess.check_output(['m68k-amiga-elf-objdump', '-d', '--no-show-raw-insn',
-                                         f'--start-address={self.refill}', f'--stop-address={end}', elf], text=True)
+                                         f'--start-address={min(self.entries)}', f'--stop-address={end}', elf],
+                                        text=True)
         self.stores = {int(pc, 16): {'b': 1, 'w': 2, 'l': 4}[size] for pc, size in re.findall(
-            r'^\s*([a-f0-9]+):\s+move\.([bwl]) (?:-\(a0\)|d0),-\(a1\)$', disasm, re.M)}
+            r'^\s*([a-f0-9]+):\s+move\.([bwl]) (?:-\(a0\)|d[04]),-\(a1\)$', disasm, re.M)}
         if not self.stores:
             raise ValueError('could not identify sprite stores')
         self.scratch = (LOADSEG + 0x3a07) * 16 + 0x5dae

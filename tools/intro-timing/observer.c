@@ -26,6 +26,31 @@ struct stamp intro_ready_stamps[MAX_COPIES];
 struct conversion intro_conversions[MAX_SHOWS];
 uint32_t intro_conversion_count;
 
+#ifdef XWING_INTRO_SPRITE_CENSUS
+#include "intro_sprite.h"
+#define SPRITE_WINDOWS (sizeof intro_sprite_windows / sizeof *intro_sprite_windows)
+uint32_t intro_sprite_window;
+uint32_t intro_sprite_rows[SPRITE_WINDOWS][2][INTRO_SPRITE_WORDS];
+static uint32_t sprite_discard[INTRO_SPRITE_WORDS];
+uint32_t *intro_sprite_targets[] = {sprite_discard, sprite_discard, sprite_discard};
+uint32_t *intro_sprite_scope = sprite_discard;
+
+static void sprite_window(uint32_t copy)
+{
+    uint32_t i = intro_sprite_window;
+    if (i == SPRITE_WINDOWS) return;
+    if (copy == intro_sprite_windows[i][1]) {
+        intro_sprite_targets[0] = sprite_discard;
+        intro_sprite_targets[1] = sprite_discard;
+        intro_sprite_window = ++i;
+    }
+    if (i < SPRITE_WINDOWS && copy == intro_sprite_windows[i][0]) {
+        intro_sprite_targets[0] = intro_sprite_rows[i][0];
+        intro_sprite_targets[1] = intro_sprite_rows[i][1];
+    }
+}
+#endif
+
 static struct stamp copy_begin;
 static struct conversion conversion;
 static uint32_t pending_site, queued_field, queued_copy, queued_serial;
@@ -133,6 +158,9 @@ void intro_copy_point(uint32_t point)
     intro_copies[n] = (struct copy){copy_begin, now, (uint16_t)amiga_io_frames, (uint16_t)(point - 2)};
     intro_copy_count = ++n;
     pending_site = 0;
+#ifdef XWING_INTRO_SPRITE_CENSUS
+    sprite_window(n);
+#endif
 #ifdef XWING_INTRO_CUTS
     if (intro_cut_index < CUT_COUNT) {
         uint32_t anchor = intro_cut_calls[intro_cut_index];

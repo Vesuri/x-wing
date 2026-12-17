@@ -79,8 +79,14 @@ ifneq ($(INTRO_CUTS),)
 CCFLAGS += -DXWING_INTRO_CUTS
 INTRO_CUT_HEADER = $(INTRO_TIMING)/intro_cuts.h
 endif
+ifneq ($(INTRO_SPRITE_CENSUS),)
+CCFLAGS += -DXWING_INTRO_SPRITE_CENSUS
+VASMFLAGS += -DXWING_INTRO_SPRITE_CENSUS=1 -I"$(INTRO_TIMING)"
+obj/compute_sprite.o: $(INTRO_TIMING)/intro_sprite.i
+INTRO_SPRITE_HEADER = $(INTRO_TIMING)/intro_sprite.h
+endif
 OBJECTS += obj/intro_observer.o obj/intro_hook.o
-obj/intro_observer.o: $(REPO)/tools/intro-timing/observer.c $(INTRO_TIMING)/intro_shots.h $(INTRO_CUT_HEADER) | obj
+obj/intro_observer.o: $(REPO)/tools/intro-timing/observer.c $(INTRO_TIMING)/intro_shots.h $(INTRO_CUT_HEADER) $(INTRO_SPRITE_HEADER) | obj
 	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -c -o $@ $<
 obj/intro_hook.o: $(REPO)/tools/intro-timing/hook.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<

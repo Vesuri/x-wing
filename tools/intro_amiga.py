@@ -12,6 +12,7 @@ import sys
 
 import intro_timing as intro
 import intro_cuts
+import intro_sprite_census
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,10 +21,11 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def image(directory, cuts=(), marks_only=False, shot_work=False):
+def image(directory, cuts=(), marks_only=False, shot_work=False, sprite_headers=()):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
     cut_header = directory / 'intro_cuts.h'
+    sprite_files = [directory / f'intro_sprite.{ext}' for ext in ('h', 'i')]
     dac_probe = f'#define INTRO_DAC_OUT {intro_cuts.DAC_OUT if not shot_work else 0xffffffff}u\n'
     points_for_cuts = intro_cuts.SHOT_POINTS if shot_work else intro_cuts.POINTS
     cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
@@ -45,6 +47,8 @@ def image(directory, cuts=(), marks_only=False, shot_work=False):
         if cut_header.is_file() != bool(cuts) or (cuts and cut_header.read_text() not in
                                                  (cut_text, cut_text.replace(dac_probe, ''))):
             raise ValueError(f'{directory}: build a new intro image for this observer configuration')
+        if tuple(path.read_text() for path in sprite_files if path.is_file()) != sprite_headers:
+            raise ValueError(f'{directory}: build a new intro image for this sprite census')
         return files
     directory.mkdir(parents=True)
     subprocess.run(['make', 'gen-fresh'], cwd=ROOT, check=True)
@@ -63,6 +67,10 @@ def image(directory, cuts=(), marks_only=False, shot_work=False):
     make = ['make', '-C', str(directory), f'REPO={ROOT}', f'GEN={directory / "gen"}', f'INTRO_TIMING={directory}']
     if cuts:
         make.append('INTRO_CUTS=1')
+    if sprite_headers:
+        for path, content in zip(sprite_files, sprite_headers):
+            path.write_text(content)
+        make.append('INTRO_SPRITE_CENSUS=1')
     subprocess.run(make, check=True)
     stamp.write_text(json.dumps([sha(f) for f in files]) + '\n')
     return files
@@ -91,7 +99,12 @@ def capture(args, emulator, shared):
         cuts = tuple(anchors[frame] for frame in frames)
     cut_profile = bool(cuts and args.intro_profile)
     cut_trace = bool(cuts and not (cut_profile or args.intro_handoff))
-    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff), bool(args.intro_shot_work))
+    sprite_headers = ()
+    if args.intro_sprite_census:
+        _, dos, _ = intro.read_dos(args.intro_sprite_census)
+        sprite_headers = intro_sprite_census.headers(dos)
+    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff), bool(args.intro_shot_work),
+                     sprite_headers)
     if args.intro_phases or cut_trace:
         symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
         if not re.search(r'\bintro_conversion_count$', symbols, re.M):
@@ -131,6 +144,15 @@ end'''
   dump binary memory {relative}/dac-uploads.bin &intro_dac_steps[0][0] &intro_dac_steps[0][intro_dac_count[0]]
   dump binary memory {relative}/dac-shown.bin &intro_dac_steps[1][0] &intro_dac_steps[1][intro_dac_count[1]]
   printf "INTRO_DAC_STEPS %u %u\\n", intro_dac_count[0], intro_dac_count[1]'''
+    if sprite_headers:
+        count = len(intro_sprite_census.WINDOWS)
+        phases += f'''
+  if intro_sprite_window != {count}
+    printf "INTRO incomplete sprite census\\n"
+    quit 1
+  end
+  dump binary memory {relative}/sprite-census.bin &intro_sprite_rows &intro_sprite_rows[{count}]
+  printf "INTRO_SPRITE_CENSUS %u\\n", intro_sprite_window'''
     fixture = out / 'fixture.gdb'
     text = (ROOT / 'amiga/perf_intro.gdb').read_text()
     handoff = (ROOT / 'amiga/perf_credits.gdb.in').read_text() if args.intro_handoff else ''
@@ -169,7 +191,7 @@ end'''
     if args.intro_handoff and not any(line.startswith('CREDITS_HANDOFF ') for line in lines):
         raise ValueError(f'{out}: credits did not reach copy protection')
     _, copies, _, _, _ = intro.read_amiga(out, allow_prefix=skip)
-    if args.intro_handoff or args.intro_credits or args.intro_shot_work:
+    if args.intro_handoff or args.intro_credits or args.intro_shot_work or args.intro_sprite_census:
         intro.check_sequence(dos[:len(copies)] if skip else dos, copies)
     metadata = dict(setup=setup, extra=extra, fs_uae=emulator, image=sha(exe), profile=args.intro_profile)
     (out / 'intro.json').write_text(json.dumps(metadata, indent=2) + '\n')

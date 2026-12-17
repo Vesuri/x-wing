@@ -53,6 +53,11 @@
 	xdef	rt_hle_sprite_draw
 	xdef	rt_hle_zoom_draw
 	xref	rt_ems_ds
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	include	"intro_sprite.i"
+	xref	intro_sprite_targets
+	xref	intro_sprite_scope
+	endif
 
 SEGD	equ	LOADSEG+$3a07		; DGROUP: the pointer, the scratch buffer
 SCR	equ	$5dae			; the scratch buffer's offset
@@ -171,6 +176,68 @@ DCHECK	macro
 	cmp.l	L_OLIM(a5),d0
 	bhi	line_fail
 	endm
+; The census image counts attempted native work independently of timing.
+CENSUS_SCOPE	macro
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	move.l	intro_sprite_targets+4*\1,intro_sprite_scope
+	endif
+	endm
+CENSUS_INC	macro
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	move.l	a3,-(sp)
+	movea.l	intro_sprite_scope,a3
+	addq.l	#1,\1(a3)
+	movea.l	(sp)+,a3
+	endif
+	endm
+CENSUS_ADD	macro
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	move.l	a3,-(sp)
+	movea.l	intro_sprite_scope,a3
+	add.l	\2,\1(a3)
+	movea.l	(sp)+,a3
+	endif
+	endm
+CENSUS_PACKET	macro
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	move.l	a3,-(sp)
+	movea.l	intro_sprite_scope,a3
+	addq.l	#1,\1(a3,\2.w*4)
+	movea.l	(sp)+,a3
+	endif
+	endm
+; The common one- to three-byte copies fit in the chunk already held in a0.
+; Reserve the bytes before storing. The bulk path also handles page splits.
+; d4 is the length, with the same clobbers as copy.
+COPY_SHORT	macro
+	cmp.w	#3,d4
+	bhi.s	.bulk\@
+	sub.l	d4,d7
+	bmi.s	.split\@
+	add.w	d4,d6
+	neg.w	d4
+	jmp	.tail\@(pc,d4.w*2)
+	move.b	-(a0),-(a1)
+	move.b	-(a0),-(a1)
+	move.b	-(a0),-(a1)
+.tail\@:	bra.s	.done\@
+.split\@:	add.l	d4,d7
+.bulk\@:	bsr	copy
+.done\@:
+	endm
+; d5 is the length and d4.b the value already read through GETB.
+FILL_SHORT	macro
+	cmp.w	#3,d5
+	bhi.s	.bulk\@
+	neg.w	d5
+	jmp	.tail\@(pc,d5.w*2)
+	move.b	d4,-(a1)
+	move.b	d4,-(a1)
+	move.b	d4,-(a1)
+.tail\@:	bra.s	.done\@
+.bulk\@:	bsr	fill
+.done\@:
+	endm
 ; declined if [\1, \2) and [\3, \4) meet (data registers)
 APART	macro
 	cmp.l	\2,\3
@@ -183,6 +250,7 @@ APART	macro
 	section	.text,code
 
 rt_hle_sprite_decode:
+	CENSUS_SCOPE	0
 	tst.b	G_DF(a6)
 	bne	sprite_no
 	tst.b	G_TF(a6)
@@ -371,7 +439,9 @@ rt_hle_sprite_decode:
 	movea.l	a2,a1
 	suba.l	d0,a1
 	DCHECK	d4
-	bsr	copy
+	CENSUS_INC	CENSUS_PLAIN_ROWS
+	CENSUS_ADD	CENSUS_PLAIN_PIXELS,d4
+	COPY_SHORT
 	moveq	#0,d1			; CX after the REPs
 	ZX	d4,d2
 	SKIP	d4
@@ -406,6 +476,24 @@ rt_hle_sprite_decode:
 	bhi	line_fail
 	ZX	d0,d5
 	DCHECK	d4
+	CENSUS_INC	CENSUS_CODED_ROWS
+	CENSUS_ADD	CENSUS_CODED_PIXELS,d4
+	ifd	XWING_INTRO_SPRITE_CENSUS
+	cmp.w	#8,d1
+	bcs.s	.census_coded
+	cmp.w	#127,d1
+	bhi.s	.census_coded
+	cmp.l	#2,d7
+	blt.s	.census_coded
+	moveq	#0,d0
+	move.b	-1(a0),d0
+	lsr.w	#1,d0
+	bcc.s	.census_coded
+	cmp.w	d1,d0
+	bne.s	.census_coded
+	CENSUS_INC	CENSUS_SINGLE_LONG_REPEAT_ROWS
+.census_coded:
+	endif
 	move.w	d3,L_LBX(a5)
 	move.w	d5,L_LDI(a5)
 	st	L_PUSH(a5)
@@ -422,13 +510,15 @@ rt_hle_sprite_decode:
 	sub.w	d1,d3
 	GETB	d4			; a run: its byte
 	move.l	d1,d5
-	bsr	fill
+	CENSUS_PACKET	CENSUS_REPEAT,d5
+	FILL_SHORT
 	bra	.kl
 .kt:	cmp.w	d3,d1
 	bhi	ctrl_fail
 	sub.w	d1,d3
 	move.l	d1,d4
-	bsr	copy
+	CENSUS_PACKET	CENSUS_LITERAL,d4
+	COPY_SHORT
 	bra	.kl
 .kd:	move.w	d6,L_LSI(a5)		; 1B58:0157
 	movea.l	L_KH(a5),a3
@@ -798,6 +888,7 @@ D_RSI	equ	60
 D_XD7	equ	62
 
 rt_hle_sprite_draw:
+	CENSUS_SCOPE	1
 	tst.b	G_DF(a6)
 	bne	sprite_no
 	tst.b	G_TF(a6)
@@ -909,7 +1000,9 @@ rt_hle_sprite_draw:
 	suba.l	d0,a1
 	move.w	d5,d1
 	add.w	d4,d1			; DI past the copy
-	bsr	copy
+	CENSUS_INC	CENSUS_PLAIN_ROWS
+	CENSUS_ADD	CENSUS_PLAIN_PIXELS,d4
+	COPY_SHORT
 	move.w	d1,d5
 	moveq	#0,d1			; CX after the REPs
 	bra	.l
@@ -918,11 +1011,13 @@ rt_hle_sprite_draw:
 	beq	.l
 	ZX	d4,d1
 	DSPAN	d5,d4
+	CENSUS_INC	CENSUS_CODED_ROWS
+	CENSUS_ADD	CENSUS_CODED_PIXELS,d4
 	ZX	d0,d5
 	movea.l	a4,a1
 	suba.l	d0,a1
 .kl:	tst.w	d3			; 1B58:004C
-	beq.s	.kd
+	beq	.kd
 	GETB	d4
 	moveq	#0,d0
 	move.b	d4,d0
@@ -933,7 +1028,8 @@ rt_hle_sprite_draw:
 	move.b	d4,D_AX+1(a5)		; AL: the control
 	sub.w	d0,d3
 	move.l	d0,d4
-	bsr	copy
+	CENSUS_PACKET	CENSUS_LITERAL,d4
+	COPY_SHORT
 	moveq	#0,d1
 	bra.s	.kl
 .kr:	cmp.w	d3,d0			; a run
@@ -943,9 +1039,10 @@ rt_hle_sprite_draw:
 	GETB	d4			; its byte: AL and AH
 	move.b	d4,D_AX(a5)
 	move.b	d4,D_AX+1(a5)
-	bsr	fill
+	CENSUS_PACKET	CENSUS_REPEAT,d5
+	FILL_SHORT
 	moveq	#0,d1
-	bra.s	.kl
+	bra	.kl
 .kd:	move.l	a6,d5			; DI from the destination's host pointer
 	sub.l	a1,d5
 	addq.l	#1,d5
@@ -1130,6 +1227,7 @@ TABP	macro
 	endm
 
 rt_hle_zoom_draw:
+	CENSUS_SCOPE	2
 	tst.b	G_DF(a6)
 	bne	sprite_no
 	tst.b	G_TF(a6)
@@ -1691,6 +1789,7 @@ zsum:	move.w	d5,d4
 ; start or its segment's end; within the frame through rt_ems_ds (G_DS the
 ; sprite's). d0 d1 d6 kept.
 refill:
+	CENSUS_INC	CENSUS_REFILLS
 	movem.l	d0-d1/d6,-(sp)
 	moveq	#0,d0
 	move.w	d6,d0
@@ -1713,6 +1812,7 @@ refill:
 	move.l	d0,d7
 	lea	-$7fff(a6),a3		; DS's plain base, as a load of DS leaves it
 	suba.l	L_DS16(a5),a3
+	CENSUS_INC	CENSUS_EMS_REFILLS
 	jsr	rt_ems_ds		; a3: the base for these bytes (d0 d1 kept)
 	move.l	d1,d7
 	movea.l	a3,a0
