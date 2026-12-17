@@ -248,9 +248,9 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       68030 and 68060; runs below it need the harness to attach gdb to FS-UAE without a
       preset, which fails today.
    3. Speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
-      pages copied in first (`src/audio/sb_play.c`), but no Amiga test plays one, as the Amiga
-      replay of the Sound Blaster build stops at the first DSP status read
-      (`plat_dsp_status`; MEASURED, `make test-amiga` at m01).
+      pages copied in first (`src/audio/sb_play.c`). The diagnostic Sound Blaster replay
+      matches the DSP status and DMA history through m01. A live Amiga test that plays
+      a block from the EMS page frame is still open.
    4. Saving under WHDLoad: `make test-save-exit` runs without WHDLoad, and the README
       says saving is untested there.
    5. The real-hardware pass: the game and the mouse work on the owner's A1200 with a

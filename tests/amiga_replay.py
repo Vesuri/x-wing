@@ -92,8 +92,9 @@ def prepare(name, out, trace, late=False, exempt=None):
     reps = rep_replay.read(trace, required=True)
     summary = dict(x.split('=', 1) for x in (trace / 'summary.txt').read_text().split())
     assert int(summary['polls'], 16) == H.fnv(H.POLLS.read_bytes()), 'reference poll points differ'
-    services = H.reference_services(trace)
     retrace = H.retrace_runs(trace)
+    dsp = H.dsp_runs(trace)
+    blocks = H.reference_blocks(trace) if H.SB else []
     points = sorted({t[0] for t, _ in script['keys']} |
                     {t[0] for t in script['snapshots']} | {lab for _, lab, _, _ in irqs} | {c.label for c in reps})
     ids = {lab: i for i, lab in enumerate(points)}
@@ -105,15 +106,17 @@ def prepare(name, out, trace, late=False, exempt=None):
     assert all(nodes[lab] in program.loop_heads for _, lab, _, _ in irqs)
     out.mkdir(parents=True, exist_ok=True)
     gen.generate(out / 'gen', program=program)
-    hashes, digest = [], 2166136261
+    hashes, digest, service_count = [], 2166136261, 0
     exempt = exempt or {}
-    for k, (kind, r) in enumerate(services):
+    for k, (kind, r) in enumerate(H.iter_services(trace)):
         keep = exempt.get(k, {})
         values = [r[n] & keep.get(n, 0xffff) for n in H.REGS] + [r[n] for n in ('es', 'ss', 'ds', 'vector')]
         values += [r['flags'] & 0x600, int(kind == 'svc_ret')]
         for byte in struct.pack('>' + 'H' * len(values), *values):
             digest = ((digest ^ byte) * 16777619) & 0xffffffff
-        hashes.append(digest)
+        service_count = k + 1
+        if service_count % HASH_STEP == 0:
+            hashes.append(digest)
     steps = []
     release = iter(releases)
     for (lab, _, hits), key in script['keys']:
@@ -143,7 +146,7 @@ def prepare(name, out, trace, late=False, exempt=None):
             'struct replay_step { uint32_t point, hits, kind; int32_t value; uint32_t release; int32_t skip; };\n'
             'struct replay_retrace { uint32_t service, value, repeat; };\n'
             f'#define REPLAY_POINTS {len(points)}u\n#define REPLAY_IRQS {len(irqs)}u\n'
-            f'#define REPLAY_SERVICES {len(services)}u\n#define REPLAY_STEPS {len(steps)}u\n'
+            f'#define REPLAY_SERVICES {service_count}u\n#define REPLAY_STEPS {len(steps)}u\n'
             f'#define REPLAY_RETRACE {len(retrace)}u\n#define REPLAY_VGA_READS {reads}u\n')
     stream = rep_stream(rep_replay.compact(reps), ids)
     text += ('struct replay_rep { uint32_t service, hits; uint16_t point, cx, si, di, end_cx, end_si, end_di, restart, repeat; };\n'
@@ -154,6 +157,17 @@ def prepare(name, out, trace, late=False, exempt=None):
     text += array('struct replay_irq', 'replay_irqs', [(s, ids[lab], h, v) for s, lab, h, v in irqs])
     text += array('struct replay_step', 'replay_script', steps)
     text += array('struct replay_retrace', 'replay_retrace', retrace)
+    status_ports = (0x228, 0x22c, 0x22e)
+    if dsp.keys() - set(status_ports):
+        raise ValueError(f'{trace}: unknown DSP status port')
+    status_rows = [dsp.get(port, []) for port in status_ports]
+    dsp_reads = sum(n for rows in status_rows for _, _, n in rows)
+    offsets = [sum(map(len, status_rows[:i])) for i in range(len(status_ports) + 1)]
+    text += 'static const uint32_t replay_dsp_offsets[] = {' + ','.join(map(str, offsets)) + '};\n'
+    text += array('struct replay_retrace', 'replay_dsp', [row for rows in status_rows for row in rows])
+    text += ('struct replay_sb { uint32_t linear, bytes, rate; };\n'
+             f'#define REPLAY_SB_BLOCKS {len(blocks)}u\n')
+    text += array('struct replay_sb', 'replay_sb', blocks)
     # (event, register index in H.REGS order, and-mask), by event
     rows = [(k, H.REGS.index(n), m) for k in sorted(exempt) for n, m in sorted(exempt[k].items())]
     text += ('struct replay_exempt { uint32_t service; uint16_t reg, mask; };\n'
@@ -161,7 +175,7 @@ def prepare(name, out, trace, late=False, exempt=None):
     text += array('struct replay_exempt', 'replay_exempts', rows or [(0xffffffff, 0, 0xffff)])
     text += (f'#define REPLAY_HASH_STEP {HASH_STEP}u\n#define REPLAY_FINAL_HASH {digest}u\n'
              'static const uint32_t replay_service_hashes[] = {\n' +
-             ','.join(map(str, hashes[HASH_STEP - 1::HASH_STEP])) + '};\n')
+             ','.join(map(str, hashes)) + '};\n')
     (out / 'replay_data.h').write_text(text)
     calendar, clock = H.reference_clocks(trace)
     stamp = H.dos_file_stamp(clock) if clock is not None else (0, 0)
@@ -171,8 +185,9 @@ def prepare(name, out, trace, late=False, exempt=None):
         f'#define REPLAY_FILE_TIME {stamp[0]}u\n'
         f'#define REPLAY_FILE_DATE {stamp[1]}u\n')
     (out / 'expected.json').write_text(json.dumps(dict(
-        services=len(services), interrupts=len(irqs), steps=len(steps), vga_reads=reads)))
-    print(f'{name}: {len(points)} diagnostic points, {len(irqs)} interrupts, {len(services)} service events, '
+        services=service_count, interrupts=len(irqs), steps=len(steps), vga_reads=reads,
+        dsp_reads=dsp_reads, sb_blocks=len(blocks))))
+    print(f'{name}: {len(points)} diagnostic points, {len(irqs)} interrupts, {service_count} service events, '
           f'{len(reps)} REP slices, {reads} VGA status reads, {len(rows)} service register entries '
           f'exempt as loaded from dead stack', flush=True)
 

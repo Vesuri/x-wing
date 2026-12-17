@@ -60,6 +60,7 @@ static void rep_next(void)
 volatile uint32_t replay_services, replay_interrupts, replay_steps;
 volatile uint32_t replay_cs, replay_ip;
 volatile uint32_t replay_vga_reads;
+volatile uint32_t replay_dsp_reads, replay_sb_blocks;
 static uint32_t retrace_index, retrace_used;
 static uint32_t service_hash = 2166136261u, step_hits;
 static uint32_t exempt_index;
@@ -318,4 +319,42 @@ uint8_t replay_vga_status(void)
     ++retrace_used;
     ++replay_vga_reads;
     return (uint8_t)r->value;
+}
+
+uint8_t replay_dsp_status(uint32_t port, uint32_t model)
+{
+    if (rt_sfx_capturing) return (uint8_t)model;
+    unsigned slot;
+    uint32_t stable;
+    switch (port) {
+    case 0x228: slot = 0; stable = 0x3f; break;
+    case 0x22c: slot = 1; stable = 0x7f; break;
+    case 0x22e: slot = 2; stable = 0x7f; break;
+    default: fail("replay DSP status port", port, model); return 0;
+    }
+    static uint32_t index[3], used[3];
+    uint32_t i = replay_dsp_offsets[slot] + index[slot];
+    if (i >= replay_dsp_offsets[slot + 1])
+        fail("replay DSP status after the last", port, replay_services);
+    const struct replay_retrace *r = &replay_dsp[i];
+    int timing = port == 0x22c ? (r->value & stable) == (model & stable) : r->value == (model & stable);
+    if (r->service != replay_services || (r->value != model && !timing))
+        fail("replay DSP status state", port, replay_services);
+    if (++used[slot] == r->repeat) {
+        ++index[slot];
+        used[slot] = 0;
+    }
+    ++replay_dsp_reads;
+    return (uint8_t)r->value;
+}
+
+uint32_t replay_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
+{
+    if (replay_sb_blocks >= REPLAY_SB_BLOCKS)
+        fail("replay Sound Blaster block after the last", linear, length);
+    const struct replay_sb *b = &replay_sb[replay_sb_blocks];
+    if (linear != b->linear || length != b->bytes || rate != b->rate)
+        fail("replay Sound Blaster block state", replay_sb_blocks, length);
+    ++replay_sb_blocks;
+    return 1;       /* The reference's IRQ7 events supply the ends. */
 }

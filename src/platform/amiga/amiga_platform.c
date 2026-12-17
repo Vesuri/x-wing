@@ -27,6 +27,8 @@
 #ifdef XWING_REPLAY
 #include "replay_clocks.h"
 uint8_t replay_vga_status(void);
+uint8_t replay_dsp_status(uint32_t port, uint32_t value);
+uint32_t replay_sb_block(uint32_t linear, uint32_t length, uint32_t rate);
 #endif
 
 struct DosLibrary *DOSBase = 0;
@@ -441,7 +443,9 @@ static int timer_open(void)
 static struct Interrupt dsp_interrupt;
 static WORD dsp_bit = -1;
 static ULONG dsp_left;              /* E-clocks after the loaded slice */
+#ifndef XWING_REPLAY
 static ULONG dsp_held;              /* a paused block's E-clocks */
+#endif
 static UWORD dsp_slice;             /* the loaded slice; 0: not running */
 
 static volatile UBYTE *dsp_cr(void) { return dsp_bit == CIAICRB_TA ? &CIAB->ciacra : &CIAB->ciacrb; }
@@ -475,6 +479,7 @@ static ULONG dsp_tick(void)
 #endif
 
 /* E-clocks still to run, the timer stopped. */
+#ifndef XWING_REPLAY
 static ULONG dsp_stop(void)
 {
     volatile UBYTE *cr = dsp_cr();
@@ -485,6 +490,7 @@ static ULONG dsp_stop(void)
     dsp_slice = 0;
     return left;
 }
+#endif
 
 #ifdef XWING_SB
 static void dsp_open(void)
@@ -734,11 +740,11 @@ uint8_t plat_vga_status(void)
 }
 
 /* The DSP and the OPL timer answer at once: the model's status (ports.c).
- * The diagnostic replay has no DSP reads recorded. */
+ * The diagnostic replay answers the reference's observed timing. */
 uint8_t plat_dsp_status(uint32_t port, uint32_t value)
 {
 #ifdef XWING_REPLAY
-    rt_stop("DSP status read in a replay: none recorded (port, value)", port, value);
+    return replay_dsp_status(port, value);
 #else
     (void)port;
     return (uint8_t)value;
@@ -763,9 +769,7 @@ extern void amiga_audio_sb_pause(uint32_t paused);
 uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
 {
 #ifdef XWING_REPLAY
-    (void)rate;
-    rt_stop("Sound Blaster block in a replay: none recorded (linear, length)", linear, length);
-    return 0;
+    return replay_sb_block(linear, length, rate);
 #else
     if (dsp_bit < 0) {
         rt_stop("DSP block without a CIA-B timer for its end (linear, length)", linear, length);
@@ -798,6 +802,9 @@ uint32_t plat_sb_block(uint32_t linear, uint32_t length, uint32_t rate)
 
 void plat_sb_pause(uint32_t paused)
 {
+#ifdef XWING_REPLAY
+    (void)paused;
+#else
     amiga_audio_sb_pause(paused);
     Disable();
     if (paused) {
@@ -808,12 +815,15 @@ void plat_sb_pause(uint32_t paused)
         dsp_load();
     }
     Enable();
+#endif
 }
 
 /* DSP F2h: IRQ 7 at once, at the next poll point. */
 void plat_sb_irq(void)
 {
+#ifndef XWING_REPLAY
     amiga_post_irq7();
+#endif
 }
 
 /* Shell start: the Shell's output; Workbench start: none. */
@@ -982,7 +992,7 @@ int amiga_guest_open(void)
     /* The reference's interrupts arrive at their recorded poll points. */
     (void)timer_open;
 #ifdef XWING_SB
-    (void)dsp_open;                 /* the replays refuse Sound Blaster blocks */
+    (void)dsp_open;                 /* IRQ7 comes from the replay */
 #endif
     plat_log("X-Wing diagnostic reference replay");
 #else
