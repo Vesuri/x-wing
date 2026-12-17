@@ -267,12 +267,10 @@ The first release out of beta (`docs/design.md`, "Release 1.0"). It improves
 intro and credits playback and picture-relative speech timing, and fixes lost
 keyboard input when joystick port 2 is empty. Built by `make release` on
 17.12.2026 from `034eec6`; the stripped build reproduced byte for byte and the
-archive audit passed, its notice check catching 0.9's ReadMe. On `145c062`,
-whose game and helper are identical and whose slave and ReadMe differed only by
-the beta and speed text, all seven installer modes from the archive, Workbench startup,
-the WHDLoad smoke, boot, load and game runs including proportional joystick,
-and the input test and its plants passed. Pending on this archive: the WHDLoad
-and installer runs, then publication.
+archive audit passed, its notice check catching 0.9's ReadMe. On this archive,
+`make test-whdload` (smoke, boot, load and game runs, the analog run included),
+the installer's seven modes from the archive and `make test-release-workbench`
+passed on 18.12.2026.
 
 | Artifact | SHA-256 |
 |---|---|
