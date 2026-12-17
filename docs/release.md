@@ -270,7 +270,7 @@ keyboard input when joystick port 2 is empty. Built by `make release` on
 archive audit passed, its notice check catching 0.9's ReadMe. On this archive,
 `make test-whdload` (smoke, boot, load and game runs, the analog run included),
 the installer's seven modes from the archive and `make test-release-workbench`
-passed on 18.12.2026.
+passed on 18.12.2026. Published on 18.12.2026, tag `1.0` on `23509de`.
 
 | Artifact | SHA-256 |
 |---|---|
