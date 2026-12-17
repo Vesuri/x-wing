@@ -144,7 +144,7 @@ dos-oracle:
 # compares). The boundary shard records its x86 side for the sabotage plants.
 M68K_TESTS = $(subst /,-of-,$(SHARDS:%=t-m68k-%)) t-blocks t-guards t-sab-m68k \
 	t-compute-contract t-sab-compute-contract t-compute-code-writes t-sab-compute-code-writes \
-	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-zoom-draw t-sab-zoom-draw t-crawl-row t-sab-crawl-row t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-object-scan t-sab-object-scan t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
+	t-screen-compare t-sab-screen-compare t-sprite-decode t-sab-sprite-decode t-sprite-draw t-sab-sprite-draw t-mirror-span t-sab-mirror-span t-zoom-draw t-sab-zoom-draw t-crawl-row t-sab-crawl-row t-span-walk t-sab-span-walk t-sprite-row t-sab-sprite-row t-cell-patch t-sab-cell-patch t-vertex-transform t-sab-vertex-transform t-edge-project t-sab-edge-project t-coverage-scan t-sab-coverage-scan t-starfield t-sab-starfield t-opl-wait t-sab-opl-wait t-proximity t-sab-proximity t-object-scan t-sab-object-scan t-getc-loop t-sab-getc-loop t-chunk-copy t-sab-chunk-copy t-irq-rows t-sab-irq-rows
 gen:
 	@$(ENV) python3 -m translator.gen
 # The generated program's object (tools/assemble_gen.py): units in link order, kept by
@@ -215,6 +215,10 @@ t-sprite-draw:
 	$(call RUN,sprite-draw,python3 tests/test_sprite_draw.py)
 t-sab-sprite-draw:
 	$(call RUN,sabotage-sprite-draw,python3 tests/test_sprite_draw.py --sabotage)
+t-mirror-span:
+	$(call RUN,mirror-span,python3 tests/test_mirror_span.py)
+t-sab-mirror-span:
+	$(call RUN,sabotage-mirror-span,python3 tests/test_mirror_span.py --sabotage)
 t-zoom-draw:
 	$(call RUN,zoom-draw,python3 tests/test_zoom_draw.py)
 t-sab-zoom-draw:

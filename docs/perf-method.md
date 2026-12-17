@@ -943,6 +943,91 @@ and the production Amiga image built. A separate synthetic
 native take it from offset 0. The short-packet check sends that split copy
 through the existing helper.
 
+#### Ackbar bridge background
+
+The clipped/mirrored draw at `FRONTEND.OVL+17312` uses two native loops.
+`+173B8` expands coded packets into the existing scratch row through a host
+source pointer. It uses the EMS guard to get each source chunk and hands a
+split or overlong packet back to the translated loop before consuming it.
+`+17436` reverses the visible span four pixels at a time after the translated
+code has clipped the row and selected its coordinates. It declines wrapped
+or aliased spans and destinations outside conventional memory. The scratch
+row and its writes remain in the original format, including zero pixels
+within a packet. Gaps between spans come from the original row headers.
+
+Record the row oracle with the Sound Blaster machine and its EMS service
+history. The copy ordinal anchors the captures within the bridge shot.
+
+```sh
+nice -n 10 python3 tools/pc_run.py native-ackbar-bridge --fastyes --services --time-limit 600 \
+    --snapshots ackbar@FRONTEND.OVL+e654#1769,draw0@FRONTEND.OVL+17312#3,copy0@FRONTEND.OVL+17436,unpack0@FRONTEND.OVL+173b8#200,draw1@FRONTEND.OVL+17312#7,copy1@FRONTEND.OVL+17436#30,unpack1@FRONTEND.OVL+173b8#320 \
+    --exit-after unpack1
+nice -n 10 make t-mirror-span t-sab-mirror-span
+```
+
+The oracle also drives the original draw through both axis reversals,
+clipped edges and gaps, and checks the native handoffs against the original
+x86's registers, flags and RAM in both EMS harness modes. It passed 96
+comparisons and caught all six sabotage plants. The two loop heads leave
+the replay poll set under the compute-row contract. Re-record the Sound
+Blaster reference with `nice -n 10 python3 tools/reference.py --polls
+m02i-intro-played` after regenerating the poll set.
+
+MEASURED in one matched PAL `a1200-040` run per arm, with `79a9b58` as
+the baseline. Both arms reached `m02i` with all 7,608 DOS copy sites.
+The six screen and DAC samples were byte-identical across the two arms.
+Five pixel samples, including Ackbar at frame 1580, and all six DAC samples
+matched DOS. Frame 1690 in hangar prep differed from DOS in both arms.
+Both submitted all 43 DOS PCM payloads in order and the same extra
+request in the first dogfight.
+
+| Ackbar measure | DOS | 040 baseline | 040 native |
+|---|---:|---:|---:|
+| First-to-last matched frame (s) | 7.751 | 11.560 | 10.240 |
+| Median / p95 frame interval (ms) | 103 / 106 | 160 / 180 | 140 / 160 |
+| Ready-to-ready mean (ms) | | 152.35 | 134.92 |
+| Total of 87 bridge draw brackets (s) | | 2.455 | 1.077 |
+
+The full intro took 397.18 → 394.60 s. These are request offsets against
+the same DOS picture anchors. A negative offset is an early request.
+
+| DOS frame | 040 baseline (ms) | 040 native (ms) |
+|---|---:|---:|
+| 1567 | +54 | +54 |
+| 1597 | +55 | +55 |
+| 1603 | −324 | −184 |
+| 1615 | +56 | +56 |
+| 1631 | −573 | −473 |
+
+Use the same DOS cut and timing traces for both arms.
+
+```sh
+cuts=ref/dosbox/runs/INTRO_CUTS/trace
+trace=ref/dosbox/runs/INTRO_RUN/trace
+nice -n 10 python3 tools/perf_film.py tmp/bridge-040-after --scene intro-full --cpu 68040 --intro-shot-work "$cuts"
+nice -n 10 python3 tools/intro_cuts.py shot-work "$cuts" tmp/bridge-040-before tmp/bridge-040-after
+nice -n 10 python3 tools/intro_display_phases.py "$trace" tmp/bridge-040-before tmp/bridge-040-after
+nice -n 10 python3 tools/frame_interval.py --intro --trace "$trace" --amiga tmp/bridge-040-after
+```
+
+The focused PAL 040 replay captured a 33-pixel coded row and its mirrored
+copy in the production image. Both matched the original x86's RAM, registers
+and flags from the same inputs, including the mapped EMS pages. To repeat
+it after the timing run, build the production image and use a fresh run
+directory.
+
+```sh
+nice -n 10 make amiga
+. amiga/env.sh
+capture="$PWD/tmp/bridge-replay"
+mkdir -p "$capture"
+sed "s|@OUT@|$capture|g" amiga/intro_bridge.gdb.in > "$capture/fixture.gdb"
+(cd amiga && AMIGA_CPU=68040 WARP=1 FSUAE_RUN=../tmp/bridge-replay/run \
+    XWING_GAME_DIR=../tmp/bridge-040-after/game nice -n 10 ./debug.sh "" "$capture/fixture.gdb") \
+    > "$capture/gdb.log" 2>&1
+nice -n 10 python3 tests/test_mirror_span.py --amiga "$capture"
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three

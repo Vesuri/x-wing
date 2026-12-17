@@ -1,0 +1,54 @@
+# Capture the input and return of each native on a live Ackbar draw. The x86
+# oracle in tests/test_mirror_span.py replays each captured input.
+set pagination off
+set confirm off
+break *rt_stop
+commands
+  silent
+  x/s *(char **)($sp+4)
+  quit 1
+end
+break amiga_start_return
+commands
+  silent
+  quit 1
+end
+
+define bridge_capture
+  set $guest = (unsigned char *)$a6
+  printf "BRIDGE_ROW %d ax=%x cx=%x dx=%x bx=%x sp=%x bp=%x si=%x di=%x resume=%d pages=%d,%d,%d,%d\n", $arg0, $d0&0xffff, $d1&0xffff, $d2&0xffff, $d3&0xffff, ($d4^0x7fff)&0xffff, ($d5^0x7fff)&0xffff, (unsigned)$a4&0xffff, (unsigned)$a5&0xffff, $d7, rt_ems_mapped[0], rt_ems_mapped[1], rt_ems_mapped[2], rt_ems_mapped[3]
+  eval "dump binary memory @OUT@/row%d-state.bin %lu %lu", $arg0, (unsigned long)($guest+1), (unsigned long)($guest+17)
+  eval "dump binary memory @OUT@/row%d-ram.bin %lu %lu", $arg0, (unsigned long)($guest-0xfffff), (unsigned long)($guest+1)
+  set $page = 0
+  while $page < 4
+    if !rt_ems_live[$page] && rt_ems_mapped[$page]
+      set $start = $guest+17+(0x40-rt_ems_mapped[$page])*0x4000
+      eval "dump binary memory @OUT@/row%d-page%d.bin %lu %lu", $arg0, $page, (unsigned long)$start, (unsigned long)($start+0x4000)
+    end
+    set $page = $page + 1
+  end
+end
+
+tbreak *rt_hle_mirror_unpack if ($d3&0xffff) >= 32
+continue
+bridge_capture 0
+tbreak *(*(unsigned long *)$sp)
+continue
+bridge_capture 1
+if $d7 != 1
+  printf "BRIDGE_UNPACK_INCOMPLETE\n"
+  quit 1
+end
+
+tbreak *rt_hle_mirror_span if ($d1&0xffff) >= 32
+continue
+bridge_capture 2
+tbreak *(*(unsigned long *)$sp)
+continue
+bridge_capture 3
+if $d7 != 1
+  printf "BRIDGE_SPAN_INCOMPLETE\n"
+  quit 1
+end
+printf "BRIDGE_ROWS_OK\n"
+quit 0

@@ -33,6 +33,8 @@ FRONTEND.OVL,0x16792,bitmap_copy_rect,code,DERIVED,"Copies rectangular rows to t
 FRONTEND.OVL,0x17ba8,bitmap_text_draw,code,DERIVED,"Draws bitmask glyphs and advances the text position"
 FRONTEND.OVL,0x17c5c,bitmap_glyph_rows,code,MEASURED,"Start of the glyph row loop in the DOS credits entry snapshots"
 FRONTEND.OVL,0x17312,sprite_clipped_mirror_draw,code,DERIVED,"1B36:00D2 draws clipped lines with optional axis reversal; the Ackbar background's hot draw path"
+FRONTEND.OVL,0x173b8,sprite_mirror_unpack,code,DERIVED,"Expands literal and repeated packets into the scratch row before clipping"
+FRONTEND.OVL,0x17436,sprite_mirror_span,code,DERIVED,"Copies the clipped scratch span forward into a descending destination"
 ADLIB_W.IMS,0x00a3b,imuse_restore_ds_bios,code,DERIVED,"Restores the interrupted DS before chaining INT 08h to the BIOS"
 ADLIB_W.IMS,0x00a4e,imuse_restore_ds_iret,code,DERIVED,"Restores the interrupted DS before IRET"
 ADLIB_W.IMS,0x05632,sb_dma_programmed,code,DERIVED,"After unmasking channel 1, BX is offset, DL is page and CX is count minus one (tools/frame_interval.py --intro)"

@@ -215,6 +215,8 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          thresholds and work in this order. The
          [short sprite packets](perf-method.md#short-sprite-packets) saved 3.84 s
          over the full 040 intro in one matched pair of runs.
+         The [Ackbar bridge native](perf-method.md#ackbar-bridge-background)
+         shortened that shot from 11.56 to 10.24 s against 7.75 s on DOS.
          - **7.1** Price a shared C2P change on the exact 040 preset. Record the 32-pixel
             groups changed by screen compare and the groups each back bitmap converts
             across both bitmap ages. For TIE attack and late Turkana, pin and price
@@ -224,12 +226,6 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             rectangles from launch and Ackbar. Keep the conversion that reduces
             ready-to-ready time and yields byte-identical planar output in `t-c2p-vga`,
             its plants and matched captures of both bitmaps.
-         - **7.3** For Ackbar, prototype a guarded native for the clipped/mirrored bridge
-            background at `FRONTEND.OVL+17312`. Keep source and destination in host
-            pointers and compute the visible row span once. Exercise both axis
-            reversals, clipping, transparency and guest wrap/alias exits against the
-            original. Measure the bridge cost and all five digital cue offsets over
-            the shot, including the early cues at DOS frames 1603 and 1631.
          - **7.4** Reprice the palette copy and compare (`FRONTEND.OVL+06104` and `+062B6`)
             over the slower halves of Turkana and TIE attack and the launch burst after
             the shared changes. If still material, prototype a loop that advances the

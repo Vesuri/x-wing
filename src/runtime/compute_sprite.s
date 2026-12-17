@@ -52,6 +52,8 @@
 	xdef	rt_hle_sprite_decode
 	xdef	rt_hle_sprite_draw
 	xdef	rt_hle_zoom_draw
+	xdef	rt_hle_mirror_span
+	xdef	rt_hle_mirror_unpack
 	xref	rt_ems_ds
 	ifd	XWING_INTRO_SPRITE_CENSUS
 	include	"intro_sprite.i"
@@ -1784,6 +1786,287 @@ zsum:	move.w	d5,d4
 	dbra	d4,.l
 .e:	rts
 
+
+; FRONTEND +17436..+1743B. The caller has decoded and clipped a row and
+; already selected its Y coordinate. Read the contiguous scratch span forward
+; and write the destination backward. A zero byte in a span is a pixel. Gaps
+; between spans belong to the guest's row headers.
+MIRROR_APART	macro
+	cmp.l	\2,d2
+	bcc.s	.apart\@
+	cmp.l	d3,\1
+	bcs	\3
+.apart\@:
+	endm
+
+rt_hle_mirror_span:
+	tst.b	G_DF(a6)
+	bne	mirror_no
+	tst.b	G_TF(a6)
+	bne	mirror_no
+	cmp.w	#SEGD,G_DS(a6)
+	bne	mirror_no
+	movem.l	d2-d5/a1,-(sp)
+	move.l	d6,d4
+	lsl.l	#4,d4
+	add.l	#$d2,d4			; original routine's first byte
+	ZX	d5,d1
+	beq	mirror_decline
+	moveq	#0,d7
+	move.w	a4,d7
+	cmp.l	#SCR,d7
+	bcs	mirror_decline
+	move.l	d7,d6
+	add.l	d5,d7
+	cmp.l	#SCR+320,d7
+	bhi	mirror_decline
+	lea	1-SEGD*16(a6),a0
+	suba.l	d6,a0
+	moveq	#0,d2
+	move.w	a5,d2
+	addq.l	#1,d2
+	move.l	d2,d3
+	sub.l	d5,d2
+	bcs	mirror_decline
+	ZX	d6,G_ES(a6)
+	lsl.l	#4,d6
+	add.l	d6,d2
+	add.l	d6,d3
+	cmp.l	#$10000,d2
+	bcs	mirror_decline
+	cmp.l	#$a0000,d3
+	bhi	mirror_decline
+	move.l	#SEGD*16+SCR,d6
+	move.l	#SEGD*16+SCR+320,d7
+	MIRROR_APART	d6,d7,mirror_decline
+	move.l	d4,d6
+	move.l	d6,d7
+	add.l	#$159,d7
+	MIRROR_APART	d6,d7,mirror_decline
+	ZX	d6,G_SS(a6)
+	lsl.l	#4,d6
+	move.l	d6,d7
+	add.l	#$10000,d7
+	MIRROR_APART	d6,d7,mirror_decline
+	lea	-DRV_DS_SLOT(a6),a1
+	ZX	d6,-1(a1)
+	lsl.l	#4,d6
+	move.l	d6,d7
+	add.l	#$10000,d7
+	MIRROR_APART	d6,d7,mirror_decline
+	cmp.l	#SEGD*16+SCR+320,d6
+	bcc.s	.copy
+	cmp.l	#SEGD*16+SCR,d7
+	bhi	mirror_decline
+.copy:
+	lea	1(a6),a1
+	suba.l	d3,a1
+	move.l	d5,d6
+	lsr.l	#2,d6
+	beq.s	.tail
+	subq.w	#1,d6
+.longs:	move.l	-(a0),d7
+	ror.w	#8,d7
+	swap	d7
+	ror.w	#8,d7
+	move.l	d7,(a1)+
+	dbra	d6,.longs
+.tail:	move.l	d5,d6
+	and.w	#3,d6
+	beq.s	.done
+	subq.w	#1,d6
+.bytes:	move.b	-(a0),(a1)+
+	dbra	d6,.bytes
+.done:
+	move.b	(a0),d0			; last LODSB
+	adda.w	d5,a4
+	suba.w	d5,a5
+	sub.w	d5,d1
+	move.w	a5,d3
+	addq.w	#1,d3
+	move.b	G_FL+1(a6),d6		; DEC preserves the original carry
+	and.b	#1,d6
+	subq.w	#1,d3
+	move.w	ccr,d7
+	and.b	#$e,d7
+	or.b	d6,d7
+	move.b	d7,G_FL+1(a6)
+	move.b	d3,G_PF(a6)
+	and.b	#$f,d3
+	cmp.b	#$f,d3
+	seq	d7
+	and.b	#$10,d7
+	move.b	d7,G_AF(a6)
+	moveq	#1,d7
+	movem.l	(sp)+,d2-d5/a1
+	rts
+
+mirror_decline:
+	movem.l	(sp)+,d2-d5/a1
+mirror_no:
+	moveq	#0,d7
+	rts
+
+; FRONTEND +173B8..+173DE. Expand the coded row into the original scratch
+; buffer. The source cursor and the page's remaining bytes share refill's
+; ABI with the other sprite natives. A split or out-of-line packet goes back
+; to the guest before its control is consumed.
+MU_AX		equ	0
+MU_START	equ	16
+MU_LOC		equ	52			; includes L_DS16 and L_SPRDS
+
+rt_hle_mirror_unpack:
+	tst.b	G_DF(a6)
+	bne	unpack_no
+	tst.b	G_TF(a6)
+	bne	unpack_no
+	tst.w	d3
+	beq	unpack_end
+	cmp.w	#SEGD,G_ES(a6)
+	bne	unpack_no
+	movem.l	d0-d5/a1-a5,-(sp)
+	lea	-MU_LOC(sp),sp
+	movea.l	sp,a5
+	move.w	d0,MU_AX(a5)
+	moveq	#0,d2
+	move.w	MU_LOC+42(a5),d2		; DI in the low word of saved a5
+	cmp.l	#SCR,d2
+	bcs	unpack_decline
+	and.l	#$ffff,d3
+	add.l	d2,d3
+	cmp.l	#SCR+320,d3
+	bhi	unpack_decline
+	add.l	#SEGD*16,d2
+	add.l	#SEGD*16,d3
+	lea	1(a6),a1
+	suba.l	d2,a1
+	ZX	d6,G_SS(a6)
+	lsl.l	#4,d6
+	move.l	d6,d7
+	add.l	#$10000,d7
+	moveq	#0,d0
+	move.w	d4,d0
+	eori.w	#$7fff,d0
+	add.l	d0,d6
+	MIRROR_APART	d6,d7,unpack_decline
+	lea	-DRV_DS_SLOT(a6),a0
+	ZX	d6,-1(a0)
+	lsl.l	#4,d6
+	move.l	d6,d7
+	add.l	#$10000,d7
+	MIRROR_APART	d6,d7,unpack_decline
+	move.l	d6,d4			; driver window for the conventional source
+	move.l	d7,d5
+	ZX	d0,G_DS(a6)
+	move.w	d0,L_SPRDS(a5)
+	lsl.l	#4,d0
+	move.l	d0,L_DS16(a5)
+	moveq	#0,d6
+	move.w	a4,d6
+	add.l	d6,d0
+	cmp.l	#$e0000,d0
+	bcs.s	.conventional
+	cmp.l	#$f0000,d0
+	bcs.s	.source
+	bra	unpack_decline
+.conventional:
+	move.l	L_DS16(a5),d7
+	add.l	#$10000,d7
+	cmp.l	#$a0000,d7
+	bhi	unpack_decline
+	MIRROR_APART	d0,d7,unpack_decline
+	cmp.l	d7,d4
+	bcc.s	.source
+	cmp.l	d5,d0
+	bcs	unpack_decline
+.source:
+	move.l	MU_LOC+12(a5),d3
+	and.l	#$ffff,d3
+	bsr	refill
+	move.l	a0,MU_START(a5)
+.packet:
+	tst.l	d7
+	ble.s	.boundary
+	moveq	#0,d0
+	move.b	-1(a0),d0
+	move.l	d0,d4
+	lsr.l	#1,d4
+	cmp.l	d3,d4
+	bhi.s	.boundary
+	btst	#0,d0
+	bne.s	.repeat
+	move.l	d4,d5
+	addq.l	#1,d5
+	cmp.l	d7,d5
+	bhi.s	.boundary
+	move.b	d0,MU_AX+1(a5)
+	move.l	d4,d1
+	sub.l	d4,d3
+	sub.l	d5,d7
+	add.w	d5,d6
+	subq.l	#1,a0
+	subq.l	#1,d5
+	bsr	mb
+	bra.s	.written
+.repeat:
+	cmp.l	#2,d7
+	blt.s	.boundary
+	move.l	d4,d1
+	sub.l	d4,d3
+	subq.l	#2,d7
+	addq.w	#2,d6
+	subq.l	#1,a0
+	move.b	-(a0),d4
+	move.b	d4,MU_AX(a5)
+	move.b	d4,MU_AX+1(a5)
+	move.l	d1,d5
+	FILL_SHORT
+.written:
+	tst.l	d3
+	bne	.packet
+	moveq	#1,d7
+	moveq	#0,d1			; final OR BX,BX with BX=0
+	bra.s	.finish
+.boundary:
+	cmpa.l	MU_START(a5),a0
+	beq.s	unpack_decline
+	moveq	#2,d7
+	and.w	#1,d1			; last ADC CX,CX after REP MOVSW/STOSW
+.finish:
+	move.b	d1,G_PF(a6)
+	subq.b	#1,d1
+	and.b	#4,d1			; ZF iff the computed byte was zero
+	move.b	d1,G_FL+1(a6)
+	clr.b	G_AF(a6)
+	ZX	d0,MU_AX(a5)
+	move.l	d0,MU_LOC(a5)
+	clr.l	MU_LOC+4(a5)
+	move.l	d3,MU_LOC+12(a5)
+	moveq	#0,d0
+	move.w	d6,d0
+	move.l	d0,MU_LOC+36(a5)
+	move.l	a6,d0
+	sub.l	a1,d0
+	addq.l	#1,d0
+	sub.l	#SEGD*16,d0
+	move.l	d0,MU_LOC+40(a5)
+	lea	MU_LOC(sp),sp
+	movem.l	(sp)+,d0-d5/a1-a5
+	rts
+
+unpack_decline:
+	lea	MU_LOC(sp),sp
+	movem.l	(sp)+,d0-d5/a1-a5
+unpack_no:
+	moveq	#0,d7
+	rts
+
+unpack_end:
+	move.b	#4,G_FL+1(a6)
+	clr.b	G_PF(a6)
+	clr.b	G_AF(a6)
+	moveq	#1,d7
+	rts
 
 ; a0, d7 for SI (d6): the chunk from SI to its frame page's end, the frame's
 ; start or its segment's end; within the frame through rt_ems_ds (G_DS the
