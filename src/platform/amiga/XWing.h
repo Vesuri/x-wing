@@ -32,6 +32,9 @@ public:
     // the display stays. Nest; no-ops outside the takeover.
     void beginIO();
     void endIO();
+#ifdef XWING_INTRO_CUTS
+    void recordIO(uint32_t point) const;
+#endif
 
     void setPalette(const uint8_t* dac);
     void setPaletteNext(const uint8_t* dac);

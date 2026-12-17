@@ -500,8 +500,8 @@ code-write and IRQ-row checks and their plants passed.
 The upload at `+17917..+17927` issues one DAC index write per upload and three
 component writes per colour. These writes update a shadow DAC. The display task
 patches the inactive Copper list and queues it for the next vertical blank.
-`XWing::setPalette` returns after queuing the list, and converts dirty rows of
-the inactive bitmap on the way. Separately, `XWing::beginIO` flushes the display
+The step 5 `XWing::setPalette` also converted dirty rows of the inactive bitmap.
+`XWing::beginIO` flushes the display
 and can wait up to three fields for its queued list before starting the OS I/O
 field counter.
 
@@ -544,17 +544,35 @@ and 4,080 writes of each RGB component. The FM loop renderer's self time is
 18.92% in this profile, so elapsed video brackets can include audio service.
 This is 030 attribution.
 
-Of the 621 ms inside the 040 reader `+11AFE`, 249 ms overlap DOS read services
-and 372 ms fall outside the measured file and EMS services. Each chunk calls
-`fread` at `XWING.EXE+01AAA`, calls the frontend clock and input routine
-`+0B41E`, then copies the stack buffer with the native from the cut change.
-In the retained 030 window, the edges from the reader to `fread` and `+0B41E`
-cost 2.45% and 1.26% of the capture respectively. The resource slot routines
-`+138CA` and `+139EC` account for 2.95% of the same capture by self time. The
-040 reader bracket includes interleaved platform work throughout the complete
-cut. A complete-cut capture needs the `fread` and `+0B41E` brackets to price
-those costs separately and probes around resource lookup and scene setup to
-price the gaps between the existing brackets.
+The extended cut observer brackets the DOS loader's `fread` and clock/input
+calls around each chunk, the resource slot table and flags, scene setup, palette
+interpolation, and the four platform I/O phases. Reader and slot probes record
+only the wide-hangar cut on the Amiga. The DOS report uses the same scopes.
+
+| Wide-hangar phase (ms) | DOS | PAL 040 |
+|---|---:|---:|
+| Interpolation, including the mappers | 66.2 | 468.1 |
+| `fread` outside DOS file and EMS services | 13.5 | 99.8 |
+| Clock and input | 13.6 | 252.5 |
+| Resource slot table and flags | 8.7 | 228.3 |
+| Scene setup call | 9.4 | 193.1 |
+| Display drain before `beginIO` hands back control | | 54.7 |
+| Handback and takeover | | 7.5 |
+| OS window, including raw file calls | | 127.4 |
+| Raw file calls in those windows | | 113.3 |
+| Outside the union of the brackets | 55.4 | 515.6 |
+| Copy to copy | 813.8 | 3,101.4 |
+
+MEASURED, one matched `FASTYES.CFG` run per arm, with the step 5 renderer.
+The coarse OS field counter reported 140 ms in the cut. The platform brackets
+measure partial OS fields. Nested brackets overlap, and the report excludes
+inconsistent beam stamps. Of 3,130 `fread` pairs, 13 were excluded on the 040.
+The buffered-hit path at `XWING.EXE+01AFD` calls the C runtime's
+`REP MOVSW` and byte tail at `+0345E`. The translated forward path already
+copies non-overlapping spans with unrolled 68k longword moves. The 99.8 ms
+bracket measures all `fread` work outside DOS and EMS services, including
+buffer bookkeeping and refills. The separately measured clock and input
+calls stay in the reader.
 
 The original's 25 opens include 14 for `HANGER1.LFD`. All 393 bracketed reads
 take 512 bytes, for 201,216 bytes total. Each file, offset and length tuple is
@@ -565,11 +583,62 @@ handbacks at 8 KiB. These are DERIVED service counts. The 040 repeat spent
 280 ms in complete OS I/O fields, and the pre-handoff display wait is outside
 that counter.
 
+The isolated interpolation kernel uses a signed multiply and adds 255 before
+the arithmetic shift on negative products. On the host 68020, the 256-colour
+cases at `+06E51` and `+06FA5` used 7,410 and 8,178 instructions from ready
+pointers, against 158,699 and 162,843 in the generated guest loops. The two
+paths' 1-, 8-, 64- and 256-colour results matched the original x86 output
+bytes. These are instruction counts for the kernels. Production entry guards,
+guest state restoration and emulated fade timing still need verification.
+
+The palette-only handoff reuses the last completed bitmap. The ready picture and
+its palette share one list. The DOS read path copies reversed bytes by swapped
+longwords, adapted from Wing Commander 2 `615b6f3`. In two matched 040 runs the
+wide-hangar DAC brackets contained 72.2 and 72.9 ms of C2P on the baseline and
+zero after those changes. DOS read spans went from 235.4 and 257.3 ms to 160.8
+and 193.4 ms. The `fread` work outside DOS and EMS stayed near 100 ms.
+
+The `HANGER1.LFD` cache fills in the first open and gives subsequent read-only
+handles their own position over the same bytes. The wide-hangar cut used 76 OS
+windows in each cache run, down from 173. The raw file brackets, including the
+initial fill, went from 125.7 and 149.5 ms to 59.1 and 109.1 ms. The handoff
+timings vary with the field and OS scheduling. The whole-intro ranges overlapped
+with and without the archive cache.
+
+| Matched timing (s) | DOS | PAL 040 step 5 | PAL 040 palette and reads | PAL 040 with archive cache | PAL 030 with archive cache |
+|---|---:|---:|---:|---:|---:|
+| Full intro | 361.447 | 410.100 / 411.420 | 407.240 / 408.660 | 407.340 / 408.560 | 370.020 |
+| Wide-hangar cut | 0.814 | 3.101 / 3.183 | 3.023 / 3.044 | 2.846 / 2.882 | 1.700 |
+| Turkana patrol | 29.950 | 35.980 / 36.020 | 35.920 / 36.040 | 36.020 / 36.040 | 30.040 |
+| TIE attack | 26.580 | 34.720 / 34.340 | 34.480 / 34.580 | 34.780 / 34.820 | 26.440 |
+| Ackbar | 7.751 | 12.000 / 12.020 | 12.020 / 12.000 | 11.980 / 11.920 | 7.740 |
+| Hangar prep | 10.230 | 10.280 / 10.320 | 10.260 / 10.280 | 10.240 / 10.260 | 10.160 |
+| X-Wing launch | 7.175 | 10.420 / 10.500 | 10.200 / 10.440 | 10.520 / 10.460 | 7.120 |
+| Rolling credits | 121.361 | 120.640 / 120.660 | 120.720 / 120.680 | 120.700 / 120.740 | 120.780 |
+
+MEASURED with the same cut probes in each 040 arm. The 030 uses the full intro
+observer without the cut buffers so it fits in 8 MiB. Every arm matched the
+order of all 7,608 DOS copies and kept the six VRAM and DAC samples identical
+to the baseline. The 030 matched all 43 speech payloads. Each 040 matched those
+43 in order and made one extra request at the first dogfight cut. The zoom and
+crawl both kept 100 ms median and 120 ms p95 copy cadence.
+
+At the last matched spoken cue (DOS frame 2120) the step 5 image was 117 and
+97 ms later relative to the picture than DOS. The palette and reversed-read
+image was 57 and 77 ms later. With the archive cache the offsets were 117 and
+77 ms on the 040 and 17 ms on the 030. On the 040 the cue at the Ackbar exit
+(DOS frame 1631) still led DOS by 673–693 ms. The cue before the last dogfight
+(DOS frame 2075) was 1,084 ms late on the baseline and 964 ms late in both
+archive-cache runs.
+
 ```sh
 run=ref/dosbox/runs/INTRO_CUTS
 nice -n 10 python3 tools/intro_cuts.py report "$run/trace" tmp/cuts-040
 nice -n 10 python3 tools/intro_cuts.py files "$run/trace" 1446
 nice -n 10 python3 tools/intro_cuts.py files "$run/trace" 1446 --events | gzip > tmp/hangar-files.csv.gz
+nice -n 10 python3 tools/intro_cuts.py dac-record "$run/trace" HANGAR_DAC
+nice -n 10 python3 tools/intro_cuts.py dac-report ref/dosbox/runs/HANGAR_DAC/trace tmp/cuts-040
+nice -n 10 python3 tools/intro_palette_price.py ref/dosbox/runs/HANGAR_DAC/trace/snap-dac-1
 nice -n 10 python3 tools/file_buffer_sweep.py tmp/hangar-files.csv.gz "$run/c/XWING" --sizes 8,16,32
 nice -n 10 python3 tools/profile_tree.py tmp/cuts-030-image/out/XWing.elf tmp/cuts-030/profile-2.bin \
     --gen tmp/cuts-030-image/gen --frame FE_0E602

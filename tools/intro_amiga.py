@@ -24,16 +24,24 @@ def image(directory, cuts=(), marks_only=False):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
     cut_header = directory / 'intro_cuts.h'
+    dac_probe = f'#define INTRO_DAC_OUT {intro_cuts.DAC_OUT}u\n'
     cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
     if marks_only:
         cut_text += '#define XWING_INTRO_CUT_PROFILE\n'
     elif cuts:
+        cut_text += f'#define INTRO_WIDE_HANGAR {intro_cuts.FRAMES.index(intro_cuts.WIDE_HANGAR)}u\n'
+        cut_text += f'#define INTRO_DETAIL_FIRST {intro_cuts.DETAIL_FIRST}u\n'
+        cut_text += f'#define INTRO_DETAIL_END {intro_cuts.DETAIL_END}u\n'
+        cut_text += dac_probe
         cut_text += ''.join(f'/* {module}+{address:05x} {name} */\n'
                             for module, address, name in intro_cuts.POINTS)
+        cut_text += ''.join(f'#define INTRO_{name.upper()} {i}u\n'
+                            for i, name in enumerate(intro_cuts.PLATFORM_POINTS, len(intro_cuts.POINTS)))
     if directory.exists():
         if not stamp.is_file() or json.loads(stamp.read_text()) != [sha(f) for f in files]:
             raise ValueError(f'{directory}: incomplete or changed intro image')
-        if cut_header.is_file() != bool(cuts) or (cuts and cut_header.read_text() != cut_text):
+        if cut_header.is_file() != bool(cuts) or (cuts and cut_header.read_text() not in
+                                                 (cut_text, cut_text.replace(dac_probe, ''))):
             raise ValueError(f'{directory}: build a new intro image for this observer configuration')
         return files
     directory.mkdir(parents=True)
@@ -113,6 +121,11 @@ end'''
   end
   dump binary memory {relative}/cuts.bin &intro_cuts &intro_cuts[intro_cut_count]
   printf "INTRO_CUTS %u\\n", intro_cut_count'''
+        if re.search(r'\bintro_dac_steps$', symbols, re.M):
+            phases += f'''
+  dump binary memory {relative}/dac-uploads.bin &intro_dac_steps[0][0] &intro_dac_steps[0][intro_dac_count[0]]
+  dump binary memory {relative}/dac-shown.bin &intro_dac_steps[1][0] &intro_dac_steps[1][intro_dac_count[1]]
+  printf "INTRO_DAC_STEPS %u %u\\n", intro_dac_count[0], intro_dac_count[1]'''
     fixture = out / 'fixture.gdb'
     text = (ROOT / 'amiga/perf_intro.gdb').read_text()
     handoff = (ROOT / 'amiga/perf_credits.gdb.in').read_text() if args.intro_handoff else ''

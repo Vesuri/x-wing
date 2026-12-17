@@ -4,6 +4,8 @@
   intro_cuts.py record NAME
   intro_cuts.py report DOS_TRACE [AMIGA_DIR ...]
   intro_cuts.py files DOS_TRACE FRAME [--events]
+  intro_cuts.py dac-record DOS_TRACE NAME
+  intro_cuts.py dac-report DAC_TRACE AMIGA_DIR ...
 
 The Amiga trace comes from perf_film.py --scene intro-full --intro-cuts DOS_TRACE.
 File, EMS and palette brackets use the same guest addresses on both machines.
@@ -25,6 +27,7 @@ import sys
 import intro_timing as intro
 
 FRAMES = (1028, 1446, 1563, 1640, 2145, 2332)
+WIDE_HANGAR = 1446
 SPANS = (
     ('fade', intro.FRONTEND, 0x067EA, 0x06967),
     ('retrace', intro.FRONTEND, 0x17905, 0x17912),
@@ -37,10 +40,23 @@ SPANS = (
     ('close', 'XWING.EXE', 0x026A2, 0x026A4),
     ('loader', intro.FRONTEND, 0x11AFE, 0x11B85),
     ('pit_wait', intro.FRONTEND, 0x0BA98, 0x0BAC3),
+    ('fread', intro.FRONTEND, 0x11B2C, 0x11B31),
+    ('input_clock', intro.FRONTEND, 0x11B43, 0x11B48),
+    ('slot_table', intro.FRONTEND, 0x138CA, 0x138E8),
+    ('slot_flags', intro.FRONTEND, 0x139EC, 0x13A1B),
+    ('scene_setup', intro.FRONTEND, 0x0D908, 0x0D90D),
+    ('interpolate', intro.FRONTEND, 0x10D3A, 0x10D3F),
 )
 POINTS = tuple((module, address, f'{name}_{edge}')
                for name, module, start, end in SPANS
                for address, edge in ((start, 'in'), (end, 'out')))
+# The high-frequency reader and slot probes are priced in the wide hangar.
+DETAIL_FIRST = next(i for i, (_, _, name) in enumerate(POINTS) if name == 'fread_in')
+DETAIL_END = next(i for i, (_, _, name) in enumerate(POINTS) if name == 'scene_setup_in')
+DAC_OUT = next(i for i, (_, _, name) in enumerate(POINTS) if name == 'dac_out')
+PLATFORM_POINTS = tuple(f'{name}_{edge}'
+                        for name in ('display_drain', 'io_handoff', 'os_window', 'raw_file')
+                        for edge in ('in', 'out'))
 
 
 def read_dos(trace):
@@ -69,6 +85,54 @@ def record(name):
                             '--probes', f'{copies},{probes},'
                             f'{intro.FRONTEND}+{intro.END:05x}:0=end', '--snapshots',
                             f'end@{intro.FRONTEND}+{intro.END:05x}', '--exit-after', 'end'])
+
+
+def record_dac(trace, name):
+    copies, rows = read_dos(trace)
+    anchor = intro.anchors(copies)[WIDE_HANGAR - 1]
+    first, last = copies[anchor - 1].ms, copies[anchor].ms
+    returns = [float(row['ms']) for row in rows if row['name'] == 'dac_out']
+    prior = bisect_left(returns, first)
+    count = sum(first <= t <= last for t in returns)
+    if count != 32:
+        raise ValueError(f'{trace}: {count} DAC returns in the wide-hangar cut, expected 32')
+    site = f'{intro.FRONTEND}+{SPANS[2][3]:05x}'
+    shots = [f'dac-1@{site}#{prior + 1}', *(f'dac-{n}@{site}' for n in range(2, count + 1))]
+    return subprocess.call([sys.executable, str(Path(__file__).with_name('pc_run.py')), name,
+                            '--fastyes', '--time-limit', str(int(last / 1000) + 10),
+                            '--snapshots', ','.join(shots), '--exit-after', f'dac-{count}'])
+
+
+def report_dac(trace, directories):
+    if (trace / 'exit.txt').read_text().strip() != 'snapshot dac-32':
+        raise ValueError(f'{trace}: DOS DAC recording lacks its final snapshot')
+    original = [(trace / f'snap-dac-{n}' / 'dac.bin').read_bytes() for n in range(1, 33)]
+    if any(len(palette) != 768 for palette in original):
+        raise ValueError(f'{trace}: incomplete DOS DAC data')
+    for directory in directories:
+        intro.read_amiga(directory)
+        log = (directory / 'gdb.log').read_text()
+        counts = re.findall(r'^INTRO_DAC_STEPS (\d+) (\d+)$', log, re.M)
+        if len(counts) != 1 or not all(int(value) for value in counts[0]):
+            raise ValueError(f'{directory}: no wide-hangar DAC or display trace')
+        uploads, shows = (intro.records(directory, name, '>II768s', int(count))
+                          for count, name in zip(counts[0], ('dac-uploads', 'dac-shown')))
+        if [palette for _, _, palette in uploads] != original:
+            raise ValueError(f'{directory}: shadow DAC bytes differ from the DOS uploads')
+        # A palette can be published more than once when only the pixels change.
+        # Equal successive DOS steps are indistinguishable on the display.
+        distinct = [p for i, p in enumerate(original) if i == 0 or p != original[i - 1]]
+        matched = [0] * (len(distinct) + 1)
+        for _, _, palette in shows:
+            previous = matched[:]
+            for i, step in enumerate(distinct, 1):
+                matched[i] = max(previous[i], matched[i - 1], previous[i - 1] + int(step == palette))
+        shown = {palette for _, _, palette in shows}
+        elapsed = lambda i, j: round(intro.beam_clocks(*uploads[i][:2], *uploads[j][:2]) / 3546.895, 3)
+        print(json.dumps(dict(arm=directory.name, uploads=len(uploads), copper_handoffs=len(shows),
+                              distinct_dos_steps=len(distinct), ordered_steps_shown=matched[-1],
+                              palettes_outside_dos_steps=len(shown - set(original)),
+                              fade_out_ms=elapsed(0, 15), fade_in_ms=elapsed(16, 31))), flush=True)
 
 
 def summarize(events, cut_ms, beam=False):
@@ -149,6 +213,8 @@ def show_report(arm, frame, events, cut_ms, beam=False, conversions=(), **detail
         services = [p for name in ('read', 'open', 'seek', 'close', 'ems', 'ems_other') for p in spans[name]]
         details['loader_outside_file_and_ems_ms'] = round(
             sum(b - a - covered_ms(services, a, b) for a, b in spans['loader']), 3)
+        details['loader_fread_without_dos_ms'] = round(
+            sum(b - a - covered_ms(services, a, b) for a, b in spans['fread']), 3)
     if beam:
         details['dac_conversion_overlap_ms'] = round(sum(covered_ms(conversions, a, b)
                                                            for a, b in spans['dac']), 3)
@@ -184,11 +250,12 @@ def report(trace, directories):
     dos, rows = read_dos(trace)
     anchors = intro.anchors(dos)
     bounds_set = {anchors[frame - 1] for frame in FRAMES}
+    detail = {name for _, _, name in POINTS[DETAIL_FIRST:DETAIL_END]}
     for frame in FRAMES:
         n = anchors[frame - 1]
         lo, hi = dos[n - 1].ms, dos[n].ms
         events = ((r['name'], float(r['ms']) - lo) for r in rows if r['name'].endswith(('_in', '_out'))
-                  and lo <= float(r['ms']) <= hi)
+                  and lo <= float(r['ms']) <= hi and (frame == WIDE_HANGAR or r['name'] not in detail))
         show_report('DOS', frame, events, hi - lo)
 
     for directory in directories:
@@ -196,13 +263,14 @@ def report(trace, directories):
         intro.check_sequence(dos, amiga)
         copies = intro.records(directory, 'copies', '>IIIIHH', len(amiga))
         text = (directory / 'gdb.log').read_text()
-        match = re.findall(r'^INTRO_PHASES (\d+)\nINTRO_CUTS (\d+)$', text, re.M)
+        match = re.findall(r'^INTRO_PHASES (\d+)\n(?:INTRO_DAC_STEPS \d+ \d+\n)?INTRO_CUTS (\d+)$', text, re.M)
         if len(match) != 1:
             raise ValueError(f'{directory}: missing unique cut and display endpoints')
         conversion_count, event_count = map(int, match[0])
         conversions = intro.records(directory, 'conversions', '>IIIIII', conversion_count)
         events = intro.records(directory, 'cuts', '>IIII', event_count)
-        if any(copy not in bounds_set or tag >= len(POINTS) for copy, _, _, tag in events):
+        names = tuple(name for _, _, name in POINTS) + PLATFORM_POINTS
+        if any(copy not in bounds_set or tag >= len(names) for copy, _, _, tag in events):
             raise ValueError(f'{directory}: unexpected cut event')
         shown_copies = [row[3] for row in shown]
         if shown_copies != sorted(shown_copies):
@@ -228,7 +296,7 @@ def report(trace, directories):
             cut_ms = to_ms(*end)
             io_ms = (copies[n][4] - copies[n - 1][4]) * 20
             inside, cut_pixels = within_cut(conversions, start, end)
-            show_report(directory.name, frame, ((POINTS[tag][2], to_ms(f, b)) for f, b, tag in section),
+            show_report(directory.name, frame, ((names[tag], to_ms(f, b)) for f, b, tag in section),
                         cut_ms, beam=True, conversions=inside, cut_conversions=len(inside),
                         cut_converted_pixels=cut_pixels, cut_conversion_ms=round(sum(b - a for a, b in inside), 3),
                         io_ms=io_ms, cut_outside_io_ms=round(cut_ms - io_ms, 3),
@@ -295,6 +363,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='command', required=True)
     sub.add_parser('record').add_argument('name')
+    dac_capture = sub.add_parser('dac-record')
+    dac_capture.add_argument('dos', type=Path)
+    dac_capture.add_argument('name')
+    dac_check = sub.add_parser('dac-report')
+    dac_check.add_argument('dos', type=Path)
+    dac_check.add_argument('amiga', type=Path, nargs='+')
     check = sub.add_parser('report')
     check.add_argument('dos', type=Path)
     check.add_argument('amiga', type=Path, nargs='*')
@@ -308,6 +382,10 @@ def main():
     try:
         if args.command == 'files':
             files(args.dos, args.frame, args.events)
+        elif args.command == 'dac-record':
+            return record_dac(args.dos, args.name)
+        elif args.command == 'dac-report':
+            report_dac(args.dos, args.amiga)
         else:
             report(args.dos, args.amiga)
     except (ValueError, OSError) as error:

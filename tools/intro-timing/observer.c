@@ -52,21 +52,55 @@ void __attribute__((noinline)) intro_cut_mark(void)
 }
 
 #ifndef XWING_INTRO_CUT_PROFILE
-#define MAX_CUT_EVENTS 32768
+#define MAX_CUT_EVENTS 90000
+#define MAX_DAC_STEPS 256
 struct cut_event { uint32_t copy; struct stamp when; uint32_t point; };
+struct dac_step { struct stamp when; uint8_t dac[PALETTE]; };
 struct cut_event intro_cuts[MAX_CUT_EVENTS];
+struct dac_step intro_dac_steps[2][MAX_DAC_STEPS];
 uint32_t intro_cut_count;
+uint32_t intro_dac_count[2];
+extern uint32_t amiga_colours[1 + PALETTE + 1];
 
-static void cut_point(uint32_t point)
+static void dac_step(uint32_t shown)
+{
+    if (intro_cut_index != INTRO_WIDE_HANGAR ||
+        intro_copy_count != intro_cut_calls[INTRO_WIDE_HANGAR]) return;
+    uint32_t n = intro_dac_count[shown];
+    if (n == MAX_DAC_STEPS) {
+        intro_observer_error |= 32;
+        return;
+    }
+    struct dac_step *step = &intro_dac_steps[shown][n];
+    step->when = stamp();
+    for (uint32_t k = 0; k < PALETTE; ++k) {
+        step->dac[k] = shown ? amiga_colours[1 + k] >> 26 : rt_dac[k];
+    }
+    intro_dac_count[shown] = n + 1;
+}
+
+void intro_io_point(uint32_t point, uint32_t os_fields)
 {
     uint32_t copy = intro_copy_count;
     if (intro_cut_index >= CUT_COUNT || copy != intro_cut_calls[intro_cut_index]) return;
+    if (point >= INTRO_DETAIL_FIRST && point < INTRO_DETAIL_END &&
+        intro_cut_index != INTRO_WIDE_HANGAR) return;
     if (intro_cut_count == MAX_CUT_EVENTS) {
         intro_observer_error |= 16;
         return;
     }
-    intro_cuts[intro_cut_count++] = (struct cut_event){copy, stamp(), point - 4};
+    struct stamp now = stamp();
+    now.field += os_fields;
+    intro_cuts[intro_cut_count++] = (struct cut_event){copy, now, point};
+    if (point == INTRO_DAC_OUT) dac_step(0);
 }
+
+void intro_raw_begin(void) { intro_os_point(INTRO_RAW_FILE_IN); }
+void intro_raw_end(void) { intro_os_point(INTRO_RAW_FILE_OUT); }
+#else
+void intro_io_point(uint32_t point, uint32_t os_fields) { (void)point; (void)os_fields; }
+void intro_raw_begin(void) {}
+void intro_raw_end(void) {}
 #endif
 #endif
 
@@ -80,7 +114,7 @@ void intro_copy_point(uint32_t point)
 {
 #if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
     if (point >= 4) {
-        cut_point(point);
+        intro_io_point(point - 4, 0);
         return;
     }
 #endif
@@ -159,6 +193,9 @@ void intro_display_show(uint32_t serial)
     }
     intro_shows[n] = (struct shown){serial, queued_field, amiga_frames, queued_copy};
     intro_show_count = n + 1;
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    dac_step(1);
+#endif
 }
 
 void intro_sample(uint32_t field, uint32_t linear, uint32_t bytes, uint32_t rate, uint32_t replaced)

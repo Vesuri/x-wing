@@ -17,6 +17,9 @@ extern "C" {
 #ifdef XWING_INTRO_TIMING
 #include "observer.h"
 #endif
+#ifdef XWING_INTRO_CUTS
+#include "intro_cuts.h"
+#endif
 }
 #include "XWing.h"
 #include "Audio.h"
@@ -459,9 +462,16 @@ void XWing::beginIO()
     }
     // The window stops the field task and the list swaps: first the DAC and rows
     // the VGA would show now, and the queued list shown (at most three fields).
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    intro_io_point(INTRO_DISPLAY_DRAIN_IN, 0);
+#endif
     rt_video_flush();
     for (uint32_t until = amiga_frames + 3; display->queue.pending >= 0 && amiga_frames < until;) {
     }
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    intro_io_point(INTRO_DISPLAY_DRAIN_OUT, 0);
+    intro_io_point(INTRO_IO_HANDOFF_IN, 0);
+#endif
     Disable();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     restoreVectors();
@@ -482,6 +492,10 @@ void XWing::beginIO()
     AddIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Enable();
     Permit();
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    recordIO(INTRO_IO_HANDOFF_OUT);
+    recordIO(INTRO_OS_WINDOW_IN);
+#endif
 }
 
 void XWing::endIO()
@@ -489,6 +503,10 @@ void XWing::endIO()
     if (!vectorTaken || --ioDepth) {
         return;
     }
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    intro_io_point(INTRO_OS_WINDOW_OUT, GfxBase->VBCounter - ioFrames);
+    intro_io_point(INTRO_IO_HANDOFF_IN, GfxBase->VBCounter - ioFrames);
+#endif
     Forbid();
     RemIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Disable();
@@ -509,7 +527,22 @@ void XWing::endIO()
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     Enable();
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    intro_io_point(INTRO_IO_HANDOFF_OUT, 0);
+#endif
 }
+
+#ifdef XWING_INTRO_CUTS
+void XWing::recordIO(uint32_t point) const
+{
+    if (ioDepth) intro_io_point(point, GfxBase->VBCounter - ioFrames);
+}
+
+extern "C" void intro_os_point(uint32_t point)
+{
+    if (XWing::active) XWing::active->recordIO(point);
+}
+#endif
 
 // A complete palette is built only in the withdrawn back list.
 // The first build of a list writes all its palette moves; later ones rewrite

@@ -52,18 +52,31 @@ static uint8_t *hangar_data;
 static uint32_t hangar_size;
 static uint8_t hangar_handle[MAX_FILES];
 
+#ifdef XWING_INTRO_CUTS
+#define RAW_BEGIN() intro_raw_begin()
+#define RAW_END() intro_raw_end()
+#else
+#define RAW_BEGIN() ((void)0)
+#define RAW_END() ((void)0)
+#endif
+
 int32_t file_buffer_raw_read(int32_t f, void *dst, uint32_t n)
 {
-    return Read((BPTR)f, dst, (LONG)n);
+    RAW_BEGIN();
+    LONG got = Read((BPTR)f, dst, (LONG)n);
+    RAW_END();
+    return got;
 }
 
 int32_t file_buffer_raw_seek(int32_t f, int32_t offset, int32_t whence)
 {
     static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
-    if (whence < 0 || whence > 2 || Seek((BPTR)f, offset, mode[whence]) < 0) {
-        return -1;
-    }
-    return Seek((BPTR)f, 0, OFFSET_CURRENT);    /* Seek returns the old position */
+    RAW_BEGIN();
+    LONG pos = -1;
+    if (whence >= 0 && whence < 3 && Seek((BPTR)f, offset, mode[whence]) >= 0)
+        pos = Seek((BPTR)f, 0, OFFSET_CURRENT);   /* Seek returns the old position */
+    RAW_END();
+    return pos;
 }
 
 /* Fast RAM first, any memory if Fast has no room: an allocation made MEMF_ANY lands in
@@ -98,7 +111,9 @@ static int is_hangar_path(const char *path)
  * its current position before it reaches a service that needs dos.library. */
 static void materialize_hangar(int32_t k)
 {
+    RAW_BEGIN();
     BPTR f = Open((CONST_STRPTR)hangar_path, MODE_OLDFILE);
+    RAW_END();
     if (!f || file_buffer_raw_seek((int32_t)f, (int32_t)file_buffers[k].pos, 0) < 0) {
         if (f) Close(f);
         rt_stop("cannot reopen cached hangar", k, file_buffers[k].pos);
@@ -125,7 +140,9 @@ static void drop_hangar(void)
  * allocation. Fill inside the opening request's existing I/O window. */
 static void load_hangar(void)
 {
+    RAW_BEGIN();
     BPTR f = Open((CONST_STRPTR)hangar_path, MODE_OLDFILE);
+    RAW_END();
     if (!f) return;
     int32_t size = file_buffer_raw_seek((int32_t)f, 0, 2);
     if (size > 0 && (uint32_t)size <= HANGAR_CACHE_LIMIT &&
@@ -140,7 +157,9 @@ static void load_hangar(void)
             }
         }
     }
+    RAW_BEGIN();
     Close(f);
+    RAW_END();
 }
 
 /* In a window: a file's contents may change (a write, a creation, a deletion, a
@@ -206,7 +225,9 @@ static int32_t open_as(const char *path, LONG mode)
                 return -1;
             }
             file_paths[k][n] = 0;
+            RAW_BEGIN();
             BPTR f = mode == MODE_NEWFILE ? open_new(path) : Open((CONST_STRPTR)path, mode);
+            RAW_END();
             if (!f) {
                 return -1;
             }
@@ -379,7 +400,9 @@ void plat_close(int32_t handle)
      * lacks; the current directory changes only around the run. kickfs
      * accepts SetFileDate without setting the date. */
     file_buffer_close(&file_buffers[handle]);
+    RAW_BEGIN();
     int closed = Close(files[handle]);
+    RAW_END();
     int stamped = !file_stamped[handle] ||
                   (closed && SetFileDate((CONST_STRPTR)file_paths[handle], &file_stamps[handle]));
     amiga_io_end();
