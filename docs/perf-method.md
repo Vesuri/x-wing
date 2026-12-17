@@ -681,6 +681,14 @@ in this comparison uses copy returns rounded to PAL fields.
 | Rolling credits | 121.361 | 120.680 | 120.700 | 120.720 | 120.840 |
 
 The batch left a 40.293 s gap to DOS on the 040 and 9.433 s on the 030.
+On the 040, 22.043 s accumulated within shots, 18.140 s between shots, and
+0.109 s after the last copy. The TIE attack, Turkana patrol, Ackbar, and
+X-Wing launch accounted for 21.68 s within shots. On the 030, the shots
+together took 0.877 s less than DOS and the transitions added 10.200 s.
+The largest remaining 040 transition gaps were into Ackbar (1.79 s), the
+first dogfight (1.65 s), hangar prep (1.61 s), the wide hangar (1.53 s),
+and the X-Wing logo (1.45 s). The wide-hangar shot itself added 0.05 s.
+
 All four runs matched the order of 7,608 copies. The six screen and DAC
 samples were byte-identical, and the zoom and crawl kept 100 ms median and
 120 ms p95 cadence. Each final arm started exactly the 43 DOS speech
