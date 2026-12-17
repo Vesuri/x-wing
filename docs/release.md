@@ -261,6 +261,22 @@ and `make test-release-workbench`. Built by `make release` on 15.12.2026, the so
 | `X-Wing.slave` | `261d23b18c18b341acb3764812f898a234b8dfa599b868ca81815bfb50ae7508` |
 | `X-WingInstallData` | `ef4b5dbf83738874b1982512429acf6f64b0ba53b87237c1d8394f713a6de7b0` |
 
+### 1.0
+
+Prepared locally on 17.12.2026 from `145c062`. The beta improves intro and
+credits playback and picture-relative speech timing, and fixes lost keyboard
+input when joystick port 2 is empty. The stripped build reproduced byte for
+byte. The archive audit, all seven installer modes from the archive, Workbench
+startup, the WHDLoad smoke, boot, load and game runs including proportional
+joystick, and the input test and its plants passed. Publication is pending.
+
+| Artifact | SHA-256 |
+|---|---|
+| `X-Wing-1.0.lha`, 1,532,616 bytes | `e594f25b8ac90a2e8f4a88ff094475d278d0337d2b05ac7d309716d6ea9e5385` |
+| `X-Wing` (exe) | `98080a14b49d57e0cec826f1a2026a5d6a01f3b6b7860bc782a98ce5434b83cb` |
+| `X-Wing.slave` | `103f9006cc025fc61ff55601887139ff2bfe79aa4022547ed190f972075f4c64` |
+| `X-WingInstallData` | `5b11eb68469fc753aad74c78e7b8a658aa3da8e3dcda5605629053df58931f37` |
+
 ## Original data
 
 The floppies' files are pinned in `manifest/dos-disks.sha256` and their tree in
