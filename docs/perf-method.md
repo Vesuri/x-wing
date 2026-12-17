@@ -631,6 +631,39 @@ image was 57 and 77 ms later. With the archive cache the offsets were 117 and
 (DOS frame 2075) was 1,084 ms late on the baseline and 964 ms late in both
 archive-cache runs.
 
+The DAC batch handles a conventional-memory source, a non-wrapping source
+span and an in-range palette interval. It uploads through the shadow DAC and
+leaves the last RGB trip to the translated loop. The host and deterministic
+Amiga replay still execute the original port sequence, with the same poll set.
+`tests/test_dac_batch.py` checks the shadow, cursor and guest registers against
+the x86 uploader, including the first and last palette entries, a source
+ending at FFFFh and the translated fallbacks. Its source-offset plant fails the
+byte comparison.
+
+The 040 ordinary-wait control, batch trial and wait-bypass-only trial all
+matched the 32 original DAC upload returns byte for byte. The table measures
+each fade from its first completed upload to its last. Counts of ordered
+shown steps use exact palette-byte matches, including steps shown after a
+missed one.
+
+| Wide-hangar DAC trial | DOS | Ordinary | Batch, with wait | Bypass only |
+|---|---:|---:|---:|---:|
+| Full intro (s) | 361.447 | 409.560 | 402.880 / 404.960 | 405.720 |
+| Cut, copy to copy (ms) | 814 | 2,929 | 2,660 / 2,681 | 2,323 |
+| Time inside DAC uploads (ms) | 20.2 | 283.9 | 11.7 / 11.9 | 190.5 |
+| Fade out (ms) | 214 | 679 | 521 / 381 | 356 |
+| Fade in (ms) | 214 | 599 | 381 / 381 | 356 |
+| DOS steps shown in order | | 18 / 32 | 18 / 32 in both | 18 / 32 |
+| Distinct shown palettes outside the DOS steps | | 16 | 0 in both | 5 |
+
+MEASURED with the same cache, palette-only handoff and cut observer in the
+Amiga arms. The bypass follows Test Drive 3's conditional hook, here at
+`FRONTEND.OVL+17905..+17910`. It leaves DX at 3DAh and AL at 09h before the
+translated upload, and otherwise keeps the original code for replay or when
+TF is set. The production path keeps the wait. The batch removes the mixed
+palettes measured in the control without shortening both fades to the
+bypass's cadence.
+
 ```sh
 run=ref/dosbox/runs/INTRO_CUTS
 nice -n 10 python3 tools/intro_cuts.py report "$run/trace" tmp/cuts-040
@@ -639,6 +672,8 @@ nice -n 10 python3 tools/intro_cuts.py files "$run/trace" 1446 --events | gzip >
 nice -n 10 python3 tools/intro_cuts.py dac-record "$run/trace" HANGAR_DAC
 nice -n 10 python3 tools/intro_cuts.py dac-report ref/dosbox/runs/HANGAR_DAC/trace tmp/cuts-040
 nice -n 10 python3 tools/intro_palette_price.py ref/dosbox/runs/HANGAR_DAC/trace/snap-dac-1
+nice -n 10 python3 tests/test_dac_batch.py ref/dosbox/runs/HANGAR_DAC/trace/snap-dac-1 \
+    tmp/cuts-040-image/out/XWing.elf --sabotage
 nice -n 10 python3 tools/file_buffer_sweep.py tmp/hangar-files.csv.gz "$run/c/XWING" --sizes 8,16,32
 nice -n 10 python3 tools/profile_tree.py tmp/cuts-030-image/out/XWing.elf tmp/cuts-030/profile-2.bin \
     --gen tmp/cuts-030-image/gen --frame FE_0E602

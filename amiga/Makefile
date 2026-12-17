@@ -58,6 +58,8 @@ ifneq ($(SYNC)$(REPLAY),)
 CCFLAGS += -DXWING_SYNC
 VASMGEN += -DXWING_SYNC=1
 VASMFLAGS += -DXWING_SYNC=1
+else
+VASMFLAGS += -DXWING_DAC_BATCH=1
 endif
 
 # The note timing's plant (make t-sab-amiga-onsets): every key-on restart at the field

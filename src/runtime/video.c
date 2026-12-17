@@ -199,6 +199,22 @@ void rt_dac_out(uint16_t port, uint8_t v)
     }
 }
 
+/* The caller guards the guest span and DAC index. The last RGB trip stays
+ * in the translated uploader, which also establishes its exit registers. */
+void rt_dac_upload(uint32_t first, uint32_t offset, uint32_t bytes)
+{
+    const uint8_t *src = rt_guest - lin(G_DS, (uint16_t)offset);
+    uint8_t *dst = rt_dac + first * 3;
+    bytes -= 3;
+    dac_write();
+    for (uint32_t n = bytes; n; --n) {
+        *dst++ = *src-- & 0x3f;
+    }
+    dac_index = first + bytes / 3;
+    dac_component = 0;
+    dac_changed = 1;
+}
+
 static void vram_all(void)
 {
     for (int r = 0; r < 200; ++r) {

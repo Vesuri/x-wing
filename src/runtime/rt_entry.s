@@ -6,6 +6,7 @@
 ; d6/d7/a0 scratch. C (gcc, 68020 ABI) clobbers d0/d1/a0/a1 only.
 
 ; State block offsets (translator/lower.py STATE_EQU)
+G_TF	equ	10
 G_IRQ	equ	9
 G_ES	equ	5
 G_SS	equ	3
@@ -39,6 +40,10 @@ G_DS	equ	1
 	xdef	rt_dispatch_far
 	xdef	rt_stop_unknown
 	xdef	rt_hle_copy_protection
+	xdef	rt_hle_dac_upload
+	ifd	XWING_DAC_BATCH
+	xref	rt_dac_upload
+	endif
 	xref	rt_hle_copy_protection_c
 	xdef	rt_hle_sfx_startup,rt_hle_sfx_startup_done
 	xref	rt_sfx_startup
@@ -360,6 +365,54 @@ rt_hle_copy_protection:
 	jsr	rt_hle_copy_protection_c
 	bsr	load_regs
 	moveq	#1,d7
+	rts
+
+; Upload the first CX-1 colours together. The last trip through the
+; translated loop leaves the exact SI, AL, CX and flags, including wrap.
+rt_hle_dac_upload:
+	ifd	XWING_DAC_BATCH
+	tst.b	G_TF(a6)
+	bne.w	.dac_upload_original
+	cmp.w	#$9000,G_DS(a6)
+	bhi.w	.dac_upload_original
+	cmp.w	#2,d1
+	blo.w	.dac_upload_original
+	moveq	#0,d7
+	move.w	d1,d7
+	moveq	#0,d6
+	move.b	d0,d6
+	add.l	d7,d6
+	cmp.l	#256,d6
+	bhi.w	.dac_upload_original
+	moveq	#0,d6
+	move.w	a4,d6
+	mulu.w	#3,d7
+	add.l	d7,d6
+	cmp.l	#$10000,d6
+	bhi.w	.dac_upload_original
+	movem.l	d0-d2/a0-a1,-(sp)
+	move.l	d7,-(sp)
+	moveq	#0,d6
+	move.w	a4,d6
+	move.l	d6,-(sp)
+	moveq	#0,d6
+	move.b	d0,d6
+	move.l	d6,-(sp)
+	addq.b	#1,rt_irq_mask
+	jsr	rt_dac_upload
+	subq.b	#1,rt_irq_mask
+	lea	12(sp),sp
+	movem.l	(sp)+,d0-d2/a0-a1
+	subq.w	#1,d1
+	mulu.w	#3,d1
+	adda.w	d1,a4
+	moveq	#1,d1
+	move.w	#$3c9,d2
+	moveq	#1,d7
+	rts
+.dac_upload_original:
+	endif
+	moveq	#0,d7
 	rts
 
 ; HLE sfx_startup (annotations/hle.csv, sfx.c): the return of XWING.EXE's
