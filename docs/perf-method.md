@@ -727,6 +727,121 @@ nice -n 10 python3 tools/profile_report.py tmp/cuts-030/profile-2.bin tmp/cuts-0
     --entries tmp/cuts-030-image/gen --count FE_17917 --count FE_1791B --count FE_1791F --count FE_17923
 ```
 
+### Four slow intro shots
+
+The final DAC batch build at `bc5f8f4` adds 21.68 s across these four shots on
+the PAL 040 preset. The PAL 030 remains within 0.13 s of DOS in each shot.
+The table compares DOS intervals with the same final image on both named PAL
+presets with display phases enabled (MEASURED, one run per arm). The C2P
+bracket includes the dirty-row scan, conversion and row bookkeeping. Full
+screens count all picture conversions inside each shot, including intermediate
+conversions at the same copy ordinal.
+
+| Shot | DOS mean (ms) | Ready interval, 040 / 030 (ms) | Copy, 040 / 030 (ms/frame) | C2P, 040 / 030 (ms/matched frame) | Full screens / picture conversions |
+|---|---:|---:|---:|---:|---:|
+| Turkana patrol | 102.22 | 122.71 / 102.74 | 14.22 / 3.88 | 37.29 / 11.51 | 213 / 296 |
+| TIE attack | 102.23 | 133.71 / 101.90 | 11.89 / 3.38 | 39.50 / 11.73 | 263 / 264 |
+| Ackbar | 101.98 | 157.57 / 101.92 | 9.40 / 3.01 | 31.96 / 9.95 | 5 / 81 |
+| X-Wing launch | 51.25 | 75.71 / 50.92 | 2.81 / 1.00 | 14.63 / 4.44 | 3 / 144 |
+
+The 040 C2P bracket is 3.2–3.4 times the 030's. Both converted the same pixel
+area except in Ackbar, where the 040 converted 320 extra pixels out of 4.50M.
+Every matched ready frame was shown. Conversion started within 1 ms of ready
+on average and every queued frame in these four shots was shown on the next
+PAL field. Three to four picture conversions per shot repeated a copy ordinal.
+Both phase runs reached `m02i` and matched all 7,608 DOS copy sites and all 43
+DOS PCM payloads. Their six screen and DAC samples matched the original 040
+timing run byte for byte. The checkpoint in each of the four shots also
+matched DOS. The 040 requested one extra 7,853-byte block in the first dogfight,
+outside the measured shots. Two earlier PAL 040 phase runs with the cut
+observer recorded the same conversion counts and pixel areas in all four shots.
+
+The four shots held 260, 0, 0 and 0 ms respectively in the Amiga I/O window,
+as measured by the difference of its cumulative field counts at the shot's
+first and last matched copies. Turkana's I/O falls entirely in the interval
+ending at frame 981 (520 ms on the 040 and 110 ms on DOS).
+
+The production 040 accumulates 5.29 s of its 5.95 s Turkana gap after frame
+880 and 6.20 s of its 8.16 s TIE gap after frame 1315 (DERIVED by subtracting
+the matching DOS copy intervals). The three intervals ending at TIE frames
+1428–1430 add 0.80 s. Its last digital block request is at frame 1407 in
+both traces. In launch, the interval ending at frame 1802 is 380 ms
+against 51 ms on DOS. Even after dropping each shot's six largest excess
+intervals, its gap is 5.20, 6.89, 3.54 and 2.65 s respectively. The shot
+durations capture a sustained cost alongside the slowest frames.
+
+The PAL 040 shot-work run puts the clipped decoder at 39–42 ms per frame in
+Turkana and TIE attack and 25 ms in launch. In Ackbar the bridge background
+takes 33 ms, alongside 40 ms across the two sprite paths. The large C2P cost
+recurs in all four shots. The DOS pacing routine occupies 83–85 ms of its
+102 ms frames in three shots and 42 ms of the 51 ms launch frame. On the 040
+it occupies at most 6.5 ms and accounted for no measured picture conversions
+inside its bracket. The 040 reaches the pacing routine with most or all of
+the budget spent (DERIVED).
+
+| Shot | PIT routine, DOS / 040 | Clipped decode | Unclipped draw | Bridge background | Copy | C2P | Outside the brackets |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Turkana patrol | 84.78 / 4.46 | 39.15 | 0.71 | 0.00 | 14.24 | 37.03 | 27.18 |
+| TIE attack | 85.19 / 0.34 | 41.62 | 3.30 | 0.00 | 11.77 | 39.11 | 36.36 |
+| Ackbar | 82.78 / 0.08 | 27.07 | 13.39 | 32.99 | 9.41 | 32.78 | 42.43 |
+| X-Wing launch | 41.94 / 6.46 | 24.52 | 1.07 | 0.00 | 2.74 | 14.79 | 26.25 |
+
+MEASURED in ms per matched copy interval, one run per arm. The probe image
+reached `m02i` with the full copy stream and all six baseline screen and DAC
+samples. It matched the 43 DOS payloads and repeated the extra first-dogfight
+request seen in the display-phase arm. Its four shot durations differed from the
+production timing by 0.02, −0.34, 0.06 and 0.04 s in table order. The report
+discarded four inconsistent beam pairs in Ackbar and two in launch, all in
+the sprite brackets. Outside-bracket time includes other guest work, audio,
+I/O and diagnostic overhead.
+
+The final image's 100-field instruction profiles use the 030 MMU-off core.
+Shares are inclusive and local to the four sampling windows (MEASURED,
+`tools/profile_tree.py --frame FE_0E602`). The exact 040 MMU preset produces
+empty FS-UAE instruction traces. Measure its elapsed phases with the beam
+probes. The MMU-off profile run took 405.94 s and matched all 7,608 DOS copy
+sites and the six screen and DAC samples from the 040 timing run. The normal
+030 timing comparison uses the named preset with its MMU. The call tree
+separates the two sprite natives from the generated bridge background and
+identifies the shared palette copy and compare loops
+(`+06104` and `+062B6`), which operate on RGB triples.
+
+| After DOS frame | Sprite decode | Unclipped sprite draw | Bridge background `+17312` | `+06104` and `+062B6` | C2P |
+|---|---:|---:|---:|---:|---:|
+| Turkana 800 | 16.21% | 0.00% | 0.00% | 12.60% | 16.49% |
+| TIE attack 1400 | 25.86% | 8.23% | 0.00% | 10.70% | 13.85% |
+| Ackbar 1580 | 14.58% | 6.63% | 25.27% | 7.52% | 7.95% |
+| Launch 1810 | 28.92% | 1.40% | 0.00% | 16.16% | 11.02% |
+
+The two sprite paths and C2P are common targets. The bridge background is
+Ackbar's largest sampled routine. The launch still has the tightest DOS
+frame budget and has zero guest Sound Blaster submissions. The four local
+`sb_field` self shares are at most 0.06%. The TIE profile includes a sample
+request whose diagnostic payload hash alone used 1.40% of that window.
+In the next eight matched TIE frames after 1400, the clipped decoder wrote
+165,224 scratch bytes and 119,085 visible bytes over 48 calls. In launch
+frames 1811–1818 it wrote 185,513 scratch bytes and 190,875 visible bytes
+over 27 calls. All those calls completed natively (MEASURED,
+`tools/intro_copy_census.py --animation`).
+
+Use the full DOS timing trace for the ready and copy reports and the DOS cut
+trace from `tools/intro_cuts.py record` for the PIT brackets. The work observer
+uses the first copy return of each shot's first and last DOS frames as its
+boundaries. It brackets the two call sites each for the clipped decoder and
+unclipped draw, the bridge background's call at `+0F0E7..+0F0EC`, and pacing
+at `+0BA98..+0BAC3`. It reuses the beam stamps for compare-and-copy and
+conversion. The elapsed brackets include interrupt work that runs inside
+them. The report uses their union for the time outside those brackets.
+
+```sh
+nice -n 10 python3 tools/perf_film.py tmp/intro-shot-040 --scene intro-full --cpu 68040 \
+    --intro-shot-work ref/dosbox/runs/INTRO_CUTS/trace
+nice -n 10 python3 tools/intro_cuts.py shot-work ref/dosbox/runs/INTRO_CUTS/trace tmp/intro-shot-040
+nice -n 10 python3 tools/intro_display_phases.py ref/dosbox/runs/INTRO_RUN/trace tmp/intro-040-phases tmp/intro-030-phases
+nice -n 10 python3 tools/profile_tree.py tmp/intro-image/out/XWing.elf tmp/intro-030-profile/profile-2.bin \
+    --gen tmp/intro-image/gen --frame FE_0E602
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three

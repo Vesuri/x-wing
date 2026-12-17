@@ -209,6 +209,54 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          and the live fade and speech checks passed. The DAC, interpolation and
          loader measurements and the final speech offsets are in
          [perf-method](perf-method.md#wide-hangar-dac-and-loader-follow-up).
+      7. Close the four large in-shot gaps using the
+         [shot profiles](perf-method.md#four-slow-intro-shots). The 040 uses the
+         frame budget drawing and converting pixels. Preserve the guest pacing
+         thresholds and work in this order.
+         1. Price a shared C2P change on the exact 040 preset. Record the 32-pixel
+            groups changed by screen compare and the groups each back bitmap converts
+            across both bitmap ages. For TIE attack and late Turkana, pin and price
+            Kalms' `c2p1x1_8_c5_040` with reversed input against the current kernel.
+            Where the full-row marks cover unchanged groups, price tighter
+            marks with their tracking overhead included. Also price the narrow
+            rectangles from launch and Ackbar. Keep the conversion that reduces
+            ready-to-ready time and yields byte-identical planar output in `t-c2p-vga`,
+            its plants and matched captures of both bitmaps.
+         2. Take the shared clipped sprite decoder next. Count plain and coded rows,
+            literal and repeat runs, EMS refills and scratch/visible writes around the
+            third TIE laser cue at 1361 and frames 1401–1408 and 1428–1444, Turkana
+            881–1027 and launch 1802–1811.
+            Price a short-packet path that avoids the call to `copy` or `fill` where the
+            EMS page already covers the packet. Compare the existing scratch-to-visible
+            pass with emitting the clipped part of longer runs after validating all
+            controls in the row. Preserve scratch bytes, guard exits, and the resumes.
+            Price the unclipped draw separately in TIE attack using the same census.
+            Use `t-sprite-decode`, `t-sprite-draw` and their plants as applicable.
+         3. For Ackbar, prototype a guarded native for the clipped/mirrored bridge
+            background at `FRONTEND.OVL+17312`. Keep source and destination in host
+            pointers and compute the visible row span once. Exercise both axis
+            reversals, clipping, transparency and guest wrap/alias exits against the
+            original. Measure the bridge cost and all five digital cue offsets over
+            the shot, including the early cues at DOS frames 1603 and 1631.
+         4. Reprice the palette copy and compare (`FRONTEND.OVL+06104` and `+062B6`)
+            over the slower halves of Turkana and TIE attack and the launch burst after
+            the shared changes. If still material, prototype a loop that advances the
+            RGB triples by pointer and checks the index bounds once per span. Check
+            both copy directions, clipping, overlap and EMS mappings against the original.
+            Recheck Turkana's 260 ms of file I/O in the interval ending at frame 981,
+            and inspect the largest individual TIE gaps after the renderer work.
+         5. For launch, rerun frames 1741–1881 after each shared change and compare the
+            1802–1811 burst with the rest of the shot. If the 040 still misses the
+            51 ms DOS budget, bracket the next largest caller in that burst and test
+            its input shape before choosing another native. Use the hangar-prep shot
+            as the 103 ms control ahead of launch.
+         6. Alternate baseline and candidate full intro runs on `a1200-040`, then
+            repeat on `a1200-030`. Compare each shot's duration, median, p95 and
+            ready interval with DOS (about 102 ms per frame, 51 ms for launch).
+            Reach `m02i-intro-played` with all 7,608 copy sites, identical screen and
+            DAC checkpoints, all 43 DOS digital audio payloads in order and no added
+            picture-relative speech drift. Apply the affected original-game oracles
+            and plants, and host and Amiga replay for any guest routine change.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix

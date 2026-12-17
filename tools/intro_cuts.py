@@ -3,6 +3,7 @@
 
   intro_cuts.py record NAME
   intro_cuts.py report DOS_TRACE [AMIGA_DIR ...]
+  intro_cuts.py shot-work DOS_TRACE AMIGA_DIR ...
   intro_cuts.py files DOS_TRACE FRAME [--events]
   intro_cuts.py dac-record DOS_TRACE NAME
   intro_cuts.py dac-report DAC_TRACE AMIGA_DIR ...
@@ -57,6 +58,25 @@ DAC_OUT = next(i for i, (_, _, name) in enumerate(POINTS) if name == 'dac_out')
 PLATFORM_POINTS = tuple(f'{name}_{edge}'
                         for name in ('display_drain', 'io_handoff', 'os_window', 'raw_file')
                         for edge in ('in', 'out'))
+
+SHOT_FRAMES = ((734, 1027), (1185, 1445), (1563, 1639), (1741, 1881))
+SHOT_SPANS = (
+    ('pit_wait', 0x0BA98, 0x0BAC3),
+    ('sprite_draw_a', 0x0EB2C, 0x0EB31),
+    ('sprite_decode_a', 0x0EB62, 0x0EB67),
+    ('sprite_draw_b', 0x0EC37, 0x0EC3C),
+    ('sprite_decode_b', 0x0EC97, 0x0EC9C),
+    ('mirror_draw', 0x0F0E7, 0x0F0EC),
+)
+SHOT_POINTS = tuple((intro.FRONTEND, address, f'{name}_{edge}')
+                    for name, start, end in SHOT_SPANS
+                    for address, edge in ((start, 'in'), (end, 'out')))
+
+
+def shot_bounds(dos):
+    """Copy counts at the first return of the first and last frames."""
+    anchors = intro.anchors(dos)
+    return [(anchors[first - 1] + 1, anchors[last - 1] + 1) for first, last in SHOT_FRAMES]
 
 
 def read_dos(trace):
@@ -306,6 +326,68 @@ def report(trace, directories):
                         converted_pixels=pixels, queue_to_show_ms=(displayed - queued) * 20)
 
 
+def report_shot_work(trace, directories):
+    dos, dos_probes = read_dos(trace)
+    ranges = shot_bounds(dos)
+    for (first, last), (lo, hi) in zip(SHOT_FRAMES, ranges):
+        begin, end = dos[lo - 1].ms, dos[hi - 1].ms
+        pit = [(row['name'], float(row['ms']) - begin) for row in dos_probes
+               if row['name'] in ('pit_wait_in', 'pit_wait_out') and begin <= float(row['ms']) <= end]
+        counts, _, spans = summarize(pit, end - begin)
+        if counts['pit_wait'] != last - first:
+            raise ValueError(f'{trace}: incomplete PIT probes in {intro.SCENES[first]}')
+        print(json.dumps(dict(arm='DOS', scene=intro.SCENES[first], intervals=last-first,
+                              elapsed_ms=round(end-begin, 3), pit_wait_ms=round(
+                                  sum(b-a for a, b in spans['pit_wait']), 3))), flush=True)
+
+    names = tuple(name for _, _, name in SHOT_POINTS) + PLATFORM_POINTS
+    for directory in directories:
+        _, amiga, _, _, _ = intro.read_amiga(directory)
+        intro.check_sequence(dos, amiga)
+        copies = intro.records(directory, 'copies', '>IIIIHH', len(amiga))
+        log = (directory / 'gdb.log').read_text()
+        endpoints = re.findall(r'^INTRO_PHASES (\d+)\nINTRO_CUTS (\d+)$', log, re.M)
+        if len(endpoints) != 1:
+            raise ValueError(f'{directory}: missing unique shot-work endpoint')
+        n_conversions, n_events = map(int, endpoints[0])
+        conversions = intro.records(directory, 'conversions', '>IIIIII', n_conversions)
+        events = intro.records(directory, 'cuts', '>IIII', n_events)
+        if any(tag >= len(names) or not any(lo <= copy < hi for lo, hi in ranges)
+               for copy, _, _, tag in events):
+            raise ValueError(f'{directory}: unexpected shot-work event')
+        for (first, last), (lo, hi) in zip(SHOT_FRAMES, ranges):
+            start, end = copies[lo - 1][2:4], copies[hi - 1][2:4]
+            elapsed_ms = intro.beam_clocks(*start, *end) / 3546.895
+            clocks = ((names[tag], intro.beam_clocks(*start, f, b) / 3546.895)
+                      for copy, f, b, tag in events if lo <= copy < hi and tag < len(SHOT_POINTS))
+            counts, rejects, spans = summarize(clocks, elapsed_ms, beam=True)
+            decode = spans['sprite_decode_a'] + spans['sprite_decode_b']
+            draw = spans['sprite_draw_a'] + spans['sprite_draw_b']
+            if counts['pit_wait'] != last - first or not decode or (first == 1563 and not spans['mirror_draw']):
+                raise ValueError(f'{directory}: missing pacing or draw probes in {intro.SCENES[first]}')
+            converted, pixels = within_cut(conversions, start, end)
+            copy_spans, bad_copies = [], 0
+            for f0, b0, f1, b1, _, _ in copies[lo:hi]:
+                try:
+                    begin = intro.beam_clocks(*start, f0, b0) / 3546.895
+                    finish = begin + intro.beam_clocks(f0, b0, f1, b1) / 3546.895
+                except ValueError:
+                    bad_copies += 1
+                    continue
+                copy_spans.append((begin, finish))
+            measured = dict(pit_wait=spans['pit_wait'], sprite_decode=decode, sprite_draw=draw,
+                            mirror_draw=spans['mirror_draw'], copy=copy_spans, conversion=converted)
+            covered = covered_ms([p for group in measured.values() for p in group], 0, elapsed_ms)
+            print(json.dumps(dict(arm=directory.name, scene=intro.SCENES[first], intervals=last-first,
+                                  elapsed_ms=round(elapsed_ms, 3),
+                                  spans_ms={k: round(sum(b-a for a, b in v), 3) for k, v in measured.items()},
+                                  counts={k: len(v) for k, v in measured.items()},
+                                  rejected_brackets=dict(rejects, copy=bad_copies), converted_pixels=pixels,
+                                  conversion_inside_wait_ms=round(sum(covered_ms(converted, a, b)
+                                                                     for a, b in spans['pit_wait']), 3),
+                                  outside_brackets_ms=round(elapsed_ms-covered, 3))), flush=True)
+
+
 def files(trace, frame, csv_output):
     dos, probes = read_dos(trace)
     cut = intro.anchors(dos)[frame - 1]
@@ -372,6 +454,9 @@ def main():
     check = sub.add_parser('report')
     check.add_argument('dos', type=Path)
     check.add_argument('amiga', type=Path, nargs='*')
+    shots = sub.add_parser('shot-work')
+    shots.add_argument('dos', type=Path)
+    shots.add_argument('amiga', type=Path, nargs='+')
     census = sub.add_parser('files')
     census.add_argument('dos', type=Path)
     census.add_argument('frame', type=int, choices=FRAMES)
@@ -386,6 +471,8 @@ def main():
             return record_dac(args.dos, args.name)
         elif args.command == 'dac-report':
             report_dac(args.dos, args.amiga)
+        elif args.command == 'shot-work':
+            report_shot_work(args.dos, args.amiga)
         else:
             report(args.dos, args.amiga)
     except (ValueError, OSError) as error:

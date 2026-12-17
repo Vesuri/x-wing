@@ -66,6 +66,7 @@ screens. --intro-image DIR builds or reuses an isolated diagnostic image.
 --intro-handoff DOS_TRACE checks music and the copy-protection handoff. Use
 --intro-skip-at FIELD to also test pressing Enter during the credits.
 --intro-phases dumps frame readiness and display conversion stamps.
+--intro-shot-work DOS_TRACE adds draw and PIT-pacing brackets over the four slow shots.
 Use tools/frame_interval.py --intro --amiga OUT to compare the traces.
 
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
@@ -324,6 +325,7 @@ def main() -> int:
     ap.add_argument("--intro-profile", action="store_true", help="capture intro profiles on the 030 without MMU")
     ap.add_argument("--intro-phases", action="store_true", help="record intro frame readiness and conversion spans")
     ap.add_argument("--intro-cuts", type=Path, help="record scene cut brackets using the DOS cut trace for anchors")
+    ap.add_argument("--intro-shot-work", type=Path, help="record draw and pacing brackets in the four slow intro shots")
     ap.add_argument("--intro-credits", type=Path, help="profile credits frames anchored to a full DOS intro trace")
     ap.add_argument("--intro-handoff", type=Path, help="check the credits music and copy-protection handoff")
     ap.add_argument("--intro-skip-at", type=int, help="press Enter on this field of a handoff run")
@@ -339,6 +341,8 @@ def main() -> int:
             ap.error("--cpu-frequency must be positive and is a separate control from --mmu-off")
         if args.intro_profile and (args.cpu != "68030" or not args.mmu_off or args.no_profile):
             ap.error("--intro-profile requires --cpu 68030 --mmu-off and enables profiling")
+        if args.intro_shot_work and any((args.intro_cuts, args.intro_profile, args.intro_credits, args.intro_handoff)):
+            ap.error("--intro-shot-work uses its own DOS anchors and phase probes")
         if args.intro_credits and (not args.intro_profile or args.intro_cuts):
             ap.error("--intro-credits requires --intro-profile and its own anchors")
         if args.intro_handoff and (args.intro_cuts or args.intro_profile):
@@ -352,7 +356,7 @@ def main() -> int:
             return capture(args, check_emulator(), share())
         except ValueError as error:
             sys.exit(str(error))
-    if any((args.intro_image, args.intro_profile, args.intro_phases, args.intro_cuts,
+    if any((args.intro_image, args.intro_profile, args.intro_phases, args.intro_cuts, args.intro_shot_work,
             args.intro_credits, args.intro_handoff, args.intro_skip_at is not None,
             args.mmu_off, args.cpu_frequency is not None)):
         ap.error("intro timing controls require --scene intro-full")

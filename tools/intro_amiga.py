@@ -20,23 +20,25 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def image(directory, cuts=(), marks_only=False):
+def image(directory, cuts=(), marks_only=False, shot_work=False):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
     cut_header = directory / 'intro_cuts.h'
-    dac_probe = f'#define INTRO_DAC_OUT {intro_cuts.DAC_OUT}u\n'
+    dac_probe = f'#define INTRO_DAC_OUT {intro_cuts.DAC_OUT if not shot_work else 0xffffffff}u\n'
+    points_for_cuts = intro_cuts.SHOT_POINTS if shot_work else intro_cuts.POINTS
     cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
     if marks_only:
         cut_text += '#define XWING_INTRO_CUT_PROFILE\n'
     elif cuts:
-        cut_text += f'#define INTRO_WIDE_HANGAR {intro_cuts.FRAMES.index(intro_cuts.WIDE_HANGAR)}u\n'
-        cut_text += f'#define INTRO_DETAIL_FIRST {intro_cuts.DETAIL_FIRST}u\n'
-        cut_text += f'#define INTRO_DETAIL_END {intro_cuts.DETAIL_END}u\n'
+        wide_hangar = 0xffffffff if shot_work else intro_cuts.FRAMES.index(intro_cuts.WIDE_HANGAR)
+        cut_text += f'#define INTRO_WIDE_HANGAR {wide_hangar}u\n'
+        cut_text += f'#define INTRO_DETAIL_FIRST {len(points_for_cuts) if shot_work else intro_cuts.DETAIL_FIRST}u\n'
+        cut_text += f'#define INTRO_DETAIL_END {len(points_for_cuts) if shot_work else intro_cuts.DETAIL_END}u\n'
         cut_text += dac_probe
         cut_text += ''.join(f'/* {module}+{address:05x} {name} */\n'
-                            for module, address, name in intro_cuts.POINTS)
+                            for module, address, name in points_for_cuts)
         cut_text += ''.join(f'#define INTRO_{name.upper()} {i}u\n'
-                            for i, name in enumerate(intro_cuts.PLATFORM_POINTS, len(intro_cuts.POINTS)))
+                            for i, name in enumerate(intro_cuts.PLATFORM_POINTS, len(points_for_cuts)))
     if directory.exists():
         if not stamp.is_file() or json.loads(stamp.read_text()) != [sha(f) for f in files]:
             raise ValueError(f'{directory}: incomplete or changed intro image')
@@ -53,7 +55,7 @@ def image(directory, cuts=(), marks_only=False):
     if cuts:
         cut_header.write_text(cut_text)
         if not marks_only:
-            points.update({(module, address): i for i, (module, address, _) in enumerate(intro_cuts.POINTS, 4)})
+            points.update({(module, address): i for i, (module, address, _) in enumerate(points_for_cuts, 4)})
     gen.generate(directory / 'gen', program=emit.Program(diagnostic_hooks=points))
     calls = ', '.join(str(ordinal) for _, ordinal, _, _ in intro.SHOTS)
     (directory / 'intro_shots.h').write_text(f'static const uint32_t intro_shot_calls[] = {{{calls}}};\n')
@@ -79,6 +81,9 @@ def capture(args, emulator, shared):
     out.mkdir(parents=True)
     cuts = intro_cuts.bounds(args.intro_cuts) if args.intro_cuts else ()
     frames = intro_cuts.FRAMES if cuts else tuple(shot[0] for shot in intro.SHOTS)
+    if args.intro_shot_work:
+        dos, _ = intro_cuts.read_dos(args.intro_shot_work)
+        cuts = tuple(i for lo, hi in intro_cuts.shot_bounds(dos) for i in range(lo, hi))
     if args.intro_credits or args.intro_handoff:
         _, dos, _ = intro.read_dos(args.intro_credits or args.intro_handoff)
         anchors = intro.anchors(dos)
@@ -86,7 +91,7 @@ def capture(args, emulator, shared):
         cuts = tuple(anchors[frame] for frame in frames)
     cut_profile = bool(cuts and args.intro_profile)
     cut_trace = bool(cuts and not (cut_profile or args.intro_handoff))
-    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff))
+    exe, elf = image(image_dir, cuts, cut_profile or bool(args.intro_handoff), bool(args.intro_shot_work))
     if args.intro_phases or cut_trace:
         symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
         if not re.search(r'\bintro_conversion_count$', symbols, re.M):
@@ -121,7 +126,7 @@ end'''
   end
   dump binary memory {relative}/cuts.bin &intro_cuts &intro_cuts[intro_cut_count]
   printf "INTRO_CUTS %u\\n", intro_cut_count'''
-        if re.search(r'\bintro_dac_steps$', symbols, re.M):
+        if not args.intro_shot_work and re.search(r'\bintro_dac_steps$', symbols, re.M):
             phases += f'''
   dump binary memory {relative}/dac-uploads.bin &intro_dac_steps[0][0] &intro_dac_steps[0][intro_dac_count[0]]
   dump binary memory {relative}/dac-shown.bin &intro_dac_steps[1][0] &intro_dac_steps[1][intro_dac_count[1]]
@@ -164,7 +169,7 @@ end'''
     if args.intro_handoff and not any(line.startswith('CREDITS_HANDOFF ') for line in lines):
         raise ValueError(f'{out}: credits did not reach copy protection')
     _, copies, _, _, _ = intro.read_amiga(out, allow_prefix=skip)
-    if args.intro_handoff or args.intro_credits:
+    if args.intro_handoff or args.intro_credits or args.intro_shot_work:
         intro.check_sequence(dos[:len(copies)] if skip else dos, copies)
     metadata = dict(setup=setup, extra=extra, fs_uae=emulator, image=sha(exe), profile=args.intro_profile)
     (out / 'intro.json').write_text(json.dumps(metadata, indent=2) + '\n')
