@@ -1267,6 +1267,60 @@ digital audio requests include 19 blocks from 16 spoken clips, ending with
 `redtwo` at frame 2059. The late requests at 1930, 1979 and 2075 and the
 final digital audio request at 2120 are effects.
 
+MEASURED on `a1200-040`, with two runs per build. The original reaches
+`m02i` 361.447 s after the first logo copy. The PAL 040 took 399.78 and
+399.18 s on the baseline and 387.38 and 386.98 s on the candidate. Each
+pair saved 12.2–12.4 s and left launch about two seconds behind DOS.
+
+| Shot | DOS duration (s) | 040 duration, baseline → candidate (s) | 040 median / p95, baseline → candidate (ms) | 040 mean ready interval, baseline → candidate (ms) |
+|---|---:|---:|---:|---:|
+| Turkana patrol | 29.95 | 35.86–35.88 → 33.02–33.14 | 120 / 160 → 100 / 140 | 122.63–122.76 → 112.97–113.32 |
+| TIE attack | 26.58 | 34.16–34.88 → 30.10 | 120 / 200–220 → 100 / 160 | 131.70–134.36 → 115.89–116.01 |
+| Ackbar | 7.75 | 11.94–11.96 → 9.52–9.54 | 160 / 200 → 120 / 160 | 157.19–157.63 → 125.33–125.52 |
+| Hangar prep | 10.23 | 10.28–10.30 → 10.22 | 100 / 120 → 100 / 120 | 102.89–103.08 → 102.23–102.29 |
+| X-Wing launch | 7.175 | 10.54–10.56 → 9.20–9.22 | 80 / 100 → 60 / 80 | 75.43–75.50 → 65.77–65.83 |
+| Rolling credits | 121.36 | 120.64–120.78 → 120.68–120.76 | 100 / 120 → 100 / 120 | 101.89–102.02 → 101.90–101.98 |
+
+DOS copy intervals for these shots have medians of 103 ms and p95 near
+106 ms. Launch has a 51.49 ms median and 54.92 ms p95. Its mean is
+51.25 ms, and the other five shots average 101.98–102.33 ms.
+
+Both 040 candidate runs kept all 19 spoken blocks within the baseline range
+of absolute DOS-relative offsets or closer to zero. The second block of
+`ackbar2` at frame 1603 moved from 324 ms early to 124–144 ms early.
+The second block of `ackbar3` at 1631 moved from 653–673 ms early to
+273–373 ms early. The final speech block moved from 76–96 ms late to
+36–56 ms late. Both 040 baseline runs also submitted an extra dogfight
+effect. Each 040 candidate run submitted exactly the 43 DOS requests.
+
+MEASURED on `a1200-030`, also with two runs per build. The full intro took
+370.04 and 369.96 s on the baseline and 369.06 and 369.10 s on the
+candidate. Both candidate runs kept the four target shots within 0.16 s
+of DOS. The median and p95 held at 100 and 120 ms in the table below,
+with 60 ms for both in launch.
+
+| Shot | 030 duration, baseline → candidate (s) | 030 mean ready interval, baseline → candidate (ms) |
+|---|---:|---:|
+| Turkana patrol | 30.04–30.06 → 30.00–30.02 | 102.69–102.74 → 102.59–102.62 |
+| TIE attack | 26.46 → 26.42 | 101.88–101.92 → 101.75–101.79 |
+| Ackbar | 7.74 → 7.72–7.74 | 101.79–101.80 → 101.89–102.14 |
+| Hangar prep | 10.16–10.22 → 10.18 | 101.88–102.34 → 101.86–101.89 |
+| X-Wing launch | 7.10–7.12 → 7.12–7.14 | 50.87–50.99 → 50.89–51.01 |
+| Rolling credits | 120.76–120.88 → 120.60–120.66 | 101.99–102.08 → 101.86–101.89 |
+
+The 030 candidate's absolute speech offsets stayed within the 030 baseline
+range or moved closer to DOS at all 19 starts. Within either 030 pair each
+change was zero or one PAL field. The final speech block stayed 16 ms late
+in all four 030 runs. Every 030 run submitted exactly the 43 DOS requests.
+
+All eight runs reached `m02i`, matched the 7,608 DOS copy sites in order
+and yielded the same six screen and DAC checkpoints. Five pixel checkpoints
+and all six DAC checkpoints matched DOS. The pixel difference is at the
+hangar-prep checkpoint, frame 1690. The original-game sprite decode, sprite
+draw, mirror span and palette span oracles passed 168, 108, 96 and 58
+comparisons respectively. Their sabotage checks and the compute-contract,
+IRQ-row and poll-set checks and plants also passed.
+
 From the candidate checkout, build the baseline in a separate worktree.
 Use a new directory for each capture.
 

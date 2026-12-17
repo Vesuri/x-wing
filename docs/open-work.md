@@ -236,13 +236,12 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             four- to eight-byte packets in the existing clipped decoder. Keep
             the scratch bytes and EMS-boundary behavior covered by
             `t-sprite-decode` and `t-sab-sprite-decode`.
-         - **7.6** Alternate baseline and candidate full intro runs on `a1200-040`, then
-            repeat on `a1200-030`. Compare each shot's duration, median, p95 and
-            ready interval with DOS (about 102 ms per frame, 51 ms for launch).
-            Reach `m02i-intro-played` with all 7,608 copy sites, identical screen and
-            DAC checkpoints, all 43 DOS digital audio payloads in order and no added
-            picture-relative speech drift. Apply the affected original-game oracles
-            and plants, and host and Amiga replay for any guest routine change.
+         - **7.6** Verify host lockstep and deterministic Amiga replay through
+            `m02i-intro-played` with the poll set from the palette-span build.
+            The [alternating PAL runs](perf-method.md#full-intro-comparison-on-both-pal-presets)
+            verified the timing, 7,608 copy sites, screen and DAC checkpoints,
+            all 43 DOS PCM starts and the speech offsets. The affected oracles
+            and plants passed.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
