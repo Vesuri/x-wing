@@ -34,6 +34,7 @@ public:
     void endIO();
 
     void setPalette(const uint8_t* dac);
+    void setPaletteNext(const uint8_t* dac);
     void present(const uint8_t* window, const struct plat_rect* rects, int32_t n);
 
     // The display and I/O windows (set by the constructor); the VERTB
@@ -48,8 +49,9 @@ private:
     void restoreVectors();
     uint16_t restoreStatus() const;
 
-    uint16_t beginDisplayUpdate();
-    void finishDisplayUpdate(uint16_t back);
+    uint16_t beginDisplayUpdate(bool picture, uint16_t& pixels);
+    uint32_t convertRows(uint16_t pixels);
+    void finishDisplayUpdate(uint16_t back, uint16_t pixels, bool picture);
     uint32_t buildPalette(uint16_t back);
     DisplayState* display;
     struct View* oldActiView;

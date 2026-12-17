@@ -55,6 +55,8 @@ struct plat_rect { uint16_t x0, y0, x1, y1; };
 void plat_present(const uint8_t *window, const struct plat_rect *rects, int32_t n);
 /* The DAC changed (256 x 6-bit R, G, B). */
 void plat_palette(const uint8_t *dac);
+/* Apply this DAC with the immediately following plat_present. */
+void plat_palette_next(const uint8_t *dac);
 /* VGA input status 1 (port 3DAh) now: bit 3 vertical retrace, bit 0 display
  * disabled (the host replays the reference's reads, trace/retrace.csv). */
 uint8_t plat_vga_status(void);

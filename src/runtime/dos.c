@@ -365,6 +365,20 @@ static void close_file(void)
     set_cf(0);
 }
 
+/* The DOS buffer is forward, the guest span reversed. Copy by swapped longs
+ * as in Wing Commander 2, then handle the final one to three bytes. */
+static void read_reversed(uint8_t *end, const uint8_t *src, uint32_t n)
+{
+    for (; n >= 4; n -= 4, src += 4) {
+        uint32_t word = __builtin_bswap32(*(const rt_u32 *)src);
+        end -= 4;
+        __asm__("move.l %1,%0" : "=m"(*(rt_u32 *)end) : "d"(word));
+    }
+    while (n--) {
+        *--end = *src++;
+    }
+}
+
 static void read_file(void)
 {
     int32_t f = file_of(rt_r.bx);
@@ -381,7 +395,7 @@ static void read_file(void)
     file_action[sft] = FILE_READ;
     /* Through a buffer: a short read (end of file) must leave the rest of the
      * reversed span untouched. */
-    static uint8_t buf[0x1000];
+    static uint8_t buf[0x1000] __attribute__((aligned(4)));
     uint32_t got = 0, want;
     int32_t n;
     do {
@@ -391,10 +405,8 @@ static void read_file(void)
             fail(5);
             return;
         }
-        uint8_t *d = rt_span(a + got, 1);
-        rt_wrote(a + got, (uint32_t)n);
-        for (int32_t k = 0; k < n; ++k) {
-            *d-- = buf[k];
+        if (n) {
+            read_reversed(rt_span_w(a + got, (uint32_t)n) + n, buf, (uint32_t)n);
         }
         got += (uint32_t)n;
     } while ((uint32_t)n == want && got < rt_r.cx);

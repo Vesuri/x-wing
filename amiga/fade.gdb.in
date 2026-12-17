@@ -23,9 +23,7 @@ commands
   printf "XWING_FADE_EXIT\n"
   quit 1
 end
-break plat_palette
-commands
-  silent
+define track_palette
   set $p = *(unsigned char **)($sp+4)
   set $m = 0
   set $k = 0
@@ -40,6 +38,17 @@ commands
   if $m < 63
     set $dim = 1
   end
+end
+break plat_palette
+commands
+  silent
+  track_palette
+  continue
+end
+break plat_palette_next
+commands
+  silent
+  track_palette
   continue
 end
 break plat_present

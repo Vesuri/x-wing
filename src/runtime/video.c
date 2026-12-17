@@ -155,12 +155,13 @@ void rt_video_publish(void)
     rt_stop("graphics driver return", 0, 0);
 }
 
-static void palette(void)
+static void palette(int with_frame)
 {
     dac_free = dac_held = 0;
     if (dac_changed) {
         dac_changed = 0;
-        plat_palette(rt_dac);
+        if (with_frame) plat_palette_next(rt_dac);
+        else plat_palette(rt_dac);
     }
 }
 
@@ -213,7 +214,6 @@ static void vram_all(void)
 static void present(void)
 {
     int32_t n = 0;
-    palette();
     if (rt_vram_ds_on) {
         vram_all();
     }
@@ -244,7 +244,9 @@ static void present(void)
     }
     ready = 0;
     rt_present_due = 0;
-    if (n && rd8(BDA_MODE) == 0x13) {
+    int with_frame = n && rd8(BDA_MODE) == 0x13;
+    palette(with_frame);
+    if (with_frame) {
         /* The window as it is: guest memory is reversed (runtime.h), pixel o
          * at the window's first pixel's host address minus o. */
         plat_present(rt_span(0xa0000, 320u * 200u) + 320u * 200u - 1u, rects, n);
@@ -272,13 +274,13 @@ void rt_video_refresh(void)
     if (rt_vram_bottom && (ready || !framed())) {
         present();
     } else if (!rt_vram_bottom || !framed()) {
-        palette();
+        palette(0);
 #ifndef XWING_PLANT_FADE      /* the fades' plant (make t-sab-amiga-fade) */
     } else if (dac_held) {
         dac_held = 0;               /* the frame held back: the DAC set before its rows */
         plat_palette(dac_kept);
     } else if (dac_free) {
-        palette();                  /* no DAC write since its rows became pending */
+        palette(0);                 /* no DAC write since its rows became pending */
 #endif
     }
 }
@@ -299,7 +301,7 @@ void rt_video_frame(void)
             ready = 1;
         }
     } else if (rt_present_due) {
-        palette();
+        palette(0);
     }
     set_busy(0);
 }
@@ -317,7 +319,7 @@ void rt_video_flush(void)
     if (rt_vram_bottom) {
         present();
     } else {
-        palette();
+        palette(0);
     }
     set_busy(0);
 }

@@ -428,7 +428,7 @@ void XWing::verticalBlank()
         amiga_display_line = beamLine();
         if (amiga_display_line >= 16) ++amiga_display_late;
         Enable();
-        amiga_bitmap = display->bm[next];
+        amiga_bitmap = display->bm[display->queue.bitmap[next]];
         for (unsigned k = 0; k < 1 + 256 * 3 + 1; ++k) {
             amiga_colours[k] = display->colours[next][k];
         }
@@ -511,8 +511,7 @@ void XWing::endIO()
     Enable();
 }
 
-// A complete palette is built only in the withdrawn back list. Palette-only
-// updates also bring that bitmap up to date before queuing its handoff.
+// A complete palette is built only in the withdrawn back list.
 // The first build of a list writes all its palette moves; later ones rewrite
 // only the entries whose DAC bytes changed since that list's last build.
 uint32_t XWing::buildPalette(uint16_t back)
@@ -541,17 +540,24 @@ uint32_t XWing::buildPalette(uint16_t back)
     return end;
 }
 
-uint16_t XWing::beginDisplayUpdate()
+uint16_t XWing::beginDisplayUpdate(bool picture, uint16_t& pixels)
 {
     Disable();
-    uint16_t back = display->queue.begin();
+    uint16_t back = display->queue.begin(picture, pixels);
     Enable();
     return back;
 }
 
 void XWing::setPalette(const uint8_t* dac)
 {
-    uint16_t back = beginDisplayUpdate();
+    uint16_t pixels;
+    uint16_t back = beginDisplayUpdate(false, pixels);
+    setPaletteNext(dac);
+    finishDisplayUpdate(back, pixels, false);
+}
+
+void XWing::setPaletteNext(const uint8_t* dac)
+{
     // A write of the levels already held leaves both lists' palettes valid.
     bool changed = false;
     for (unsigned k = 0; k < 768; ++k) {
@@ -564,7 +570,6 @@ void XWing::setPalette(const uint8_t* dac)
         display->paletteValid[0] = false;
         display->paletteValid[1] = false;
     }
-    finishDisplayUpdate(back);
 }
 
 // Kalms' c2p1x1_8_c5_030_2 converting straight from the guest's VGA window
@@ -573,52 +578,62 @@ void XWing::setPalette(const uint8_t* dac)
 extern "C" void c2p_vga_030(const uint8_t* top, uint8_t* destination, uint32_t width,
                             uint32_t rows);
 
-void XWing::finishDisplayUpdate(uint16_t back)
+uint32_t XWing::convertRows(uint16_t pixels)
 {
-#ifdef XWING_INTRO_TIMING
     uint32_t converted = 0;
-    intro_convert_begin();
-#endif
     // Each bitmap remembers changes since its own last conversion, including
     // updates that were replaced before a VBI. Bounds originate in guest
     // painter stores; no framebuffer comparison discovers dirty pixels.
     for (uint16_t y = 0; y < SCREEN_HEIGHT;) {
-        DisplayQueue::Row r = display->queue.rows[back][y];
+        DisplayQueue::Row r = display->queue.rows[pixels][y];
         if (!r.hi) { ++y; continue; }
         // A run of rows with the same columns is one conversion.
         uint16_t end = y + 1;
-        while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == r.lo &&
-               display->queue.rows[back][end].hi == r.hi) ++end;
+        while (end < SCREEN_HEIGHT && display->queue.rows[pixels][end].lo == r.lo &&
+               display->queue.rows[pixels][end].hi == r.hi) ++end;
 #ifdef XWING_INTRO_TIMING
         converted += (r.hi - r.lo) * (end - y);
 #endif
         c2p_vga_030(display->window - (y * SCREEN_WIDTH + r.lo) + 1,
-                    display->screen[back] + y * (SCREEN_WIDTH / 8) + r.lo / 8, r.hi - r.lo,
+                    display->screen[pixels] + y * (SCREEN_WIDTH / 8) + r.lo / 8, r.hi - r.lo,
                     end - y);
-        for (; y < end; ++y) display->queue.clear(back, y);
+        for (; y < end; ++y) display->queue.clear(pixels, y);
     }
+    return converted;
+}
+
+void XWing::finishDisplayUpdate(uint16_t back, uint16_t pixels, bool picture)
+{
 #ifdef XWING_INTRO_TIMING
-    intro_convert_end(converted);
+    intro_convert_begin();
+    intro_convert_end(picture ? convertRows(pixels) : 0);
+#else
+    if (picture) convertRows(pixels);
 #endif
+    if (display->queue.bitmap[back] != pixels) {
+        uint32_t at = display->paletteIndex - SCREEN_PLANES * 2;
+        display->list[back]->showBitmap(at, *display->bitmap[pixels]);
+    }
     if (!display->paletteValid[back]) {
         buildPalette(back);
     }
     Disable();
     display->queuedSerial = ++display->serial;
-    display->queue.queue(back);
+    display->queue.queue(back, pixels);
     amiga_display_queued(display->queuedSerial);
     Enable();
 }
 
 void XWing::present(const uint8_t* window, const struct plat_rect* rects, int32_t n)
 {
-    uint16_t back = beginDisplayUpdate();
+    uint16_t pixels;
+    uint16_t back = beginDisplayUpdate(true, pixels);
     display->window = window;
     for (int32_t k = 0; k < n; ++k) {
         const struct plat_rect* r = &rects[k];
         display->queue.mark(r->x0, r->y0, r->x1, r->y1);
     }
-    finishDisplayUpdate(back);
+    finishDisplayUpdate(back, pixels, true);
 }
 
 extern "C" volatile uint32_t amiga_presents;
@@ -635,6 +650,11 @@ extern "C" void plat_palette(const uint8_t* dac)
     if (XWing::application) {
         XWing::application->setPalette(dac);
     }
+}
+
+extern "C" void plat_palette_next(const uint8_t* dac)
+{
+    if (XWing::application) XWing::application->setPaletteNext(dac);
 }
 
 extern "C" void amiga_io_begin(void)

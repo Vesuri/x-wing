@@ -21,6 +21,7 @@
 	xdef	plat_mouse
 	xdef	plat_present
 	xdef	plat_palette
+	xdef	plat_palette_next
 	xdef	plat_service
 	xdef	plat_vga_status
 	xdef	plat_dsp_status
@@ -77,6 +78,8 @@ plat_mouse:	nop
 plat_present:	nop
 	rts
 plat_palette:	nop
+	rts
+plat_palette_next:	nop
 	rts
 plat_service:	nop
 	rts

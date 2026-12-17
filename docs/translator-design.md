@@ -607,17 +607,16 @@ handler reads: sync for the declared span).
   adapted to read the guest's reversed VGA window in place (`c2p_vga_030.s`,
   no copy of the frame), one call per run of rows with the same columns, into
   the inactive bitmap. Both bitmaps retain dirty rows since their own last
-  conversion. A pending frame is withdrawn before reuse; updates can
-  coalesce without waiting. Each bitmap has a complete
-  copper list and palette. VERTB switches lists before input, only at beam
+  conversion. A pending frame is withdrawn before its bitmap is reused.
+  A palette-only update uses the most recent complete bitmap and patches
+  the inactive Copper list with its pointers. A palette produced with ready
+  pixels goes into that picture's list. VERTB switches lists before input, only at beam
   lines below 8; a late VBI defers the handoff. `amiga_bitmap` and
   `amiga_colours` describe the handed-off frame. Checked by the host run
   (every guest A0000h store lies in the next present's rectangles; sabotage
-  `vram`), `tests/test_display_queue.py` (inheritance and queue races; production
-  `video.c` with the field task interrupting driver calls, presents and video BIOS
-  calls, the cap's once-per-field return and lifted hold, plants), and
-  `amiga/display_audit.sh` (40 handoffs against published guest snapshots
-  and DAC, no conversion into the shown bitmap, zero late handoffs).
+  `vram`), `tests/test_display_queue.py` (bitmap selection and dirty-row
+  inheritance through picture and palette replacements), and the live fade
+  and handoff probes in [perf-method](perf-method.md#wide-hangar-dac-and-loader-follow-up).
 - Interrupts (D8; irq-plan (SWOTL `docs/irq-plan.md`)): poll points (`build/gen/poll-points.csv`,
   `module,offset,kind`, all block leaders, so live flags are in the state block) are the
   I8 sync points (`irq.Proof.sync_points`: `access` footprint accesses and `int` sites
