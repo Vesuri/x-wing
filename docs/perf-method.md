@@ -385,6 +385,115 @@ contract, code-write and IRQ-row controls and their plants passed. Both
 images used identical generated poll sets. The production 040 image started 45
 Sound Blaster blocks by `m02i` and completed 32 by the speech test's last probe.
 
+### Intro scene cuts
+
+Record the same guest-PC brackets on the pinned `FASTYES.CFG` DOS run and the
+PAL 040. Use a fresh image and output directory for each build. The 030
+instruction-profile image marks the same cuts and fits the preset's Fast RAM.
+
+```sh
+nice -n 10 python3 tools/intro_cuts.py record INTRO_CUTS
+nice -n 10 python3 tools/perf_film.py tmp/cuts-040 --scene intro-full --cpu 68040 \
+    --intro-image tmp/cuts-040-image --intro-cuts ref/dosbox/runs/INTRO_CUTS/trace
+nice -n 10 python3 tools/intro_cuts.py report ref/dosbox/runs/INTRO_CUTS/trace tmp/cuts-040
+nice -n 10 python3 tools/perf_film.py tmp/cuts-030 --scene intro-full --cpu 68030 --mmu-off \
+    --intro-profile --intro-image tmp/cuts-030-image --intro-cuts ref/dosbox/runs/INTRO_CUTS/trace
+```
+
+The cut runs from the last old copy return to the first new copy return. Both
+arms must reach `m02i` and match the 7,608-copy stream. The report gives the
+file service and EMS brackets, the resource reader, the PIT-paced wait,
+the palette step and its nested retrace and DAC spans, and the time outside
+the union of those brackets. The 040 report also gives I/O-window fields
+and the first handoff at or beyond the last copy of the new frame, with
+its conversion and queue-to-show times.
+The I/O fields overlap the DOS file service spans. Inconsistent beam brackets
+are counted and excluded from the phase subtotals. The 030 profiles start at
+the last copy before each cut and cover 100 fields each.
+
+The 040 baseline spent 1.03–1.39 s between the first open and last close of
+the Imperial bridge, wide hangar, Ackbar and hangar prep cuts, against
+0.095–0.135 s on DOS. The window includes the translated loader and scene setup.
+The file-read brackets accounted for 0.16–0.23 s, and the EMS-map brackets for
+0.014–0.069 s. The logo's open-to-close
+window was 1.73 s against 0.15 s. The credits' corresponding window was 0.31 s
+against 0.04 s. MEASURED on one normal-speed `a1200-040` run of `7b27dd1`.
+
+DOS and the 040 each executed 32 retrace waits and DAC updates in five cuts
+and 16 in the logo cut. The median interval was 14.3 ms on DOS and 40.1 ms on
+the 040. The 040 often spent enough time generating and writing the next
+palette to miss one 20 ms retrace. The converted pixels for the first new
+frame were handed off 40–100 ms after its last copy. That interval includes
+20 ms from queue to show. The table's cut times end at the earlier first
+new copy and are independent of that handoff.
+
+`FRONTEND.OVL+11AFE` reads chunks of up to 64 bytes through the original DOS
+file library. Its byte copy at +11B51..+11B72 has the same instructions and
+stack layout as FLIGHT's copy at +188A2..+188C3. Both now use `chunk_copy`,
+which checks the stack-frame and destination bounds and the music driver's
+memory, then copies in longs with one EMS guard per chunk where needed. The
+native resumes at +11B75 with the original loop's writes, registers and flags.
+
+In the baseline's 100-field 030 cut profiles, the resource reader's self cost
+was 15.34% for Imperial bridge, 2.25% for the wide hangar, 6.90% for Ackbar,
+14.04% for hangar prep, 33.89% for the X-Wing logo and 5.45% for the credits
+(MEASURED). The wide hangar window includes its fade and the beginning of
+the load. In the Imperial bridge profile the fade interpolation at
+`FRONTEND.OVL+06BFE` took 13.68% with callees, including 13,057 calls to the
+32-bit divide at `XWING.EXE+0373E` across the window. The credits window
+spent 21.67% in the two resource slot lookups at `FRONTEND.OVL+138CA` and
+`+139EC` by self cost. These profiles use the cycle-exact 030 for attribution.
+
+```sh
+nice -n 10 python3 tools/pc_run.py native-chunk-intro-m02i-intro-played \
+    --fastyes --services --time-limit 600 \
+    --snapshots 'entry0@FRONTEND.OVL+11b51#1,entry1@FRONTEND.OVL+11b51#32,entry2@FRONTEND.OVL+11b51#2000,entry3@FRONTEND.OVL+11b51#6000' \
+    --exit-after entry3
+nice -n 10 make t-chunk-copy t-sab-chunk-copy
+```
+
+MEASURED on `a1200-040`, one baseline and two runs after the change. The last
+run also brackets the resource reader and the PIT-paced wait at
+`FRONTEND.OVL+0BA98`. All six cuts matched DOS copy ordinals and file-read,
+EMS-map and DAC-update counts. The last column is DERIVED by subtracting
+20 ms per recorded OS I/O field. Each 040 cell gives the baseline, the first
+run after the change and the repeat, in that order.
+
+| Cut | DOS (s) | 040 elapsed (s) | 040 OS I/O (s) | 040 outside OS I/O (s) |
+|---|---:|---:|---:|---:|
+| Imperial bridge | 0.78 | 3.00 / 3.12 / 2.76 | 0.00 / 0.40 / 0.18 | 3.00 / 2.72 / 2.58 |
+| Wide hangar | 0.81 | 3.31 / 3.61 / 3.02 | 0.12 / 0.98 / 0.28 | 3.19 / 2.63 / 2.74 |
+| Ackbar | 0.83 | 3.38 / 4.09 / 3.07 | 0.08 / 1.08 / 0.16 | 3.30 / 3.01 / 2.91 |
+| Hangar prep | 0.79 | 3.12 / 4.06 / 2.90 | 0.14 / 1.40 / 0.32 | 2.98 / 2.66 / 2.58 |
+| X-Wing logo | 0.51 | 2.83 / 2.93 / 2.29 | 0.10 / 0.80 / 0.10 | 2.73 / 2.13 / 2.19 |
+| Rolling credits | 0.76 | 2.48 / 2.70 / 2.45 | 0.02 / 0.36 / 0.06 | 2.46 / 2.34 / 2.39 |
+
+The extended DOS and 040 traces reached the same reader and wait calls.
+Reader times include their file reads and EMS calls. MEASURED in ms.
+
+| Cut | Reader DOS → 040 (ms) | PIT-paced wait DOS → 040 (ms) |
+|---|---:|---:|
+| Imperial bridge | 93 → 772 | 183 → 29 |
+| Wide hangar | 99 → 621 | 190 → 30 |
+| Ackbar | 84 → 519 | 189 → 69 |
+| Hangar prep | 64 → 413 | 184 → 0.3 |
+| X-Wing logo | 117 → 751 | 97 → 25 |
+| Rolling credits | 28 → 187 | 190 → 70 |
+
+The full intro took 454.12 / 458.92 / 450.18 s. The OS I/O windows over the
+copy stream took 2.06 / 10.94 / 3.68 s. The six screen and palette checkpoints
+were byte-identical across the 040 runs. All paired the 43 DOS Sound Blaster
+payloads in order and had one additional request. Through DOS frame 1685,
+picture-relative request offsets moved by at most 40 ms in the first comparison
+and 20 ms in the repeat. The cue at frame 1979 moved 780 ms later relative
+to the picture in the first run and 280 ms earlier in the repeat.
+
+`test-amiga-fade` checked five fades to black, and Sound Blaster host lockstep
+passed at `m01-logo` with the new poll set. `test-amiga-speech` started 45
+blocks by `m02i` and had 32 completions by its final probe. The chunk-copy
+oracle passed 198 cases and caught all 26 plants. The compute contract,
+code-write and IRQ-row checks and their plants passed.
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per

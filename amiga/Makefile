@@ -73,8 +73,12 @@ endif
 # Intro timing observer, built in its own directory by tools/intro_amiga.py.
 ifneq ($(INTRO_TIMING),)
 CCFLAGS += -DXWING_INTRO_TIMING -I"$(REPO)/tools/intro-timing" -I"$(INTRO_TIMING)"
+ifneq ($(INTRO_CUTS),)
+CCFLAGS += -DXWING_INTRO_CUTS
+INTRO_CUT_HEADER = $(INTRO_TIMING)/intro_cuts.h
+endif
 OBJECTS += obj/intro_observer.o obj/intro_hook.o
-obj/intro_observer.o: $(REPO)/tools/intro-timing/observer.c $(INTRO_TIMING)/intro_shots.h | obj
+obj/intro_observer.o: $(REPO)/tools/intro-timing/observer.c $(INTRO_TIMING)/intro_shots.h $(INTRO_CUT_HEADER) | obj
 	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -c -o $@ $<
 obj/intro_hook.o: $(REPO)/tools/intro-timing/hook.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<

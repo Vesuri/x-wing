@@ -192,7 +192,8 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       The unprofiled 030 control from the
       [screen copy change](perf-method.md#intro-screen-compare-and-copy) took 374.80 s.
       Shot durations run from the first to the last matched frame. Use the
-      [full intro timing fixtures](perf-method.md#full-intro-timing) for new comparisons.
+      [full intro timing fixtures](perf-method.md#full-intro-timing) and the
+      [scene cut phase report](perf-method.md#intro-scene-cuts) for new comparisons.
 
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
@@ -203,18 +204,6 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.1 | 7.1 |
       | Rolling credits | 2332–3518 | 121.4 | 146.8 | 121.2 |
 
-      4. Trace cut delays from the last old frame to the first new frame. Start with
-         Ackbar (3.32 s vs 0.81 s DOS), the wide hangar (3.36 s vs 0.81 s) and the
-         hangar preparations (3.10 s vs 0.79 s). The three spend 0.10–0.14 s in the
-         Amiga OS I/O windows (MEASURED). Time file reads and EMS mapping, translated
-         resource decode and scene setup, palette fade steps, PIT and VGA retrace
-         waits, and presentation of the first new frame. Trace the same phases on DOS
-         to account for the original waits. If reading dominates, check repeated opens,
-         read-ahead and handbacks. If setup dominates, profile the common loader or
-         decoder. If fades or waits dominate, compare DAC updates, PIT ticks and
-         3DAh status against DOS before fixing the service or redundant display work.
-         Recheck the cuts into the Imperial bridge, the X-Wing logo and the credits
-         against the same phase breakdown. Preserve the guest's fade and speech scheduling logic.
       5. Finish the credits as a separate throughput check after the last speech cue.
          Profile the start, densely filled middle and end after the screen-copy change.
          Separate scroll and glyph work from compare, dirty tracking and conversion.

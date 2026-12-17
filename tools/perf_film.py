@@ -320,6 +320,7 @@ def main() -> int:
     ap.add_argument("--intro-image", type=Path, help="isolated image directory for --scene intro-full")
     ap.add_argument("--intro-profile", action="store_true", help="capture intro profiles on the 030 without MMU")
     ap.add_argument("--intro-phases", action="store_true", help="record intro frame readiness and conversion spans")
+    ap.add_argument("--intro-cuts", type=Path, help="record scene cut brackets using the DOS cut trace for anchors")
     ap.add_argument("--mmu-off", action="store_true", help="disable only the intro preset's MMU")
     ap.add_argument("--cpu-frequency", type=int, help="override only the intro preset's CPU frequency in Hz")
     args = ap.parse_args()
@@ -339,7 +340,7 @@ def main() -> int:
             return capture(args, check_emulator(), share())
         except ValueError as error:
             sys.exit(str(error))
-    if args.intro_image or args.intro_profile or args.intro_phases or args.mmu_off or args.cpu_frequency is not None:
+    if args.intro_image or args.intro_profile or args.intro_phases or args.intro_cuts or args.mmu_off or args.cpu_frequency is not None:
         ap.error("intro timing controls require --scene intro-full")
     args.exe = args.exe or ROOT / "amiga/out/XWing.exe"
     args.elf = args.elf or ROOT / "amiga/out/XWing.elf"

@@ -41,6 +41,35 @@ static struct stamp stamp(void)
     return s;
 }
 
+#ifdef XWING_INTRO_CUTS
+#include "intro_cuts.h"
+#define CUT_COUNT (sizeof intro_cut_calls / sizeof *intro_cut_calls)
+uint32_t intro_cut_index;
+
+void __attribute__((noinline)) intro_cut_mark(void)
+{
+    __asm__ volatile("" : : : "memory");
+}
+
+#ifndef XWING_INTRO_CUT_PROFILE
+#define MAX_CUT_EVENTS 32768
+struct cut_event { uint32_t copy; struct stamp when; uint32_t point; };
+struct cut_event intro_cuts[MAX_CUT_EVENTS];
+uint32_t intro_cut_count;
+
+static void cut_point(uint32_t point)
+{
+    uint32_t copy = intro_copy_count;
+    if (intro_cut_index >= CUT_COUNT || copy != intro_cut_calls[intro_cut_index]) return;
+    if (intro_cut_count == MAX_CUT_EVENTS) {
+        intro_observer_error |= 16;
+        return;
+    }
+    intro_cuts[intro_cut_count++] = (struct cut_event){copy, stamp(), point - 4};
+}
+#endif
+#endif
+
 /* The profile fixture stops at this seam in its own run only. */
 void __attribute__((noinline)) intro_profile_mark(void)
 {
@@ -49,6 +78,12 @@ void __attribute__((noinline)) intro_profile_mark(void)
 
 void intro_copy_point(uint32_t point)
 {
+#if defined(XWING_INTRO_CUTS) && !defined(XWING_INTRO_CUT_PROFILE)
+    if (point >= 4) {
+        cut_point(point);
+        return;
+    }
+#endif
     struct stamp now = stamp();
     if (point < 2) {
         if (pending_site) intro_observer_error |= 1;
@@ -64,6 +99,13 @@ void intro_copy_point(uint32_t point)
     intro_copies[n] = (struct copy){copy_begin, now, (uint16_t)amiga_io_frames, (uint16_t)(point - 2)};
     intro_copy_count = ++n;
     pending_site = 0;
+#ifdef XWING_INTRO_CUTS
+    if (intro_cut_index < CUT_COUNT) {
+        uint32_t anchor = intro_cut_calls[intro_cut_index];
+        if (n == anchor) intro_cut_mark();
+        if (n == anchor + 1) ++intro_cut_index;
+    }
+#endif
     uint32_t shot = intro_shot_count;
     if (shot >= sizeof intro_shot_calls / sizeof *intro_shot_calls || n != intro_shot_calls[shot]) return;
 

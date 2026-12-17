@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import intro_timing as intro
+import intro_cuts
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,12 +20,21 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def image(directory):
+def image(directory, cuts=(), cut_profile=False):
     files = [directory / 'out' / f'XWing.{ext}' for ext in ('exe', 'elf')]
     stamp = directory / 'image.json'
+    cut_header = directory / 'intro_cuts.h'
+    cut_text = 'static const uint32_t intro_cut_calls[] = {' + ', '.join(map(str, cuts)) + '};\n'
+    if cut_profile:
+        cut_text += '#define XWING_INTRO_CUT_PROFILE\n'
+    elif cuts:
+        cut_text += ''.join(f'/* {module}+{address:05x} {name} */\n'
+                            for module, address, name in intro_cuts.POINTS)
     if directory.exists():
         if not stamp.is_file() or json.loads(stamp.read_text()) != [sha(f) for f in files]:
             raise ValueError(f'{directory}: incomplete or changed intro image')
+        if cut_header.is_file() != bool(cuts) or (cuts and cut_header.read_text() != cut_text):
+            raise ValueError(f'{directory}: build a new intro image for this observer configuration')
         return files
     directory.mkdir(parents=True)
     subprocess.run(['make', 'gen-fresh'], cwd=ROOT, check=True)
@@ -32,12 +42,18 @@ def image(directory):
     from translator import emit, gen
 
     points = {(intro.FRONTEND, offset): i for i, offset in enumerate(intro.CALL + intro.COPY)}
+    if cuts:
+        cut_header.write_text(cut_text)
+        if not cut_profile:
+            points.update({(module, address): i for i, (module, address, _) in enumerate(intro_cuts.POINTS, 4)})
     gen.generate(directory / 'gen', program=emit.Program(diagnostic_hooks=points))
     calls = ', '.join(str(ordinal) for _, ordinal, _, _ in intro.SHOTS)
     (directory / 'intro_shots.h').write_text(f'static const uint32_t intro_shot_calls[] = {{{calls}}};\n')
     (directory / 'Makefile').symlink_to(ROOT / 'amiga/Makefile')
-    subprocess.run(['make', '-C', str(directory), f'REPO={ROOT}',
-                    f'GEN={directory / "gen"}', f'INTRO_TIMING={directory}'], check=True)
+    make = ['make', '-C', str(directory), f'REPO={ROOT}', f'GEN={directory / "gen"}', f'INTRO_TIMING={directory}']
+    if cuts:
+        make.append('INTRO_CUTS=1')
+    subprocess.run(make, check=True)
     stamp.write_text(json.dumps([sha(f) for f in files]) + '\n')
     return files
 
@@ -53,8 +69,11 @@ def capture(args, emulator, shared):
     if not re.fullmatch(r'[\w./-]+', relative, re.ASCII):
         raise ValueError('use ASCII letters, numbers, dots, dashes or underscores in the GDB output path')
     out.mkdir(parents=True)
-    exe, elf = image(image_dir)
-    if args.intro_phases:
+    cuts = intro_cuts.bounds(args.intro_cuts) if args.intro_cuts else ()
+    cut_profile = bool(cuts and args.intro_profile)
+    cut_trace = bool(cuts and not cut_profile)
+    exe, elf = image(image_dir, cuts, cut_profile)
+    if args.intro_phases or cut_trace:
         symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
         if not re.search(r'\bintro_conversion_count$', symbols, re.M):
             raise ValueError(f'{image_dir}: build a new intro image for the phase observer')
@@ -66,18 +85,28 @@ def capture(args, emulator, shared):
 
     profile = ''
     if args.intro_profile:
-        # Visit every spot-check anchor. Take whole fields after the GDB stop.
-        profile = f'''break *intro_profile_mark
+        # Take whole fields after the GDB stop at each anchor.
+        mark = 'intro_cut_mark' if cut_profile else 'intro_profile_mark'
+        index = 'intro_cut_index + 1' if cut_profile else 'intro_shot_count'
+        profile = f'''break *{mark}
 commands
   silent
-  eval "monitor profile 100 \\"\\" \\"{relative}/profile-%u.bin\\"", intro_shot_count
+  eval "monitor profile 100 \\"\\" \\"{relative}/profile-%u.bin\\"", {index}
   continue
 end'''
     phases = ''
-    if args.intro_phases:
+    if args.intro_phases or cut_trace:
         phases = f'''  dump binary memory {relative}/ready.bin &intro_ready_stamps &intro_ready_stamps[intro_copy_count]
   dump binary memory {relative}/conversions.bin &intro_conversions &intro_conversions[intro_conversion_count]
   printf "INTRO_PHASES %u\\n", intro_conversion_count'''
+    if cut_trace:
+        phases += f'''
+  if intro_cut_count == 0 || intro_cut_index != {len(cuts)}
+    printf "INTRO incomplete cut observer\\n"
+    quit 1
+  end
+  dump binary memory {relative}/cuts.bin &intro_cuts &intro_cuts[intro_cut_count]
+  printf "INTRO_CUTS %u\\n", intro_cut_count'''
     fixture = out / 'fixture.gdb'
     text = (ROOT / 'amiga/perf_intro.gdb').read_text()
     fixture.write_text(text.replace('@OUT@', relative).replace('@SHOTS@', str(len(intro.SHOTS)))
@@ -110,7 +139,8 @@ end'''
     (out / 'intro.json').write_text(json.dumps(metadata, indent=2) + '\n')
     intro.read_amiga(out)
     if args.intro_profile:
-        for i, (frame, _, _, _) in enumerate(intro.SHOTS, 1):
+        frames = intro_cuts.FRAMES if cuts else tuple(shot[0] for shot in intro.SHOTS)
+        for i, frame in enumerate(frames, 1):
             path = out / f'profile-{i}.bin'
             with (out / f'profile-frame-{frame}.txt').open('w') as report:
                 subprocess.run([sys.executable, str(ROOT / 'tools/profile_report.py'), str(path), str(elf),

@@ -1,8 +1,8 @@
 ; Native compute rows (annotations/hle.csv kind compute, resume continue; Secret
 ; Weapons of the Luftwaffe's docs/native-compute.md contract, tools/compute_oracle.py),
 ; on the generated state-block equates. Owner decision 2026-12-05 (docs/design.md,
-; "P8 hand natives"): the copy loops of FLIGHT's two chunk readers, the flight start's
-; hold on the hyperspace frame.
+; "P8 hand natives"): the copy loops of FLIGHT's two chunk readers, also used by
+; FRONTEND's resource reader during the intro's scene cuts.
 ;
 ; Each reader reads its block 40h bytes at a time with the C library's fread into a
 ; buffer on its stack and copies each chunk to a far destination plus a running offset:
@@ -10,7 +10,8 @@
 ; buffer SS:[BP-48h], the destination [BP+0Ah]:[BP+8] + [BP-8]; the continuation +188C6,
 ; SUB [BP+0Ch],DI), and rt_hle_chunk_copy_4a, +03FE2 to +04003 in the reader +03F8E
 ; (the buffer SS:[BP-4Ah], the destination [BP+8]:[BP+6] + [BP-0Ah]; the continuation
-; +04006, SUB [BP-6],DI). The loop, with the buffer at BP-B, BX's word at BP+X, ES's at
+; +04006, SUB [BP-6],DI). FRONTEND's +11B51 uses +188A2's layout and continues
+; at +11B75. The loop, with the buffer at BP-B, BX's word at BP+X, ES's at
 ; BP+E and SI's at BP-S, DI the chunk's bytes (not 0: the JE before skips it):
 ; SI = [BP-S]; [BP-4] = DI; DI = [BP-2]; CX = [BP-4]; ES = [BP+E]; then per byte
 ; AL = SS:[BP+DI-B]; BX = [BP+X]; ES:[BX+SI] = AL; INC SI; INC DI; CMP DI,CX; JB;
@@ -43,7 +44,7 @@
 	xdef	rt_hle_chunk_copy_4a
 	xref	rt_ems_es
 
-CC_CONTINUE	equ	1		; the row's continuation (+188C6, +04006)
+CC_CONTINUE	equ	1		; the row's continuation (+188C6, +04006, +11B75)
 CC_CHUNK	equ	$40		; its bytes
 CC_ES_LO	equ	$32d4		; the generated store's plain path: ES from here
 CC_ES_HI	equ	$9000		; to here

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""FLIGHT's chunk copies (annotations/hle.csv services chunk_copy, FLIGHT.OVL+188A2 to
-+188C3 in the resource reader +18856, continuing at +188C6, and chunk_copy_4a,
-+03FE2 to +04003 in the reader +03F8E, continuing at +04006; src/runtime/compute_chunk.s)
-against the original x86.
+"""Compare the resource readers' chunk copies with the original x86.
+
+FLIGHT.OVL+188A2..+188C3 continues at +188C6 and +03FE2..+04003 continues at
++04006. FRONTEND.OVL+11B51..+11B72 shares +188A2's native and continues at
++11B75. See annotations/hle.csv and src/runtime/compute_chunk.s.
 
 Each case, for each row: the original under tools/compute_oracle.py from the row's
 first instruction to its continuation, and the native in the 68k harness under both
@@ -12,7 +13,8 @@ d7 must be 1, the continuation. A declined case must leave every register, flag 
 byte untouched (d7 = 0) and call no runtime.
 
 Entries: the recorded ones (tools/native_entries.py chunk FLIGHT.OVL+188A2 1,1,100,1000,3000
-and chunk4a FLIGHT.OVL+03FE2 1,1,100, --milestones m12-training-flight; missing ones fail),
+and chunk4a FLIGHT.OVL+03FE2 1,1,100, --milestones m12-training-flight; the frontend
+entries come from the FASTYES.CFG run in docs/perf-method.md; missing ones fail),
 and synthetic ones on each row's first entry: counts 1, 2, 3Fh and 40h, the first byte
 [BP-2] 0, 1 and one below the count, destinations ending at FFFFh, ES at 32D4h and
 9000h, the destination ending at the buffer and starting at the frame's end; declined:
@@ -39,15 +41,16 @@ from translator.lower import LOADSEG  # noqa: E402
 from translator.support import equates  # noqa: E402
 
 SOURCE = ROOT / 'src/runtime/compute_chunk.s'
-MILESTONES = ('m12-training-flight',)
 
 
 class Layout:
     """A row: its entry, CS:IP, continuation, entries' tag and the frame of its reader:
 the buffer SS:[BP-buffer], BX = [BP+bx], ES = [BP+es], SI = [BP-si], the frame
 SS:[BP-buffer, BP+end)."""
-    def __init__(self, symbol, offset, seg, ip, cont, tag, hits, buffer, bx, es, si, end):
+    def __init__(self, symbol, offset, seg, ip, cont, tag, hits, buffer, bx, es, si, end,
+                 milestone='m12-training-flight'):
         self.symbol, self.offset, self.tag, self.hits = symbol, offset, tag, hits
+        self.milestone = milestone
         self.cs, self.ip, self.cont = LOADSEG + seg, ip, (LOADSEG + seg, cont)
         self.buffer, self.bx, self.es, self.si, self.end = buffer, bx, es, si, end
 
@@ -57,6 +60,8 @@ LAYOUTS = (
            0x48, 8, 0xA, 8, 0xC),
     Layout('rt_hle_chunk_copy_4a', 'FLIGHT.OVL+03FE2', 0x077A, 0x10F2, 0x1116, 'chunk4a', '1,1,100',
            0x4A, 6, 8, 0xA, 0xA),
+    Layout('rt_hle_chunk_copy', 'FRONTEND.OVL+11B51', 0x15B5, 0x0121, 0x0145, 'chunk-intro', '1,32,2000,6000',
+           0x48, 8, 0xA, 8, 0xC, 'm02i-intro-played'),
 )
 DRVSEG = int(next(line.split()[2].lstrip('$') for line in equates().split('\n')
                   if line.startswith('DRVSEG')), 16)
@@ -232,18 +237,18 @@ def synthetic_cases(base: Synthetic):
 
 def recorded(lay: Layout):
     out = []
-    for m in MILESTONES:
-        d = ROOT / f'ref/dosbox/runs/native-{lay.tag}-{m}/trace'
-        snaps = [d / f'snap-entry{k}' for k in range(len(lay.hits.split(',')))]
-        missing = [p for p in snaps if not (p / 'ram.bin').exists()]
-        if missing:
-            raise SystemExit(f'missing entries (tools/native_entries.py {lay.tag} {lay.offset} '
-                             f'{lay.hits} --milestones {",".join(MILESTONES)}): {missing}')
-        for p in snaps:
-            ram, regs = O.load_entry(p)
-            if (regs['cs'], regs['ip']) != (lay.cs, lay.ip):
-                raise SystemExit(f'{p}: not at {lay.cs:04X}:{lay.ip:04X}')
-            out.append((f'{lay.tag}/{m}/{p.name}', ram, regs))
+    d = ROOT / f'ref/dosbox/runs/native-{lay.tag}-{lay.milestone}/trace'
+    snaps = [d / f'snap-entry{k}' for k in range(len(lay.hits.split(',')))]
+    missing = [p for p in snaps if not (p / 'ram.bin').exists()]
+    if missing:
+        raise SystemExit(f'missing entries for {lay.tag} at {lay.offset} ({lay.hits}): {missing}; '
+                         'see the recording commands in this fixture and docs/perf-method.md')
+    mappings = O.ems_mappings(d, [p.name.removeprefix('snap-') for p in snaps])
+    for p in snaps:
+        ram, regs = O.load_entry(p, pages=mappings[p.name.removeprefix('snap-')])
+        if (regs['cs'], regs['ip']) != (lay.cs, lay.ip):
+            raise SystemExit(f'{p}: not at {lay.cs:04X}:{lay.ip:04X}')
+        out.append((f'{lay.tag}/{lay.milestone}/{p.name}', ram, regs))
     return out
 
 
