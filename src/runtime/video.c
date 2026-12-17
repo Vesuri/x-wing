@@ -17,6 +17,9 @@
  * display path. */
 #include "runtime.h"
 #include "platform.h"
+#ifdef XWING_INTRO_TIMING
+#include "observer.h"
+#endif
 
 uint8_t rt_dac[768];            /* 6-bit R, G, B per entry */
 
@@ -285,6 +288,9 @@ void rt_video_frame(void)
     poll_irq0 = rt_irq0_runs + rt_irq0_bios;
     set_busy(1);
     if (rt_vram_bottom) {
+#ifdef XWING_INTRO_TIMING
+        intro_ready();
+#endif
         if (rt_present_due) {
             present();
         } else {

@@ -298,6 +298,93 @@ code-write and IRQ-row checks and their plants passed. The generated poll set
 matched the baseline byte for byte. The ordinary 040 image passed the speech
 smoke test with 45 blocks started at `m02i` and 32 blocks ended by the last probe.
 
+### Intro animation work
+
+Run `tools/perf_film.py --scene intro-full --cpu 68040 --intro-phases` on both
+images and pass the resulting directories and DOS trace to
+`tools/intro_display_phases.py`. The mouse poll stamps a ready frame after
+copying its pixels. The platform brackets its dirty-row conversions and
+records their pixel count and the display serial. The report joins these to
+the same DOS copy ordinals and the copper handoff. It counts the fields
+between consecutive matched handoffs and keeps the ready-to-convert wait
+separate from conversion and the queue-to-show interval.
+
+Take 030 instruction profiles with `--cpu 68030 --mmu-off --intro-profile`.
+Run `tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF --animation` on the
+retained captures. It counts eight copy-delimited intervals after each scene
+anchor, classifying the native's return, decline or continuation at its
+caller. It also counts source refills and EMS guards, pixels written to the
+scratch buffer and visible destination, compare-and-copy marks, and converted
+pixels. To include the TIE attack's spikes, record `--scene laser --frames 0
+--keep-capture` with `FASTYES.CFG` and pass its profile to `--laser-profile`.
+The third 12,540-byte laser request falls at DOS frame 1361.
+
+The 100-field profiles of the step 2 image gave the following shares
+(MEASURED, 030 MMU off, `tools/profile_tree.py --frame FE_0E602`). The sprite,
+copy, bridge background and C2P columns include callees. The FM column sums
+the self costs of `fm_field`, `render`, `push_frame`, `channel_levels`,
+`eg_advance` and `po_field`. The Sound Blaster figures cover `sb_field` and
+the guest PCM block submission, where reached during the capture.
+
+| Profile anchor | Sprite decode | Sprite draw | Compare and copy | Bridge background | C2P | FM | Sound Blaster |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Turkana, frame 800 | 17.47% | 0.00% | 5.85% | 0.00% | 17.38% | 6.75% | 0.01% |
+| Third laser request | 30.34% | 1.72% | 6.31% | 0.00% | 13.07% | 6.67% | 0.11% |
+| Ackbar, frame 1580 | 12.81% | 6.12% | 3.95% | 23.04% | 16.48% | 5.56% | 0.02% |
+| Hangar, frame 1690 | 5.18% | 7.37% | 1.88% | 0.30% | 26.94% | 7.61% | 0.03% |
+| Launch, frame 1810 | 26.53% | 1.30% | 3.31% | 0.00% | 21.36% | 5.40% | 0.01% |
+
+The hot bridge background uses the generated clipped mirror draw at
+`FRONTEND.OVL+17312`, separately from the native sprite routines. The first
+Ackbar speech block took 8.72 ms to submit in a separate 030 beam measurement
+with `--scene speech --sample-bytes 31197`, interrupts included. The launch has
+zero Sound Blaster block submissions in the DOS and Amiga timing traces.
+
+The decoder now keeps the destination origin in an address register, reads
+controls directly into the count register and carries the clipped width into
+the scratch-to-destination copy. The line exit precedes its first write and
+the control exit leaves the rejected control for the generated loop. In eight matched
+Turkana intervals it used 6.46M → 5.85M cycle units with the same 32 calls, 40
+EMS refills and 15,744 visible pixels written. At the laser anchor the decoder
+used 15.46M → 15.41M cycle units with 64 calls, 72 refills and 155,710 visible
+pixels. The 1401–1408 TIE window had 48 decoder and 37 unclipped draw calls
+in both builds. Its copy made 16 marks and its C2P converted 512,000 pixels
+in both. All sampled sprite calls returned through their native paths.
+
+| Shot | DOS (s) | 040 `dc63394` → optimized (s) | 040 median before → after (ms) |
+|---|---:|---:|---:|
+| Turkana patrol | 29.95 | 36.40 → 35.96 | 120 → 120 |
+| TIE attack | 26.58 | 34.82 → 34.38 | 120 → 120 |
+| Ackbar | 7.75 | 15.48 → 15.34 | 200 → 200 |
+| Hangar prep | 10.23 | 13.10 → 13.26 | 140 → 140 |
+| X-Wing launch | 7.18 | 14.74 → 14.12 | 100 → 100 |
+
+MEASURED, one instrumented 040 run per arm. The full intro took 455.78 →
+453.68 s. Both matched all 7,608 DOS copy returns and their six screen and
+palette checkpoints matched byte for byte. The hangar's sampled eight frames
+included width-219 fallbacks in the optimized run and full-width copies in
+the baseline, so compare its complete shot and report the sample counts
+without treating them as equal drawing work.
+The 030 profiling runs also matched the DOS copy stream. Their hangar
+checkpoint differed by 93 pixels, the same two variants seen in the step 2
+controls. The optimized 030 checkpoint matched both 040 arms.
+
+Across the launch, the ready interval was 105.53 → 101.05 ms, against about
+51 ms per DOS frame. The matched conversions averaged 24.54 → 23.61 ms and
+started 0.65 → 0.44 ms after ready. A queued frame was shown on the next PAL
+field in both runs. Of the 140 consecutive handoff intervals, 46 → 45 took two
+or three fields. There were 78 → 70 additional conversions at an already
+converted copy ordinal. A copy ordinal can also cover writes outside the
+screen-copy library. In the sampled 030 launch intervals, all three baseline
+VGA whole-frame fallbacks came from the music interrupt restoring DS at
+`ADLIB_W.IMS+00A4E`. The same restore accounted for nine fallbacks in Ackbar
+and ten in the hangar, where the BIOS-chain return at +00A3B added three.
+
+The DOS sprite oracle passed 160 runs and caught all 19 plants. The compute
+contract, code-write and IRQ-row controls and their plants passed. Both
+images used identical generated poll sets. The production 040 image started 45
+Sound Blaster blocks by `m02i` and completed 32 by the speech test's last probe.
+
 ### Intro zoom and crawl
 
 MEASURED on the image of `6302e41`, one `tools/perf_film.py --no-profile` run per

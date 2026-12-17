@@ -81,7 +81,7 @@ L_SPRDS	equ	48
 L_ES	equ	50			; the destination
 L_DI0	equ	52
 L_DSE	equ	54			; DS at the entry
-L_SIP	equ	56			; the line before's SI at its head
+L_SIP	equ	56			; sign-extended SI at the line before's head
 L_LBX	equ	60			; the drawn coded line's PUSH BX (its visible bytes)
 L_LDI	equ	62			; and PUSH DI
 L_LSI	equ	64			; [bp-4] as left
@@ -91,7 +91,6 @@ L_CNT	equ	70			; CX at an end past [bp+14h]
 L_Y3	equ	72			; and its line's y
 L_EXIT	equ	74			; 1: the end past [bp+14h]
 L_PUSH	equ	75			; a coded line was drawn
-L_FIRST	equ	76			; the first line (entered at 1B58:00C2)
 L_RSTOP	equ	77			; replay: stop at the control head L_KSI/L_KBX
 L_RAX	equ	78			; replay: the registers it leaves
 L_RCX	equ	80
@@ -166,10 +165,9 @@ ZX	macro
 	moveq	#0,\1
 	move.w	\2,\1
 	endm
-; a destination span at offset \1.w of \2.l bytes: past L_OLIM, the line fails
+; a destination span at offset d0.l of \1.l bytes: past L_OLIM, the line fails
 DCHECK	macro
-	ZX	d0,\1
-	add.l	\2,d0
+	add.l	\1,d0
 	cmp.l	L_OLIM(a5),d0
 	bhi	line_fail
 	endm
@@ -293,11 +291,13 @@ rt_hle_sprite_decode:
 .k:
 	move.w	L_SPRDS(a5),G_DS(a6)	; the guard's segment
 	movem.l	LOC+8(a5),d2-d3		; DX BX at the entry
+	lea	1(a6),a2
+	suba.l	L_ES16(a5),a2		; destination origin for all rows
 	clr.b	L_PUSH(a5)
-	st	L_FIRST(a5)
+	move.l	#$10000,L_SIP(a5)	; no previous line
 	move.w	L_SPRSI(a5),L_LSI(a5)
 	; The walk. d1 CX, d2 DX, d3 BX, d5 DI, d6 SI, a4 the line's SI at its
-	; head; d0 d4 a1 a2 scratch.
+	; head; d0 d4 a1 scratch.
 	move.w	L_SPRSI(a5),d6
 	moveq	#0,d7			; the first read takes a chunk
 	; 1B58:0351: the lines above [bp+10h]
@@ -314,9 +314,8 @@ rt_hle_sprite_decode:
 	bra	.s
 .sc:	tst.w	d1
 	beq	.s
-	GETB	d4
 	moveq	#0,d0
-	move.b	d4,d0
+	GETB	d0
 	lsr.w	#1,d0
 	bcs.s	.sr
 	cmp.w	d1,d0
@@ -331,8 +330,7 @@ rt_hle_sprite_decode:
 	SKIP	d4
 	bra	.sc
 	; 1B58:00AC: the next line
-.l:	sf	L_FIRST(a5)
-	move.w	a4,L_SIP(a5)
+.l:	move.l	a4,L_SIP(a5)
 	movea.w	d6,a4
 	HEADER	d1,d3,d2,d4,.e0
 	add.w	L_X(a5),d3
@@ -369,12 +367,10 @@ rt_hle_sprite_decode:
 	move.w	d1,d2
 	move.w	d0,d1
 .rc:	ZX	d4,d1
-	DCHECK	d5,d4
 	ZX	d0,d5
-	add.l	L_ES16(a5),d0
-	movea.l	a6,a1
+	movea.l	a2,a1
 	suba.l	d0,a1
-	addq.l	#1,a1
+	DCHECK	d4
 	bsr	copy
 	moveq	#0,d1			; CX after the REPs
 	ZX	d4,d2
@@ -400,22 +396,16 @@ rt_hle_sprite_decode:
 	ZX	d4,d1
 	cmp.l	L_KMAX(a5),d4
 	bhi	line_fail
-	move.w	d3,d4			; bytes: 2 * (CX sar 1) + (CX & 1)
-	asr.w	#1,d4
-	and.l	#$ffff,d4
-	add.l	d4,d4
-	moveq	#1,d0
-	and.w	d3,d0
-	add.l	d0,d4
-	move.w	#SCR,d0			; from SEGD:SCR + DX
-	add.w	d2,d0
-	and.l	#$ffff,d0
-	sub.l	#SCR,d0
-	bcs	line_fail
+	; A negative CX would make the original REP MOVSW exceed its window.
+	tst.w	d3
+	bmi	line_fail
+	ZX	d4,d3
+	move.l	d2,d0			; clip within scratch; KMAX also bounds the offset
 	add.l	d4,d0
 	cmp.l	L_KMAX(a5),d0
 	bhi	line_fail
-	DCHECK	d5,d4
+	ZX	d0,d5
+	DCHECK	d4
 	move.w	d3,L_LBX(a5)
 	move.w	d5,L_LDI(a5)
 	st	L_PUSH(a5)
@@ -423,9 +413,8 @@ rt_hle_sprite_decode:
 	move.w	d1,d3			; BX: the line's length
 .kl:	tst.w	d3			; 1B58:0131
 	beq	.kd
-	GETB	d4
 	moveq	#0,d1
-	move.b	d4,d1
+	GETB	d1
 	lsr.w	#1,d1
 	bcc.s	.kt
 	cmp.w	d3,d1
@@ -442,38 +431,22 @@ rt_hle_sprite_decode:
 	bsr	copy
 	bra	.kl
 .kd:	move.w	d6,L_LSI(a5)		; 1B58:0157
-	move.w	L_LBX(a5),d1
-	move.w	d1,d4			; bytes: 2 * (CX sar 1) + (CX & 1)
-	asr.w	#1,d4
-	and.l	#$ffff,d4
-	add.l	d4,d4
-	moveq	#1,d0
-	and.w	d1,d0
-	add.l	d0,d4
-	move.w	#SCR,d0			; from SEGD:SCR + DX
-	add.w	d2,d0
-	and.l	#$ffff,d0
-	add.l	#SEGD*16,d0
-	movea.l	a6,a2
-	suba.l	d0,a2
-	addq.l	#1,a2
+	movea.l	L_KH(a5),a3
+	suba.l	d2,a3			; from scratch + left clip
 	ZX	d0,L_LDI(a5)
-	add.l	L_ES16(a5),d0
-	movea.l	a6,a1
+	movea.l	a2,a1
 	suba.l	d0,a1
-	addq.l	#1,a1
-	exg	a0,a2
-	move.l	d4,d5
+	exg	a0,a3
+	ZX	d5,L_LBX(a5)
 	bsr	mb
-	exg	a0,a2
+	exg	a0,a3
 	moveq	#0,d1			; CX after the REPs; BX 0
 	bra	.l
 	; a coded line not drawn (1B58:017B)
 .ks:	tst.w	d1
 	beq	.l
-	GETB	d4
 	moveq	#0,d0
-	move.b	d4,d0
+	GETB	d0
 	lsr.w	#1,d0
 	bcs.s	.kq
 	cmp.w	d1,d0
@@ -541,9 +514,9 @@ rt_hle_sprite_decode:
 ; declines, any other continues at its head, 1B58:00AC, with the registers the
 ; line before leaves.
 line_fail:
-	tst.b	L_FIRST(a5)
-	bne	walk_decline
-	move.w	L_SIP(a5),d6
+	cmp.l	#$10000,L_SIP(a5)
+	beq	walk_decline
+	move.w	L_SIP+2(a5),d6
 	clr.b	L_RSTOP(a5)
 	bsr	replay
 	move.w	a4,L_XSI(a5)

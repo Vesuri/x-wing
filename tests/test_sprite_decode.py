@@ -76,7 +76,8 @@ PLANTS = (
     ('the driver\'s DS not kept apart', '\tadd.l\t#$10000,d3\n\tAPART\td0,d1,d2,d3\n\tmove.l\tL_S(a5),d2', '\tmove.l\tL_S(a5),d2'),
     ('a decline after a write', 'walk_decline:\n', 'walk_decline:\n\tmovea.l\tL_HS(a5),a0\n\tclr.w\t1(a0)\n'),
     ('a span check one byte late', '\tcmp.l\tL_OLIM(a5),d0\n\tbhi\tline_fail', '\tcmp.l\tL_OLIM(a5),d0\n\tbcc\tline_fail'),
-    ('the first line continued, not declined', '\ttst.b\tL_FIRST(a5)\n\tbne\twalk_decline', '\ttst.b\tL_FIRST(a5)'),
+    ('the first line continued, not declined', '\tcmp.l\t#$10000,L_SIP(a5)\n\tbeq\twalk_decline',
+     '\tcmp.l\t#$10000,L_SIP(a5)'),
     ('a line head\'s AX not replayed', '.out:\tmove.w\td0,L_RAX(a5)\n', '.out:\n'),
     ('a run\'s AH not replayed', '\tmove.b\td4,d0\t\t\t; a run: AH = AL = its byte\n\tlsl.w\t#8,d0\n\tmove.b\td4,d0\n',
      '\tmove.b\td4,d0\t\t\t; a run: AH = AL = its byte\n'),
@@ -454,6 +455,9 @@ def synthetic_cases(base: Synthetic):
             sprite=code + plain(0, 1, p(5, 34)) + coded(0, 2, [('lit', p(3, 35))], length=2) + END), 4),
         ('a span past the offset FFFFh on the second line', dict(
             sprite=plain(0, 0, p(2, 36)) + plain(0, 0, p(9, 20)) + END, dest=(0x9000, 0xFFF8), x=0, y=0), 3),
+        ('a rejected second line after a high source offset', dict(
+            sprite=plain(0, 0, p(2, 36)) + plain(0, 0, p(9, 20)) + END, src=(0x7000, 0x8000),
+            dest=(0x9000, 0xFFF8), x=0, y=0), 3),
         ('a coded line past the scratch buffer on the second line', dict(
             sprite=plain(0, 0, p(3, 37)) + coded(0, 0, [('run', 1, 127)] * 5) + END, regs=dict(sp=0x6000)), 3),
         ('a not drawn control past its line on the second line', dict(
@@ -473,6 +477,7 @@ def synthetic_cases(base: Synthetic):
                                                    x=400)),
         ('a coded line past the scratch buffer', dict(sprite=coded(0, 0, [('run', 1, 127)] * 5) + END,
                                                       regs=dict(sp=0x6000))),
+        ('a coded line with a wrapped visible count', dict(sprite=code + END, x=0, xmax=0x7fff)),
         ('a span past A0000h', dict(sprite=plain(0, 0, p(17, 19)) + END, dest=(0x9F00, 0x0FF0), x=0, y=0)),
         ('a span past the offset FFFFh', dict(sprite=plain(0, 0, p(8, 20)) + END,
                                               dest=(0x9000, 0xFFFC), x=0, y=0)),
@@ -486,9 +491,10 @@ def recorded():
     if missing:
         raise SystemExit(f'missing entries (tools/native_entries.py sprite FRONTEND.OVL+174DA '
                          f'1,100,500,1000 --milestones m02i-intro-played): {missing}')
+    mappings = O.ems_mappings(ENTRIES, [s.name.removeprefix('snap-') for s in snaps])
     out = []
     for s in snaps:
-        ram, regs = O.load_entry(s)
+        ram, regs = O.load_entry(s, pages=mappings[s.name.removeprefix('snap-')])
         if (regs['cs'], regs['ip']) != ENTRY:
             raise SystemExit(f'{s}: not at 1B58:007A')
         out.append((s.name, ram, regs))

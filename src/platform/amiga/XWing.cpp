@@ -575,6 +575,10 @@ extern "C" void c2p_vga_030(const uint8_t* top, uint8_t* destination, uint32_t w
 
 void XWing::finishDisplayUpdate(uint16_t back)
 {
+#ifdef XWING_INTRO_TIMING
+    uint32_t converted = 0;
+    intro_convert_begin();
+#endif
     // Each bitmap remembers changes since its own last conversion, including
     // updates that were replaced before a VBI. Bounds originate in guest
     // painter stores; no framebuffer comparison discovers dirty pixels.
@@ -585,11 +589,17 @@ void XWing::finishDisplayUpdate(uint16_t back)
         uint16_t end = y + 1;
         while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == r.lo &&
                display->queue.rows[back][end].hi == r.hi) ++end;
+#ifdef XWING_INTRO_TIMING
+        converted += (r.hi - r.lo) * (end - y);
+#endif
         c2p_vga_030(display->window - (y * SCREEN_WIDTH + r.lo) + 1,
                     display->screen[back] + y * (SCREEN_WIDTH / 8) + r.lo / 8, r.hi - r.lo,
                     end - y);
         for (; y < end; ++y) display->queue.clear(back, y);
     }
+#ifdef XWING_INTRO_TIMING
+    intro_convert_end(converted);
+#endif
     if (!display->paletteValid[back]) {
         buildPalette(back);
     }

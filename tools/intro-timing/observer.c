@@ -14,6 +14,7 @@ struct stamp { uint32_t field, beam; };
 struct copy { struct stamp begin, end; uint16_t io, site; };
 struct shown { uint32_t serial, queued, field, copy; };
 struct sample { uint32_t field, bytes, rate, replaced, hash_hi, hash_lo; };
+struct conversion { struct stamp begin, end; uint32_t pixels, copy; };
 
 volatile uint32_t intro_copy_count, intro_show_count, intro_sample_count, intro_shot_count;
 volatile uint32_t intro_observer_error;
@@ -21,9 +22,14 @@ struct copy intro_copies[MAX_COPIES];
 struct shown intro_shows[MAX_SHOWS];
 struct sample intro_samples[MAX_SAMPLES];
 uint8_t intro_screens[sizeof intro_shot_calls / sizeof *intro_shot_calls][PIXELS + PALETTE];
+struct stamp intro_ready_stamps[MAX_COPIES];
+struct conversion intro_conversions[MAX_SHOWS];
+uint32_t intro_conversion_count;
 
 static struct stamp copy_begin;
+static struct conversion conversion;
 static uint32_t pending_site, queued_field, queued_copy, queued_serial;
+static uint32_t last_ready;
 
 static struct stamp stamp(void)
 {
@@ -73,6 +79,33 @@ void intro_display_queue(uint32_t serial)
     queued_serial = serial;
     queued_field = amiga_frames;
     queued_copy = intro_copy_count;
+    uint32_t n = intro_conversion_count;
+    if (n == MAX_SHOWS || serial != n + 1) {
+        intro_observer_error |= 8;
+        return;
+    }
+    conversion.copy = queued_copy;
+    intro_conversions[n] = conversion;
+    intro_conversion_count = n + 1;
+}
+
+void intro_ready(void)
+{
+    uint32_t n = intro_copy_count;
+    if (!n || n == last_ready) return;
+    intro_ready_stamps[n - 1] = stamp();
+    last_ready = n;
+}
+
+void intro_convert_begin(void)
+{
+    conversion.begin = stamp();
+}
+
+void intro_convert_end(uint32_t pixels)
+{
+    conversion.end = stamp();
+    conversion.pixels = pixels;
 }
 
 void intro_display_show(uint32_t serial)

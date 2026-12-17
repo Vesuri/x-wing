@@ -26,7 +26,7 @@ from the start. The frames are the next FRAMES plat_present calls (default 30).
 --scene speech: no keys; the intro's first Sound Blaster block of at least 1,000 bytes. The
 mark is its amiga_audio_sb_block call (Audio.cpp), timed from entry to return by the beam
 (VPOSR, VHPOSR) in colour clocks; no frames are counted, and the profile takes the 2
-fields from the return (the player's fields).
+fields from the return (the player's fields). --sample-bytes N selects an exact block size.
 
 --scene fire: the first historical mission's flight (FIRE_KEYS): the mark at field
 10,700, 200 fields after the cockpit is up, then a laser shot (the left mouse button)
@@ -62,6 +62,7 @@ intervals of 16 and 17 fields followed (MEASURED: the field of every plat_presen
 screens. --intro-image DIR builds or reuses an isolated diagnostic image.
 --mmu-off changes only that setting. --cpu-frequency HZ is a separate control.
 --intro-profile captures the same spots with the supported 030 MMU-off profiler.
+--intro-phases dumps frame readiness and display conversion stamps.
 Use tools/frame_interval.py --intro --amiga OUT to compare the traces.
 
 --scene zoom: no keys; the intro's STAR WARS logo zoom, after the LucasFilm logo. The
@@ -306,6 +307,7 @@ def main() -> int:
     ap.add_argument("--at", type=int, help="--scene at: the field the window starts at (the first frame from it)")
     ap.add_argument("--mark", type=int, help="--scene fire: the mark's field instead of 10,700 (with --frames 0 "
                     "the profile starts there: the flight's load, from the hangar at about field 8,251)")
+    ap.add_argument("--sample-bytes", type=int, help="--scene speech: the Sound Blaster block's exact byte count")
     ap.add_argument("--captures", type=int,
                     help="back-to-back captures of the scene's fields from the mark (as --scene hyperspace's)")
     ap.add_argument("--cpu", default="68030")
@@ -317,9 +319,12 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--intro-image", type=Path, help="isolated image directory for --scene intro-full")
     ap.add_argument("--intro-profile", action="store_true", help="capture intro profiles on the 030 without MMU")
+    ap.add_argument("--intro-phases", action="store_true", help="record intro frame readiness and conversion spans")
     ap.add_argument("--mmu-off", action="store_true", help="disable only the intro preset's MMU")
     ap.add_argument("--cpu-frequency", type=int, help="override only the intro preset's CPU frequency in Hz")
     args = ap.parse_args()
+    if args.sample_bytes is not None and (args.scene != 'speech' or not 1 <= args.sample_bytes <= 65536):
+        ap.error('--sample-bytes requires --scene speech and a length of 1–65536 bytes')
     if args.scene == "intro-full":
         if args.cpu not in {"68030", "68040"}:
             ap.error("--scene intro-full requires --cpu 68030 or 68040")
@@ -334,11 +339,14 @@ def main() -> int:
             return capture(args, check_emulator(), share())
         except ValueError as error:
             sys.exit(str(error))
-    if args.intro_image or args.intro_profile or args.mmu_off or args.cpu_frequency is not None:
+    if args.intro_image or args.intro_profile or args.intro_phases or args.mmu_off or args.cpu_frequency is not None:
         ap.error("intro timing controls require --scene intro-full")
     args.exe = args.exe or ROOT / "amiga/out/XWing.exe"
     args.elf = args.elf or ROOT / "amiga/out/XWing.elf"
     scene = SCENES[args.scene]
+    if args.sample_bytes is not None:
+        scene = dict(scene, name=f"intro's first {args.sample_bytes}-byte Sound Blaster block",
+                     mark=scene['mark'].replace('>= 1000', f'== {args.sample_bytes}'))
     if args.mark is not None:
         if args.scene != "fire":
             sys.exit("--mark is for --scene fire")

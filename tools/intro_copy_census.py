@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count copy work and converted pixels in the 030 intro instruction profiles.
 
-  tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF
+  tools/intro_copy_census.py DOS_TRACE PROFILE_DIR ELF [--animation]
 
 The profile starts after the spot-check frame in perf_film.py's intro survey.
 Count the next eight complete, matched frames, stopping before the next copy.
@@ -9,15 +9,61 @@ The resulting counts are workload measurements, not 040 time estimates.
 """
 
 import argparse
+from bisect import bisect_right
 from collections import Counter
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 from amigaxdev import barto
 import intro_timing as intro
 from profile_report import symbols
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from port import LOADSEG
+
+
+class SpriteWork:
+    """Count the decoder and draw's native scopes, including their shared helpers."""
+
+    def __init__(self, elf, names, sym):
+        self.entries = {sym['rt_hle_sprite_decode']: 'sprite_decode', sym['rt_hle_sprite_draw']: 'sprite_draw'}
+        self.refill, self.guard = min(pc for pc, name in names if name == 'refill'), sym['rt_ems_ds']
+        end = sym['rt_hle_crawl_row']
+        disasm = subprocess.check_output(['m68k-amiga-elf-objdump', '-d', '--no-show-raw-insn',
+                                         f'--start-address={self.refill}', f'--stop-address={end}', elf], text=True)
+        self.stores = {int(pc, 16): {'b': 1, 'w': 2, 'l': 4}[size] for pc, size in re.findall(
+            r'^\s*([a-f0-9]+):\s+move\.([bwl]) (?:-\(a0\)|d0),-\(a1\)$', disasm, re.M)}
+        if not self.stores:
+            raise ValueError('could not identify sprite stores')
+        self.scratch = (LOADSEG + 0x3a07) * 16 + 0x5dae
+        self.scratch_end = (LOADSEG + 0x3a07) * 16 + 0x10000
+        self.active = None
+        self.sp = 0
+
+    def instruction(self, pc, cycles, regs, stats):
+        sp = regs[15]
+        if 0x200000 <= sp < 0x210000:
+            return
+        if self.active and sp > self.sp:
+            kind = {0: 'declines', 1: 'returns', 2: 'continues', 3: 'continues', 4: 'continues'}[regs[7]]
+            stats[f'{self.active}_{kind}'] += 1
+            self.active = None
+        if pc in self.entries:
+            self.active, self.sp = self.entries[pc], sp
+            stats[f'{self.active}_calls'] += 1
+        if self.active:
+            stats[f'{self.active}_cycles'] += cycles
+            if pc == self.refill:
+                stats[f'{self.active}_refills'] += 1
+            if pc == self.guard:
+                stats[f'{self.active}_ems_guards'] += 1
+            if pc in self.stores:
+                dest = regs[14] - regs[9] + 1
+                target = 'scratch' if self.scratch <= dest < self.scratch_end else 'visible'
+                stats[f'{self.active}_{target}_pixels'] += self.stores[pc]
 
 
 def sites(elf, sym):
@@ -42,8 +88,10 @@ def sites(elf, sym):
     return rejected, guards, native_words, width_check
 
 
-def count(path, elf, expected, next_site):
-    sym = {name: pc for pc, name in symbols('m68k-amiga-elf-objdump', elf)}
+def count(path, elf, expected, next_site, animation=False):
+    names = symbols('m68k-amiga-elf-objdump', elf)
+    sym = {name: pc for pc, name in names}
+    sprites = SpriteWork(elf, names, sym) if animation else None
     rejected, guards, native_words, width_check = sites(elf, sym)
     generated_words = {sym['FE_1666D'], sym['FE_166A4']}
     generated_byte = sym['FE_16652']
@@ -54,22 +102,29 @@ def count(path, elf, expected, next_site):
     stats = Counter()
     declines = Counter()
     widths = Counter()
+    fallback_sites = Counter()
+    pcs = [pc for pc, _ in names]
     trace = barto.load(path)
     base = trace.sections[0]
     active = None
     previous = None
+    started = False
     for field in trace.fields:
-        for absolute, _, regs in trace.instructions(field):
+        for absolute, cycles, regs in trace.instructions(field):
             if absolute is None:
                 continue
             pc = absolute - base
             if pc in call:
                 n = stats['copy_returns']
                 if n == len(expected) and call[pc] == next_site:
-                    return dict(stats), dict(declines), dict(widths)
+                    result = dict(stats)
+                    if fallback_sites:
+                        result['vram_ds_sites'] = dict(fallback_sites)
+                    return result, dict(declines), dict(widths)
                 if active is not None or n >= len(expected) or call[pc] != expected[n]:
                     raise ValueError(f'{path}: copy start mismatch at call {n + 1}')
                 active = call[pc]
+                started = True
             elif pc in returned:
                 if active is None and not stats['copy_returns']:
                     continue  # the spot-check return's hook may still be running
@@ -95,6 +150,16 @@ def count(path, elf, expected, next_site):
                 if width % 32 or not 32 <= width <= 320 or not 1 <= rows <= 200:
                     raise ValueError(f'{path}: invalid C2P rectangle {width}×{rows}')
                 stats['converted_pixels'] += width * rows
+            if sprites and started:
+                stats['cycle_units'] += cycles
+                sprites.instruction(pc, cycles, regs, stats)
+                if active is not None:
+                    stats['screen_copy_cycles'] += cycles
+                if pc in mark:
+                    stats['vram_marks'] += 1
+                if pc == sym['rt_vram_ds']:
+                    stats['vram_ds_fallbacks'] += 1
+                    fallback_sites[names[bisect_right(pcs, previous) - 1][1]] += 1
             previous = pc
     raise ValueError(f'{path}: capture ended before the next matched frame')
 
@@ -104,15 +169,23 @@ def main():
     ap.add_argument('dos_trace', type=Path)
     ap.add_argument('profiles', type=Path)
     ap.add_argument('elf', type=Path)
+    ap.add_argument('--animation', action='store_true', help='count sprite work at the five animation anchors')
+    ap.add_argument('--laser-profile', type=Path, help='also count the window from --scene laser --frames 0')
     args = ap.parse_args()
-    _, dos, _ = intro.read_dos(args.dos_trace)
+    _, dos, samples = intro.read_dos(args.dos_trace)
     indices = intro.anchors(dos)
-    for i, (frame, ordinal, _, _) in enumerate(intro.SHOTS, 1):
-        if frame not in (1580, 1690, 2700):
-            continue
+    spots = (800, 1400, 1580, 1690, 1810) if args.animation else (1580, 1690, 2700)
+    windows = [(frame, args.profiles / f'profile-{i}.bin')
+               for i, (frame, _, _, _) in enumerate(intro.SHOTS, 1) if frame in spots]
+    if args.laser_profile:
+        laser = [sample for sample in samples if sample.size == 12540][2]
+        frame = bisect_right([dos[i].ms for i in indices], laser.ms)
+        windows.append((frame, args.laser_profile))
+    for frame, profile in windows:
+        ordinal = indices[frame]
         end = indices[frame + 8]
-        stats, declines, widths = count(args.profiles / f'profile-{i}.bin', args.elf,
-                                        [event.site for event in dos[ordinal:end]], dos[end].site)
+        stats, declines, widths = count(profile, args.elf,
+                                        [event.site for event in dos[ordinal:end]], dos[end].site, args.animation)
         if stats.get('native_entries') != end - ordinal or not stats.get('converted_pixels'):
             raise ValueError(f'frame {frame}: incomplete workload counts')
         print(json.dumps(dict(first_frame=frame+1, last_frame=frame+8, widths=widths, declines=declines, **stats)),

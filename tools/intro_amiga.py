@@ -54,6 +54,10 @@ def capture(args, emulator, shared):
         raise ValueError('use ASCII letters, numbers, dots, dashes or underscores in the GDB output path')
     out.mkdir(parents=True)
     exe, elf = image(image_dir)
+    if args.intro_phases:
+        symbols = subprocess.check_output(['m68k-amiga-elf-objdump', '-t', str(elf)], text=True)
+        if not re.search(r'\bintro_conversion_count$', symbols, re.M):
+            raise ValueError(f'{image_dir}: build a new intro image for the phase observer')
     run, game = out / 'run', out / 'game'
     source = CONFIGURED_SB / 'XWING'
     verify_installed(source, 'sb')
@@ -69,10 +73,15 @@ commands
   eval "monitor profile 100 \\"\\" \\"{relative}/profile-%u.bin\\"", intro_shot_count
   continue
 end'''
+    phases = ''
+    if args.intro_phases:
+        phases = f'''  dump binary memory {relative}/ready.bin &intro_ready_stamps &intro_ready_stamps[intro_copy_count]
+  dump binary memory {relative}/conversions.bin &intro_conversions &intro_conversions[intro_conversion_count]
+  printf "INTRO_PHASES %u\\n", intro_conversion_count'''
     fixture = out / 'fixture.gdb'
     text = (ROOT / 'amiga/perf_intro.gdb').read_text()
     fixture.write_text(text.replace('@OUT@', relative).replace('@SHOTS@', str(len(intro.SHOTS)))
-                       .replace('@PROFILE@', profile))
+                       .replace('@PROFILE@', profile).replace('@PHASES@', phases))
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])

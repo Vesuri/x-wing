@@ -187,39 +187,25 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
    5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED after the
-      [screen compare-and-copy change](perf-method.md#intro-screen-compare-and-copy),
-      from the first LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.45 s,
-      the 040 preset 455.80 s and the 030 preset 374.80 s. Shot durations run from
-      the first to the last matched frame. Use the
+      [animation change](perf-method.md#intro-animation-work), from the first LucasArts
+      frame to `m02i-intro-played`, DOSBox-X took 361.45 s and the 040 preset 453.68 s.
+      The unprofiled 030 control from the
+      [screen copy change](perf-method.md#intro-screen-compare-and-copy) took 374.80 s.
+      Shot durations run from the first to the last matched frame. Use the
       [full intro timing fixtures](perf-method.md#full-intro-timing) for new comparisons.
 
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
-      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.4 | 30.1 |
-      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.5 | 26.5 |
-      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.4 | 7.7 |
-      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 13.1 | 10.2 |
-      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.5 | 7.1 |
-      | Rolling credits | 2332–3518 | 121.4 | 147.4 | 121.2 |
+      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 36.0 | 30.1 |
+      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.4 | 26.5 |
+      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 15.3 | 7.7 |
+      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 13.3 | 10.2 |
+      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 14.1 | 7.1 |
+      | Rolling credits | 2332–3518 | 121.4 | 146.8 | 121.2 |
 
-      3. Profile the remaining animation work. For the **Turkana patrol** and **TIE
-         attack**, measure the existing `screen_compare`, `sprite_decode` and
-         `sprite_draw` paths, their generated fallbacks, and C2P on matched frames.
-         Include the patrol's busy full-screen frames and the attack's laser and
-         explosion spikes, using the 12,540-byte sample anchor in `--scene laser`.
-         Compare native declines and EMS refills per sprite, pixels decoded, marks per
-         row, converted pixels and time in Sound Blaster and FM service. Fix the largest
-         measured common cost once, then remeasure both shots and the hangar.
-         For **Ackbar**, price the animated bridge background, sprite work and speech
-         service separately. For the **launch**,
-         compare draw, video conversion, ready-to-show wait and audio on the same
-         frames. Its DOS mean is 51.1 ms, about half the other scenes' 102 ms, so
-         check presentation on two- and three-field intervals as well as total shot
-         time. If the guest has finished drawing and misses that cadence, trace the
-         queue and redundant conversions before changing any draw routine.
       4. Trace cut delays from the last old frame to the first new frame. Start with
-         Ackbar (3.34 s vs 0.81 s DOS), the wide hangar (3.68 s vs 0.81 s) and the
-         hangar preparations (3.46 s vs 0.79 s). The three spend 0.10–0.54 s in the
+         Ackbar (3.32 s vs 0.81 s DOS), the wide hangar (3.36 s vs 0.81 s) and the
+         hangar preparations (3.10 s vs 0.79 s). The three spend 0.10–0.14 s in the
          Amiga OS I/O windows (MEASURED). Time file reads and EMS mapping, translated
          resource decode and scene setup, palette fade steps, PIT and VGA retrace
          waits, and presentation of the first new frame. Trace the same phases on DOS
