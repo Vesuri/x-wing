@@ -266,17 +266,17 @@ and `make test-release-workbench`. Built by `make release` on 15.12.2026, the so
 The first release out of beta (`docs/design.md`, "Release 1.0"). It improves
 intro and credits playback and picture-relative speech timing, and fixes lost
 keyboard input when joystick port 2 is empty. Built by `make release` on
-17.12.2026 from `c1e8094`; the stripped build reproduced byte for byte and the
-archive audit passed, its beta-notice check catching 0.9's ReadMe. On `145c062`,
+17.12.2026 from `034eec6`; the stripped build reproduced byte for byte and the
+archive audit passed, its notice check catching 0.9's ReadMe. On `145c062`,
 whose game and helper are identical and whose slave and ReadMe differed only by
-the beta text, all seven installer modes from the archive, Workbench startup,
+the beta and speed text, all seven installer modes from the archive, Workbench startup,
 the WHDLoad smoke, boot, load and game runs including proportional joystick,
 and the input test and its plants passed. Pending on this archive: the WHDLoad
 and installer runs, then publication.
 
 | Artifact | SHA-256 |
 |---|---|
-| `X-Wing-1.0.lha`, 1,532,611 bytes | `06449659004810fab3f7d4e280fdf351599c97405811bc46498d74977762c443` |
+| `X-Wing-1.0.lha`, 1,532,560 bytes | `c00eff5d9e4cd03f5c3bb86453647ec43c6105bb4502ddf4824daa6de2e5bc7a` |
 | `X-Wing` (exe) | `98080a14b49d57e0cec826f1a2026a5d6a01f3b6b7860bc782a98ce5434b83cb` |
 | `X-Wing.slave` | `697c7f22b9742c9eb7e0f41e3468ee9a7b9ad6fb3dbf9c1817b6e964bba1befc` |
 | `X-WingInstallData` | `5b11eb68469fc753aad74c78e7b8a658aa3da8e3dcda5605629053df58931f37` |
