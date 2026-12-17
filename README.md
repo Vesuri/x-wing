@@ -11,11 +11,11 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga release: **0.9 (15.12.2026), a beta**.
+Current Amiga build: **1.0 (17.12.2026), a beta**.
 
-## What to expect from 0.9
+## What to expect from 1.0
 
-0.9 is a beta: it runs the whole game, with music, sound effects and speech, and is
+1.0 is a beta: it runs the whole game, with music, sound effects and speech, and is
 partly optimized. What it needs now is play on more machines and more of the game than
 the tests reach.
 
@@ -36,8 +36,8 @@ the tests reach.
   (WHDLoad: Custom1); the game asks for it centred at the concourse. The joysticks are
   not yet tested on real hardware.
 - **Speech:** spoken lines are kept in the Chip RAM the game leaves free, so a repeated
-  line starts at once. On a 68030 the intro runs slower than on the PC, so some of its
-  spoken lines are cut short or overlap.
+  line starts at once. In the intro, spoken lines can still start early or late relative
+  to the picture.
 - **Machines:** tested on emulated A1200s with a 68020 (started directly), a 68030 (with
   and without WHDLoad's `MMU` option), a 68040 and a 68060, and on a real A1200 with a
   68040.

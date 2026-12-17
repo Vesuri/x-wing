@@ -9,8 +9,8 @@ resume from a save at the flight's start, `make t-resume-<milestone>`), the musi
 prerendered effects on Paula (`make gates-audio`, `make test-amiga-audio`,
 `make t-amiga-sfx`) and the Sound Blaster build, the default, with the intro's speech on
 Paula (`make test-amiga-speech`; [translator design](translator-design.md), Speech).
-Releases are packaged on reduced gates (`make release`, [release](release.md)); the
-latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
+Releases are packaged on reduced gates (`make release`, [release](release.md)).
+Version 1.0 is prepared as a beta. The latest published release is 0.9.
 
 1. P8, speed ([port plan](port-plan.md#p8-speed-gate-7)). The instruments, the steps
    taken and their figures are in [perf-method](perf-method.md). The combat film, m17,
