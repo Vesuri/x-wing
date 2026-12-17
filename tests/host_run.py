@@ -250,15 +250,30 @@ def reference_inputs(trace: Path, *, exact_releases: bool = False,
     start: (lines, service events) to begin after (a resume's)."""
     irqs, releases = [], []
     n = start[1]
+    adjacent_irqs = 0
     for r in trace_rows(trace, start[0]):
-        if r["kind"] in ("svc", "svc_ret"):
-            n += 1
-        elif r["kind"] == "irq":
+        kind = r["kind"]
+        if kind == "irq":
             vec, svc, hits = r["detail"].split()
             assert int(svc[4:]) == n, r
             irqs.append((n, emit.label(r["module"], int(r["offset"], 16)),
                          int(hits[5:]), int(vec, 16)))
-        elif r["kind"] == "key_up":
+            continue
+        if kind == "svc_ret" and adjacent_irqs < len(irqs):
+            # DOSBox checks for IRQs before its first instruction callback.
+            # An IRQ on the service's return address can therefore precede
+            # that callback's svc_ret entry. The runtime logs the completed
+            # service before polling the return instruction.
+            resume = emit.label(r["module"], int(r["offset"], 16))
+            for i in range(len(irqs) - 1, adjacent_irqs - 1, -1):
+                service, label, hits, vector = irqs[i]
+                if (service, label, hits) != (n, resume, 0):
+                    break
+                irqs[i] = (n + 1, label, hits, vector)
+        adjacent_irqs = len(irqs)
+        if kind in ("svc", "svc_ret"):
+            n += 1
+        elif kind == "key_up":
             fields = r["detail"].split()
             release = n
             if exact_releases and len(fields) > 1:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -44,7 +45,32 @@ def case(tmp: Path, old: bytes, cur: bytes, ran: dict, archive: bool = True) -> 
     return H.poll_problems({"polls": f"{H.fnv(old):x}"}, trace, cur, sets)
 
 
+def service_return_irqs():
+    module = "XWING.EXE"
+    rows = [
+        ("svc", "0x04375", ""),
+        ("seek", "0x04377", ""),
+        ("irq", "0x04377", "08 svc=1 hits=0"),
+        ("irq", "0x04377", "08 svc=1 hits=0"),
+        ("svc_ret", "0x04377", ""),
+        ("irq", "0x04377", "08 svc=2 hits=1"),
+        ("svc", "0x04375", ""),
+        ("irq", "0x04379", "08 svc=3 hits=0"),
+        ("svc_ret", "0x04377", ""),
+    ]
+    records = [dict(kind=kind, module=module, offset=offset, detail=detail)
+               for kind, offset, detail in rows]
+    with patch.object(H, "trace_rows", return_value=iter(records)):
+        irqs, releases = H.reference_inputs(None)
+    resume = H.emit.label(module, 0x4377)
+    next_instruction = H.emit.label(module, 0x4379)
+    assert irqs == [(2, resume, 0, 8), (2, resume, 0, 8), (2, resume, 1, 8),
+                    (3, next_instruction, 0, 8)] and not releases, irqs
+    print("poll sets: exact service-return IRQ order")
+
+
 def main() -> int:
+    service_return_irqs()
     sabotage = "--sabotage" in sys.argv
     if sabotage:     # the plant: the executed map ignored
         real = H.poll_problems

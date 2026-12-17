@@ -1321,6 +1321,13 @@ draw, mirror span and palette span oracles passed 168, 108, 96 and 58
 comparisons respectively. Their sabotage checks and the compute-contract,
 IRQ-row and poll-set checks and plants also passed.
 
+The candidate's DOS poll trace records an IRQ at `XWING.EXE+04377`, the
+return from a DOS seek, immediately before the tracer records `svc_ret`.
+The tracer logs the return at the first execution of that instruction.
+The replay input reader places the zero-visit IRQ after that completed
+service while keeping its return address and order within the group. The
+poll-set tests exercise the ordering and an IRQ at a different address.
+
 From the candidate checkout, build the baseline in a separate worktree.
 Use a new directory for each capture.
 
