@@ -109,7 +109,8 @@ Copied from Secret Weapons of the Luftwaffe, as above.
 
 | Document | Read when |
 |---|---|
-| `README.md` | setting up a checkout: inputs to supply and the commands |
+| `README.md` | the user-facing overview: what to expect, requirements, installation |
+| `docs/building.md` | setting up a checkout: inputs to supply and the commands |
 | `docs/design.md` | choosing an approach or target; owner decisions |
 | `docs/port-plan.md` | the steps, what is copied from Secret Weapons of the Luftwaffe and why; what Wing Commander 2 shares |
 | `docs/phases.md` | before committing work of a new phase: the hard gates |
