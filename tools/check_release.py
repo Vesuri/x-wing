@@ -93,8 +93,9 @@ def main():
     assert b'$VER: Install ' + version + b' (' + DATE.encode() + b')' in payloads['Install']
     assert b'version ' + version + b' (' + DATE.encode() + b'):' in payloads['ReadMe']
     notice = payloads['ReadMe'].split(b'What to expect:')[0]
-    assert b'beta' not in notice.lower(), 'beta notice in the ReadMe'   # from 1.0
-    for heading in (b'partly\n optimized', b'What to expect:', b'Requirements:', b'Starting:', b'Installation:', b'Playing:',
+    for claim in (b'beta', b'partly', b'slow'):   # none from 1.0
+        assert claim not in notice.lower(), 'old notice in the ReadMe: ' + claim.decode()
+    for heading in (b'The port runs the whole game', b'What to expect:', b'Requirements:', b'Starting:', b'Installation:', b'Playing:',
                     b'History:', b'Contact:', b'Credits:', b'https://github.com/Vesuri/x-wing'):
         assert heading in payloads['ReadMe'], heading
     # WHDLoadSlave header, whdload.i: flags +14, BaseMem +16, keyexit +31, ExpMem +32.

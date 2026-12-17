@@ -12,7 +12,6 @@ Current release: **1.0 (17.12.2026)**. Download it from
 
 - The whole game runs: training, historical missions, the Tour of Duty, the tech room
   and the film room, with music, sound effects and speech.
-- Partly optimized: busy flight scenes and nebulae still slow down, most on a 68030.
 - Where the game does something the port does not support, it stops rather than
   guessing: WHDLoad shows "X-Wing stopped", a Shell shows a line starting with
   `XWING_STOP`. Please [report it](https://github.com/Vesuri/x-wing/issues) with that

@@ -78,8 +78,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ("**Partly optimized.** Expect busy flight scenes to slow down and the "
-              'game to stop on paths the tests have not reached; it needs 8 MB Fast RAM '
+    notice = ('The game stops on paths the tests have not reached; it needs 8 MB Fast RAM '
               f'started directly, more under WHDLoad. Read [what to expect]({README}) '
               'before installing.\n\n')
     return notice + ''.join(f'- {i}\n' for i in items) + (

@@ -49,7 +49,7 @@ is described in [whdload.md](whdload.md).
   - decodes every member with Lhasa, and checks the CRCs, the exact member set and identity
     with the build outputs;
   - checks the HUNK and icon magics and the version strings;
-  - checks the ReadMe's sections, including its notice, and that it no longer says beta;
+  - checks the ReadMe's sections, including its notice, which from 1.0 no longer says beta, partly optimized or slow;
   - checks the slave header: flags, 2 MiB Chip, 8.5 MiB ExpMem and Help;
   - refuses original file names;
   - scans every member for any 64-byte block, forward or byte-reversed, of the 284 files of

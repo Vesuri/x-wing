@@ -10,8 +10,8 @@
  This install applies to "X-Wing" 1.0, an unofficial Amiga port of the 1993
  PC game by LucasArts and Totally Games.
 
- The port runs the whole game and is partly
- optimized. Please read "What to expect" before installing.
+ The port runs the whole game. Please read "What to expect" before
+ installing.
 
 
  What to expect:
@@ -27,8 +27,6 @@
  matched the original.
 
  What to expect when playing:
- - Speed: the port is partly optimized. Busy flight scenes with many
-   ships, and nebulae, still slow down, most on a 68030.
  - The first start takes longer: the sound effects are prepared once and
    kept in the file sfx.cache beside the game.
  - Unsupported paths: the port stops rather than guessing when the game
