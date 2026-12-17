@@ -10,7 +10,7 @@
  This install applies to "X-Wing" 1.0, an unofficial Amiga port of the 1993
  PC game by LucasArts and Totally Games.
 
- THIS IS A BETA. The port runs the whole game and is partly
+ The port runs the whole game and is partly
  optimized. Please read "What to expect" before installing.
 
 
@@ -126,6 +126,7 @@
  History:
  --------
  version 1.0 (17.12.2026):
+ - no longer a beta
  - smoother intro, including the title zoom and opening crawl, with
    shorter pauses between scenes and smoother scrolling credits
  - intro speech follows the picture more closely, especially on a 68040

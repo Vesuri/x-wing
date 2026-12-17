@@ -37,7 +37,6 @@ slv_name dc.b "X-Wing",0
 slv_copy dc.b "1993 LucasArts",0
 slv_info dc.b "Amiga port by Vesuri",10
         dc.b "Version 1.0 (17.12.2026)",10
-        dc.b "Beta",10
         dc.b "Help quits",0
 slv_config dc.b "C1:B:Analog joystick in port 2;",0
         dc.b "$VER: X-Wing.slave 1.0 (17.12.2026)",0

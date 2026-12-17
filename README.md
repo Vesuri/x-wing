@@ -11,13 +11,13 @@ original's VGA version (320×200, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music and sound effects are resynthesised on Paula, and its digitized
 speech plays on Paula.
 
-Current Amiga build: **1.0 (17.12.2026), a beta**.
+Current Amiga release: **1.0 (17.12.2026)**.
 
 ## What to expect from 1.0
 
-1.0 is a beta: it runs the whole game, with music, sound effects and speech, and is
-partly optimized. What it needs now is play on more machines and more of the game than
-the tests reach.
+1.0 runs the whole game, with music, sound effects and speech, and is partly optimized.
+Reports from play on more machines and more of the game than the tests reach are
+welcome.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
   and compared step by step with the PC original under DOSBox-X. At each of these points

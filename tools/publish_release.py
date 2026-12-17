@@ -8,7 +8,7 @@ release date it derives:
   tag      the version (0.6), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    X-Wing <version> (dd.mm.yyyy)
-  notes    the beta notice and the change points of the version's history entry in
+  notes    the notice and the change points of the version's history entry in
            the archive's ReadMe
 Without PUBLISH=1 it only prints them. With it, it checks the GitHub account, that HEAD is
 on main on GitHub and that the tag and release do not exist, then tags, creates the release
@@ -58,7 +58,7 @@ def retry(step, done, what, tries=5):
 
 
 def notes_of(archive, version):
-    """The beta notice, then the version's history entry items, as Markdown."""
+    """The notice, then the version's history entry items, as Markdown."""
     readme = run('lha', 'pq', str(archive), f'{PREFIX}/ReadMe').stdout
     lines = readme.split('\n')
     head = re.compile(rf'^\s*version\s+{re.escape(version)}\s*\(')
@@ -78,7 +78,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ("**Beta, partly optimized.** Expect busy flight scenes to slow down and the "
+    notice = ("**Partly optimized.** Expect busy flight scenes to slow down and the "
               'game to stop on paths the tests have not reached; it needs 8 MB Fast RAM '
               f'started directly, more under WHDLoad. Read [what to expect]({README}) '
               'before installing.\n\n')
