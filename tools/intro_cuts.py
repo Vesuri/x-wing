@@ -4,6 +4,7 @@
   intro_cuts.py record NAME
   intro_cuts.py report DOS_TRACE [AMIGA_DIR ...]
   intro_cuts.py shot-work DOS_TRACE AMIGA_DIR ...
+  intro_cuts.py palette-work DOS_TRACE AMIGA_DIR ...
   intro_cuts.py files DOS_TRACE FRAME [--events]
   intro_cuts.py dac-record DOS_TRACE NAME
   intro_cuts.py dac-report DAC_TRACE AMIGA_DIR ...
@@ -71,12 +72,26 @@ SHOT_SPANS = (
 SHOT_POINTS = tuple((intro.FRONTEND, address, f'{name}_{edge}')
                     for name, start, end in SHOT_SPANS
                     for address, edge in ((start, 'in'), (end, 'out')))
+PALETTE_FRAMES = ((881, 1027), (1316, 1445), (1802, 1811))
+PALETTE_POINTS = SHOT_POINTS + tuple(
+    (module, address, f'{name}_{edge}')
+    for name, module, start, end in (
+        ('palette_copy', intro.FRONTEND, 0x06104, 0x06209),
+        ('palette_compare', intro.FRONTEND, 0x062B6, 0x063E4),
+        *(span for span in SPANS if span[0] in {'read', 'open', 'seek', 'close'}),
+    )
+    for address, edge in ((start, 'in'), (end, 'out')))
 
 
 def shot_bounds(dos):
     """Copy counts at the first return of the first and last frames."""
     anchors = intro.anchors(dos)
     return [(anchors[first - 1] + 1, anchors[last - 1] + 1) for first, last in SHOT_FRAMES]
+
+
+def palette_bounds(dos):
+    anchors = intro.anchors(dos)
+    return [(anchors[first - 2] + 1, anchors[last - 1] + 1) for first, last in PALETTE_FRAMES]
 
 
 def read_dos(trace):
@@ -326,6 +341,19 @@ def report(trace, directories):
                         converted_pixels=pixels, queue_to_show_ms=(displayed - queued) * 20)
 
 
+def work_capture(directory, dos):
+    _, amiga, _, _, _ = intro.read_amiga(directory)
+    intro.check_sequence(dos, amiga)
+    copies = intro.records(directory, 'copies', '>IIIIHH', len(amiga))
+    log = (directory / 'gdb.log').read_text()
+    endpoints = re.findall(r'^INTRO_PHASES (\d+)\nINTRO_CUTS (\d+)$', log, re.M)
+    if len(endpoints) != 1:
+        raise ValueError(f'{directory}: missing unique work endpoint')
+    n_conversions, n_events = map(int, endpoints[0])
+    return (copies, intro.records(directory, 'conversions', '>IIIIII', n_conversions),
+            intro.records(directory, 'cuts', '>IIII', n_events))
+
+
 def report_shot_work(trace, directories):
     dos, dos_probes = read_dos(trace)
     ranges = shot_bounds(dos)
@@ -342,16 +370,7 @@ def report_shot_work(trace, directories):
 
     names = tuple(name for _, _, name in SHOT_POINTS) + PLATFORM_POINTS
     for directory in directories:
-        _, amiga, _, _, _ = intro.read_amiga(directory)
-        intro.check_sequence(dos, amiga)
-        copies = intro.records(directory, 'copies', '>IIIIHH', len(amiga))
-        log = (directory / 'gdb.log').read_text()
-        endpoints = re.findall(r'^INTRO_PHASES (\d+)\nINTRO_CUTS (\d+)$', log, re.M)
-        if len(endpoints) != 1:
-            raise ValueError(f'{directory}: missing unique shot-work endpoint')
-        n_conversions, n_events = map(int, endpoints[0])
-        conversions = intro.records(directory, 'conversions', '>IIIIII', n_conversions)
-        events = intro.records(directory, 'cuts', '>IIII', n_events)
+        copies, conversions, events = work_capture(directory, dos)
         if any(tag >= len(names) or not any(lo <= copy < hi for lo, hi in ranges)
                for copy, _, _, tag in events):
             raise ValueError(f'{directory}: unexpected shot-work event')
@@ -386,6 +405,72 @@ def report_shot_work(trace, directories):
                                   conversion_inside_wait_ms=round(sum(covered_ms(converted, a, b)
                                                                      for a, b in spans['pit_wait']), 3),
                                   outside_brackets_ms=round(elapsed_ms-covered, 3))), flush=True)
+
+def report_palette_work(trace, directories):
+    dos, probes = read_dos(trace)
+    anchors = intro.anchors(dos)
+    ranges = palette_bounds(dos)
+    names = tuple(name for _, _, name in PALETTE_POINTS) + PLATFORM_POINTS
+    palette = ('palette_copy', 'palette_compare')
+    file_ops = ('read', 'open', 'seek', 'close')
+    file_entries = {name + '_in' for name in file_ops}
+    dos_files = [(float(row['ms']), row['name'][:-3]) for row in probes if row['name'] in file_entries]
+    if not dos_files:
+        raise ValueError(f'{trace}: no DOS file probes for comparison')
+    for directory in directories:
+        copies, conversions, events = work_capture(directory, dos)
+        if any(tag >= len(names) or not any(lo <= copy < hi for lo, hi in ranges)
+               for copy, _, _, tag in events):
+            raise ValueError(f'{directory}: unexpected palette-work event')
+        for (first, last), (lo, hi) in zip(PALETTE_FRAMES, ranges):
+            start, end = copies[lo - 1][2:4], copies[hi - 1][2:4]
+
+            def clock(f, b):
+                return intro.beam_clocks(*start, f, b) / 3546.895
+
+            elapsed_ms = clock(*end)
+            measured = ((names[tag], clock(f, b)) for copy, f, b, tag in events if lo <= copy < hi)
+            counts, rejects, spans = summarize(measured, elapsed_ms, beam=True)
+            if not all(spans[n] for n in palette) or counts['pit_wait'] != last - first + 1:
+                raise ValueError(f'{directory}: incomplete palette or pacing probes at frames {first}–{last}')
+            spans['conversion'], _ = within_cut(conversions, start, end)
+            for f0, b0, f1, b1, _, _ in copies[lo:hi]:
+                try:
+                    begin = clock(f0, b0)
+                    length = intro.beam_clocks(f0, b0, f1, b1) / 3546.895
+                except ValueError:
+                    rejects['copy'] += 1
+                    continue
+                spans['copy'].append((begin, begin + length))
+
+            def cost(group, a=0, b=elapsed_ms):
+                return round(covered_ms([pair for name in group for pair in spans[name]], a, b), 3)
+
+            def frame_cost(frame):
+                prev, cur = anchors[frame - 2:frame]
+                a, b = clock(*copies[prev][2:4]), clock(*copies[cur][2:4])
+                dos_ms = dos[cur].ms - dos[prev].ms
+                amiga_ms = (copies[cur][2] - copies[prev][2]) * 20
+                work = dict(palette=palette, decode=('sprite_decode_a', 'sprite_decode_b'),
+                            sprites=('sprite_draw_a', 'sprite_draw_b'), conversion=('conversion',), copy=('copy',),
+                            file=file_ops, raw_file=('raw_file',), os_window=('os_window',),
+                            io_handoff=('io_handoff',), display_drain=('display_drain',), pacing=('pit_wait',))
+                durations = {name: cost(group, a, b) for name, group in work.items()}
+                covered = covered_ms([pair for group in work.values() for name in group for pair in spans[name]], a, b)
+                return dict(frame=frame, dos_ms=round(dos_ms, 3), amiga_ms=amiga_ms,
+                            excess_ms=round(amiga_ms - dos_ms, 3), beam_ms=round(b - a, 3),
+                            io_ms=(copies[cur][4] - copies[prev][4]) * 20, spans_ms=durations,
+                            dos_files=Counter(name for ms, name in dos_files if dos[prev].ms <= ms < dos[cur].ms),
+                            outside_ms=round(b - a - covered, 3))
+
+            frames = [frame_cost(frame) for frame in range(first, last + 1)]
+            largest = sorted(frames, key=lambda row: row['excess_ms'], reverse=True)[:6]
+            watched = [row for row in frames if row['frame'] in (
+                981, 1423, 1424, 1427, 1428, 1429, 1430, 1433, 1802, 1805)]
+            print(json.dumps(dict(arm=directory.name, frames=[first, last], elapsed_ms=round(elapsed_ms, 3),
+                                  palette_copy_ms=cost(palette[:1]), palette_compare_ms=cost(palette[1:]),
+                                  counts=counts, rejected_brackets=rejects, largest=largest, watched=watched)),
+                  flush=True)
 
 
 def files(trace, frame, csv_output):
@@ -457,6 +542,9 @@ def main():
     shots = sub.add_parser('shot-work')
     shots.add_argument('dos', type=Path)
     shots.add_argument('amiga', type=Path, nargs='+')
+    palette = sub.add_parser('palette-work')
+    palette.add_argument('dos', type=Path)
+    palette.add_argument('amiga', type=Path, nargs='+')
     census = sub.add_parser('files')
     census.add_argument('dos', type=Path)
     census.add_argument('frame', type=int, choices=FRAMES)
@@ -473,6 +561,8 @@ def main():
             report_dac(args.dos, args.amiga)
         elif args.command == 'shot-work':
             report_shot_work(args.dos, args.amiga)
+        elif args.command == 'palette-work':
+            report_palette_work(args.dos, args.amiga)
         else:
             report(args.dos, args.amiga)
     except (ValueError, OSError) as error:

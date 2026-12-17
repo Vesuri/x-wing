@@ -1028,6 +1028,105 @@ sed "s|@OUT@|$capture|g" amiga/intro_bridge.gdb.in > "$capture/fixture.gdb"
 nice -n 10 python3 tests/test_mirror_span.py --amiga "$capture"
 ```
 
+#### Palette copy and comparison in the slow shots
+
+The PAL 040 fixture brackets palette copy `+06104` and compare `+062B6`
+from entry through return. It also records the draw, conversion, pacing
+and file phases between the matched DOS copies. The windows include the
+intervals ending at frames 881–1027 in Turkana, 1316–1445 in TIE attack,
+and 1802–1811 in launch. The report ranks the excess intervals against
+DOS and keeps the watched frames for comparisons even if their rank moves.
+
+The native rows at `+0616D` and `+06342` keep the palette locks and
+resource setup in translated code. Each checks the colour bounds once,
+then advances through the RGB bytes with host pointers. The copy uses
+32-bit moves on non-overlapping ranges and leaves the original direction's
+indexes and flags. The comparison advances through the first unequal
+triple. Clipping, wrapped offsets, and EMS addresses take the translated
+paths. The copy also falls back for overlapping payloads.
+
+MEASURED in one matched PAL `a1200-040` run per arm, with `0160a16` as
+the baseline. Palette call counts matched in all three windows. The totals
+include setup, resource locks and releases.
+
+| DOS frame intervals ending at | Palette copy, before → native (ms) | Palette compare, before → native (ms) | Window, before → native (s) |
+|---|---:|---:|---:|
+| Turkana 881–1027 | 1,050.4 → 42.5 | 475.9 → 29.7 | 19.286 → 18.032 |
+| TIE attack 1316–1445 | 1,004.1 → 33.6 | 493.0 → 26.2 | 18.331 → 16.557 |
+| Launch 1802–1811 | 197.7 → 2.6 | 34.7 → 2.0 | 1.333 → 1.109 |
+
+The full intro took 395.26 → 391.20 s. The first-to-last frame times for
+Turkana, TIE attack and launch were 34.62 → 33.10 s, 32.98 → 30.38 s and
+10.18 → 9.26 s. Both arms reached `m02i`, matched all 7,608 copy sites and
+produced byte-identical screen and DAC checkpoints. Both matched the 43 DOS
+PCM payloads in order and submitted the same extra request. The request
+at DOS frame 1979 moved from 826 ms to 1,066 ms late relative to its picture
+anchor in this pair.
+
+Turkana frame 981 took 500 ms in both arms against 103 ms on DOS. The I/O
+counter added 260 ms and the beam brackets put about 262 ms in one
+AmigaOS window. The file and raw file probes recorded no calls there.
+The separate debugger run reached that window from `amiga_audio_sb_block`
+at copy ordinal 2082. The speech cache grew from zero to 1,560,576 bytes
+while that window was open, at the first spoken block.
+
+The TIE outliers shifted between frames in the matched runs. The largest
+baseline excess, at frame 1428, included 287 ms inside screen compare and
+copy, 172 ms in the two sprite routines and 10 ms in the palette calls.
+In the native run the largest excess was at frame 1429. It spent 106 ms
+in screen compare and copy, 100 ms in conversion, 82 ms in the two sprite
+routines, and 178 ms outside the probes. Its palette calls took 0.45 ms.
+Neither frame recorded an AmigaOS window.
+
+| TIE frame | DOS (ms) | 040 baseline (ms) | 040 native (ms) |
+|---|---:|---:|---:|
+| 1424 | 106 | 240 | 260 |
+| 1427 | 103 | 220 | 320 |
+| 1428 | 100 | 560 | 260 |
+| 1429 | 103 | 300 | 460 |
+| 1430 | 103 | 180 | 300 |
+
+Launch frame 1805 fell from 360 to 60 ms, with its palette bracket falling
+from 119 to 0.45 ms. Frame 1811 rose from 140 to 400 ms, including 130 ms
+of clipped decode and 255 ms outside the probes in the native run.
+
+```sh
+cuts=ref/dosbox/runs/INTRO_CUTS/trace
+nice -n 10 python3 tools/perf_film.py tmp/palette-040-after --scene intro-full --cpu 68040 --intro-palette-work "$cuts"
+nice -n 10 python3 tools/intro_cuts.py palette-work "$cuts" tmp/palette-040-before tmp/palette-040-after
+```
+
+Capture the DOS row inputs with their EMS service history. The first
+snapshot anchors the two loops past the start of Turkana's slower half.
+The original x86 oracle passed 58 comparisons and caught all four plants.
+Both live Amiga row captures matched the original's RAM, registers and flags
+on replay.
+
+```sh
+nice -n 10 python3 tools/pc_run.py native-intro-palette --fastyes --services --time-limit 600 \
+    --snapshots turkana@FRONTEND.OVL+e602#880,copy0@FRONTEND.OVL+0616d,compare0@FRONTEND.OVL+06342,copy1@FRONTEND.OVL+0616d#257,compare1@FRONTEND.OVL+06342#257 \
+    --exit-after compare1
+nice -n 10 make t-intro-palette t-sab-intro-palette
+```
+
+The live row replay uses the palette timing image to anchor the capture at
+copy ordinal 1881, then identifies the AmigaOS window between ordinals 2081
+and 2083. It runs separately from the timing arms.
+
+```sh
+. amiga/env.sh
+capture="$PWD/tmp/palette-replay"
+image="$PWD/tmp/palette-040-after/image/out"
+nice -n 10 python3 tests/test_intro_palette.py --fixture "$capture"
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+(cd amiga && DEBUG_PORT="$port" FSUAE_PORT_PINNED=1 FSUAE_CLAIM_STRICT=1 AMIGA_CPU=68040 WARP=1 \
+    FSUAE_RUN=../tmp/palette-replay/run XWING_GAME_DIR=../tmp/palette-040-after/game \
+    XWING_ELF="$image/XWing.elf" nice -n 10 ./debug.sh "" "$capture/fixture.gdb" "$image/XWing.exe") \
+    > "$capture/gdb.log" 2>&1
+nice -n 10 python3 tests/test_intro_palette.py --amiga "$capture"
+rg '^TURKANA_(OS_BEGIN|IO_OK)' "$capture/gdb.log"
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three

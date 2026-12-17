@@ -217,6 +217,8 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
          over the full 040 intro in one matched pair of runs.
          The [Ackbar bridge native](perf-method.md#ackbar-bridge-background)
          shortened that shot from 11.56 to 10.24 s against 7.75 s on DOS.
+         The [palette span natives](perf-method.md#palette-copy-and-comparison-in-the-slow-shots)
+         saved 4.06 s over the full 040 intro in one matched pair.
          - **7.1** Price a shared C2P change on the exact 040 preset. Record the 32-pixel
             groups changed by screen compare and the groups each back bitmap converts
             across both bitmap ages. For TIE attack and late Turkana, pin and price
@@ -226,13 +228,6 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             rectangles from launch and Ackbar. Keep the conversion that reduces
             ready-to-ready time and yields byte-identical planar output in `t-c2p-vga`,
             its plants and matched captures of both bitmaps.
-         - **7.4** Reprice the palette copy and compare (`FRONTEND.OVL+06104` and `+062B6`)
-            over the slower halves of Turkana and TIE attack and the launch burst after
-            the shared changes. If still material, prototype a loop that advances the
-            RGB triples by pointer and checks the index bounds once per span. Check
-            both copy directions, clipping, overlap and EMS mappings against the original.
-            Recheck Turkana's 260 ms of file I/O in the interval ending at frame 981,
-            and inspect the largest individual TIE gaps after the renderer work.
          - **7.5** For launch, rerun frames 1741–1881 after each shared change and compare the
             1802–1811 burst with the rest of the shot. If the 040 still misses the
             51 ms DOS budget, bracket the next largest caller in that burst and test
