@@ -187,10 +187,9 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
             directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
             whose time on a real drive differs.
    5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED after the
-      [credits display fix](perf-method.md#rolling-credits), from the first LucasArts
-      frame to `m02i-intro-played`, DOSBox-X took 361.45 s and the 040 preset 407.02 s.
-      The unprofiled 030 control from the earlier
-      [screen copy change](perf-method.md#intro-screen-compare-and-copy) took 374.80 s.
+      [DAC batch and loader changes](perf-method.md#wide-hangar-dac-and-loader-follow-up),
+      from the first LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.45 s,
+      the 040 preset 401.74 s, and the 030 control 370.88 s.
       Shot durations run from the first to the last matched frame. Use the
       [full intro timing fixtures](perf-method.md#full-intro-timing) and the
       [scene cut phase report](perf-method.md#intro-scene-cuts) for new comparisons.
@@ -198,44 +197,18 @@ latest is 0.9, a beta (`docs/design.md`, "Release 0.9").
       | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
       |---|---:|---:|---:|---:|
       | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 35.9 | 30.1 |
-      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.1 | 26.5 |
+      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.7 | 26.5 |
       | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 11.9 | 7.7 |
       | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 10.3 | 10.2 |
-      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 10.5 | 7.1 |
-      | Rolling credits | 2332–3518 | 121.4 | 120.6 | 121.2 |
+      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 10.6 | 7.1 |
+      | Rolling credits | 2332–3518 | 121.4 | 120.7 | 120.8 |
 
-      6. Validate each accepted change on matched frames and cuts, then run the full
-         intro on both presets. Use the DOS durations above as the comparison and the
-         030 shot durations as a control. Keep changes whose repeated measurements
-         move the affected shots or cuts closer to DOS. Report the remaining gap and the
-         change in picture-to-speech offset through the last spoken scene. Use the
-         zoom and crawl as cadence controls. Preserve frame order and the original
-         PIT and Sound Blaster behavior. Run the affected x86 oracles, guards and
-         sabotage checks (`t-screen-compare` and `t-sab-screen-compare` for the copy),
-         the `m02i-intro-played` lockstep and relevant replay checks, and
-         `test-amiga-speech` for changes before the credits. Record the measurements
-         and their method in [perf-method](perf-method.md).
-         Before the final runs, price the changes from the
-         [wide hangar investigation](perf-method.md#wide-hangar-dac-and-loader-follow-up).
-         1. Batch the indexed RGB upload at `FRONTEND.OVL+17917` and price the
-            palette-only handoff using the shown bitmap's pointers. Coalesce a
-            palette update with the new picture when its rows are ready. Test the
-            uploader's `3DAh` bypass as its own production change, following Test
-            Drive 3 `b624ac4`. Compare the DOS DAC steps, the palettes actually
-            shown, fade duration, and speech cues.
-         2. Price a guarded native for the palette interpolation loops at
-            `FRONTEND.OVL+06DF2` and `+06F46`. Replace the per-component helper
-            calls with a native multiply and signed division by 256 rounded toward
-            zero, using the original palette bytes as the oracle. Use the existing
-            mapper and upload boundaries when measuring the interpolation.
-         3. Time the display drain in `beginIO` separately from OS handback and
-            raw file I/O. Price caching the 141 KiB read-only `HANGER1.LFD` against
-            the matched opens, seeks and reads, counting the cache fill. Bracket
-            the reader's `fread` and clock/input calls separately, along with the
-            resource slot lookups and scene setup between the existing probes.
-            Price the buffered `fread` path and the reversed DOS read copy from
-            Wing Commander 2 `615b6f3` against the remaining loader time while
-            preserving the reader's clock and input calls.
+      6. Verify the positive endpoints of Sound Blaster host lockstep and the
+         deterministic Amiga replay at `m02i-intro-played`. Both PAL production runs,
+         the affected x86 oracles, guards and plants, the Sound Blaster logo replay,
+         and the live fade and speech checks passed. The DAC, interpolation and
+         loader measurements and the final speech offsets are in
+         [perf-method](perf-method.md#wide-hangar-dac-and-loader-follow-up).
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix

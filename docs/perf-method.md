@@ -664,6 +664,44 @@ TF is set. The production path keeps the wait. The batch removes the mixed
 palettes measured in the control without shortening both fades to the
 bypass's cadence.
 
+The final pair of PAL presets used one image with the full intro observer and
+no cut probes. Each preset ran once with and once without the batch. Times
+are from the first LucasArts copy to `m02i-intro-played`. The wide-hangar cut
+in this comparison uses copy returns rounded to PAL fields.
+
+| Full intro timing (s) | DOS | PAL 040 before batch | PAL 040 with batch | PAL 030 before batch | PAL 030 with batch |
+|---|---:|---:|---:|---:|---:|
+| Full intro | 361.447 | 407.100 | 401.740 | 372.560 | 370.880 |
+| Wide-hangar cut | 0.814 | 2.620 | 2.340 | 1.720 | 1.660 |
+| Turkana patrol | 29.950 | 35.980 | 35.900 | 30.000 | 30.080 |
+| TIE attack | 26.580 | 34.520 | 34.740 | 26.460 | 26.460 |
+| Ackbar | 7.751 | 11.920 | 11.940 | 7.740 | 7.720 |
+| Hangar prep | 10.230 | 10.240 | 10.260 | 10.180 | 10.180 |
+| X-Wing launch | 7.175 | 10.360 | 10.560 | 7.120 | 7.120 |
+| Rolling credits | 121.361 | 120.680 | 120.700 | 120.720 | 120.840 |
+
+The batch left a 40.293 s gap to DOS on the 040 and 9.433 s on the 030.
+All four runs matched the order of 7,608 copies. The six screen and DAC
+samples were byte-identical, and the zoom and crawl kept 100 ms median and
+120 ms p95 cadence. Each final arm started exactly the 43 DOS speech
+payloads in order. The 040 comparison arm without the batch made one extra
+request at the first dogfight. The final 040 speech smoke reached `m02i`
+with 44 blocks started, including the one-byte test, and counted 31
+completions at its last probe. The live fade check passed all six fades
+and caught five failures on its plant.
+
+Picture-relative offsets against DOS changed as follows through the last
+spoken cue. Positive is later relative to the matched picture.
+
+| DOS frame | PAL 040 before → with batch (ms) | PAL 030 before → with batch (ms) |
+|---|---:|---:|
+| 1603 | −364 → −324 | 16 → 36 |
+| 1631 | −653 → −673 | 27 → 27 |
+| 1930 | 975 → 675 | 455 → 375 |
+| 1979 | 806 → 1,426 | 906 → 546 |
+| 2075 | 864 → 964 | 804 → 624 |
+| 2120 (last spoken cue) | 57 → 117 | 17 → 17 |
+
 ```sh
 run=ref/dosbox/runs/INTRO_CUTS
 nice -n 10 python3 tools/intro_cuts.py report "$run/trace" tmp/cuts-040
