@@ -16,7 +16,7 @@ Current release: **1.0 (17.12.2026)**. Download it from
   guessing: WHDLoad shows "X-Wing stopped", a Shell shows a line starting with
   `XWING_STOP`. Please [report it](https://github.com/Vesuri/x-wing/issues) with that
   line and what you were doing.
-- Saving under WHDLoad has not been tested yet; keep copies of pilots you care about.
+- Pilot saves persist when you quit WHDLoad with Help.
 - The first start takes longer while the sound effects are prepared.
 - Roland and General MIDI music are not supported.
 - The copy-protection question is skipped.

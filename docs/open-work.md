@@ -2,14 +2,8 @@
 
 ## Compatibility checks (P9)
 
-- **P9.1** Measure Fast and Chip RAM low-water marks in flight and on a start with
-   an existing `sfx.cache`. [WHDLoad memory](whdload.md#memory)
-- **P9.3** Verify live playback on an Amiga of a flight speech block from the EMS
-   page frame. [Speech playback](translator-design.md#sound-d10)
-- **P9.4** Verify that a pilot saved under WHDLoad persists after quitting to
-   Workbench. [WHDLoad tests](whdload.md#tests)
 - **P9.5** Verify both digital and proportional joystick input on a real A1200.
-   [Gate 8](port-plan.md#p9-release-gate-8)
+  [Hardware check](whdload.md#a1200-joystick-check)
 
 ## Shared translator and replay
 

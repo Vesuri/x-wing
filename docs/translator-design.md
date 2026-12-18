@@ -1176,6 +1176,13 @@ code drives the card. The AdLib build's generated code is unchanged by it.
   reference's 44: on the 68030 the intro runs about 3.5 times slower than on DOS, its
   lines on the PIT clock run ahead of its pictures, and some differ and overlap. `amiga/run.sh`
   boots the Sound Blaster setup when the image is this build.
+- Live flight (MEASURED, 2026-12-18): `tools/test_whdload_compat.sh flight` runs
+  the 1.0 executable under WHDLoad on a PAL 68030 in Tour I's Destroy Imperial
+  Convoy. At the generated flight poll, the most recent block had finished
+  playing at 5,555 samples/s and all 10 starts had corresponding ends. The
+  player's Chip sample is keyed to EMS address E9741h. Undoing its unsigned
+  to signed conversion gives all 7,177 bytes of `tgtdestr` in the original DOS
+  `RESOURCE/BLAST.LFD`. [WHDLoad test setup](whdload.md#memory)
 - Sound during disk I/O: each dos.library call runs in an I/O window, which hands the
   VERTB and SOFTINT vectors back to Exec (`XWing.cpp` beginIO). The window's vertical
   blank server runs `Audio::verticalBlank` and causes a software interrupt for
