@@ -1339,6 +1339,21 @@ after the first VGA copy and at the fourth visit to `FRONTEND.OVL+17929`
 after a DAC upload (MEASURED). Both reached the queued Copper handoff and
 passed the display and host lockstep checks.
 
+The full deterministic PAL 040 replay and Sound Blaster host lockstep
+reached `m02i-intro-played` against the same DOSBox-X reference recorded
+with the palette-span build's poll set (MEASURED). Both consumed
+144,164,720 service events, 105,498 interrupts, 4,200,514 VGA status
+reads, 1,008 DSP status reads and 44 Sound Blaster blocks. The endpoint
+checks matched the captured registers, guest RAM, VGA and DAC. The
+replay's display capture matched all 64,000 shown pixel indices and
+256 DAC entries at the verified Copper handoff.
+
+```sh
+nice -n 10 make gen
+nice -n 10 python3 tools/reference.py --jobs 1 --polls m02i-intro-played
+WARP=1 nice -n 10 make test-amiga AMIGA_CPU=68040 AMIGA_MILESTONE=m02i-intro-played AMIGA_ARGS='--timeout 40000'
+```
+
 From the candidate checkout, build the baseline in a separate worktree.
 Use a new directory for each capture.
 

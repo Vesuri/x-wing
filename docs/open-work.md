@@ -203,12 +203,6 @@ The latest is 1.0, the first release out of beta (`docs/design.md`, "Release 1.0
       | X-Wings launch from the Independence | 1741–1881 | 7.2 | 10.6 | 7.1 |
       | Rolling credits | 2332–3518 | 121.4 | 120.7 | 120.8 |
 
-      6. Verify the positive endpoints of Sound Blaster host lockstep and the
-         deterministic Amiga replay at `m02i-intro-played`. Both PAL production runs,
-         the affected x86 oracles, guards and plants, the Sound Blaster logo replay,
-         and the live fade and speech checks passed. The DAC, interpolation and
-         loader measurements and the final speech offsets are in
-         [perf-method](perf-method.md#wide-hangar-dac-and-loader-follow-up).
       7. Close the four large in-shot gaps using the
          [shot profiles](perf-method.md#four-slow-intro-shots). The 040 uses the
          frame budget drawing and converting pixels. Preserve the guest pacing
@@ -236,12 +230,6 @@ The latest is 1.0, the first release out of beta (`docs/design.md`, "Release 1.0
             four- to eight-byte packets in the existing clipped decoder. Keep
             the scratch bytes and EMS-boundary behavior covered by
             `t-sprite-decode` and `t-sab-sprite-decode`.
-         - **7.6** Verify host lockstep and deterministic Amiga replay through
-            `m02i-intro-played` with the poll set from the palette-span build.
-            The [alternating PAL runs](perf-method.md#full-intro-comparison-on-both-pal-presets)
-            verified the timing, 7,608 copy sites, screen and DAC checkpoints,
-            all 43 DOS PCM starts and the speech offsets. The affected oracles
-            and plants passed.
 2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
    archive allowlist and original-bytes scan, the version strings, the reproducible
    image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
