@@ -5,3 +5,4 @@ Alone in the Dark	40e0fd1369da143a3dfe527ea1adf08ccf291e80	Macintosh runtime reu
 Prince of Persia 2	25e14aada45be33f9942c56b82450539fbe479f8	extraction, AppleDouble/AFI1 metadata, MacBinary HFS installer and MAME input helper adapted; System 7.5.5 drive archive and ADB modem ROM pins shared
 Secret Weapons of Luftwaffe	658fc602e94f773456e06ff0ef1631981905967e	release 0.93; translator, runtime, Amiga platform and release tooling copied and adapted per docs/port-plan.md; standing rules, docs/phases.md and docs/translator-design.md copied; DOSBox-X tag and build_dosbox_x.sh adapted; headless DOSBox-X conventions
 DOSBox-X	4f19017c5f565dc40d01fede0f1382892e7243d7	dosbox-x-v2026.08.31, patched by tools/patches for the DOS reference
+Kalmalyzer/kalms-c2p	d8ecf79a3325615305dd800ae7704b518e0d9dda	030 display kernel and 040 trial; performance methods

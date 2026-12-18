@@ -39,7 +39,6 @@ commands
   x/s *(char **)($sp+4)
   quit 1
 end
-set $converted = 0
 break *intro_copy_point
 commands
   silent
@@ -55,32 +54,33 @@ commands
   end
   continue
 end
-break *c2p_vga_030
-commands
-  silent
-  set $copy = intro_copy_count
-  if {after}
-    set $display = XWing::application->display
-    set $dst = *(unsigned char **)($sp+8)
-    set $bitmap = $dst >= $display->screen[0] && $dst < $display->screen[0] + 8000 ? 0 : 1
-    set $index = $dst - $display->screen[$bitmap]
-    printf "CONVERT_GROUPS %u %u %u %u %d\\n", $copy, $bitmap, *(unsigned *)($sp+12), *(unsigned *)($sp+16), $index
-    set $converted = 1
-  end
-  continue
-end
 set $publication = 0
 break *amiga_display_queued
 commands
   silent
-  if $converted
-    set $end = *(char **)&rt_guest - 0xa0000 + 1
-    set $start = $display->screen[$bitmap]
-    eval "dump binary memory ../{relative}/vga-%u.bin %lu %lu", $publication, (unsigned long)($end-64000), (unsigned long)$end
-    eval "dump binary memory ../{relative}/planar-%u.bin %lu %lu", $publication, (unsigned long)$start, (unsigned long)($start+64000)
-    printf "PLANAR_GROUPS %u %u\\n", $publication, $bitmap
-    set $publication = $publication + 1
-    set $converted = 0
+  set $copy = intro_copy_count
+  if {after}
+    set $pixels = 'observer.c'::conversion.pixels
+    if $pixels
+      set $display = XWing::application->display
+      set $back = $display->queue.pending
+      if $back < 0 || $back > 1
+        printf "C2P_GROUPS invalid queue slot %d\\n", $back
+        quit 1
+      end
+      set $bitmap = $display->queue.bitmap[$back]
+      if $bitmap > 1
+        printf "C2P_GROUPS invalid bitmap %u\\n", $bitmap
+        quit 1
+      end
+      set $end = *(char **)&rt_guest - 0xa0000 + 1
+      set $start = $display->screen[$bitmap]
+      eval "dump binary memory ../{relative}/vga-%u.bin %lu %lu", $publication, (unsigned long)($end-64000), (unsigned long)$end
+      eval "dump binary memory ../{relative}/planar-%u.bin %lu %lu", $publication, (unsigned long)$start, (unsigned long)($start+64000)
+      printf "CONVERT_PIXELS %u %u %u\\n", $copy, $bitmap, $pixels
+      printf "PLANAR_GROUPS %u %u\\n", $publication, $bitmap
+      set $publication = $publication + 1
+    end
   end
   continue
 end
@@ -120,7 +120,12 @@ def report(out):
     bitmap_checks = Counter()
     pending = None
     for line in log.splitlines():
-        if line.startswith("CONVERT_GROUPS "):
+        if line.startswith("CONVERT_PIXELS "):
+            copy, bitmap, pixels = map(int, line.split()[1:])
+            if pending or bitmap not in {0, 1} or not 0 < pixels <= 64000 or pixels % 32:
+                raise ValueError(f"copy {copy}: invalid publication extent")
+            pending = (copy, bitmap, pixels // 32)
+        elif line.startswith("CONVERT_GROUPS "):
             copy, bitmap, width, height, offset = map(int, line.split()[1:])
             if (not width or width % 32 or not height or offset < 0 or offset % 4 or
                     offset % 40 + width // 8 > 40 or offset // 40 + height > 200):

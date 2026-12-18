@@ -2595,13 +2595,12 @@ def resident_problems(sabotage: str | None = None) -> list[str]:
 
 
 def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
-    """rt_vram_mark_short (rt_entry.s, a byte or word store's mark) against
-    rt_vram_mark on the run's own image, where the m68k differential has no mark:
-    from the same rows (none marked, or every row's columns 100..200 with rows 50
-    to 149 marked), the same rows, first and end row after both, for offsets at
-    the rows' ends, the frame's ends and the 64 KiB wrap, through segments below,
-    at and above A000h. The music IRQ must leave the interrupted renderer's
-    fallback state intact, including when the field task presents in the handler."""
+    """Check video marks against the guest segment and frame geometry.
+
+    Cover single-row spans, full rows across a boundary, frame clipping and
+    the 64 KiB wrap. The music IRQ must leave the interrupted renderer's
+    fallback intact, including when the field task presents in the handler.
+    """
     problems = []
     h = Host(INSTALL, elf=elf, sabotage=sabotage)
     ret = h.syms["plat_exit"]   # stop address, never executed
@@ -2628,22 +2627,43 @@ def vram_mark_problems(elf: Path, sabotage: str | None = None) -> list[str]:
         seed(start)
         return call(fn, d7, d6, a0)
 
+    def expected(start, offset, count, distance):
+        image, first, end = start
+        marked = [list(pair) for pair in struct.iter_unpack(">2H", image)]
+        stop = offset + count
+        for lo, hi in ((offset, min(stop, 0x10000)), (0, max(stop - 0x10000, 0))):
+            lo, hi = max(lo + distance, 0), min(hi + distance, 64000)
+            if lo >= hi:
+                continue
+            row, col = divmod(lo, 320)
+            last, last_col = divmod(hi - 1, 320)
+            first, end = min(first, row), max(end, last + 1)
+            if row != last:
+                marked[row:last + 1] = [[0, 320]] * (last - row + 1)
+            else:
+                left, right = marked[row]
+                marked[row] = [min(left, col) if right else col, max(right, last_col + 1)]
+        image = b"".join(struct.pack(">2H", *pair) for pair in marked)
+        return True, image, first.to_bytes(2, "big"), end.to_bytes(2, "big")
+
     offsets = (0, 1, 2, 318, 319, 320, 639, 640, 0x3E7F, 0x7CFF, 63678, 63679, 63998, 63999,
-               64000, 0xFFFE, 0xFFFF)
+               64000, 0xFEBF, 0xFEC0, 0xFEC1, 0xFFFE, 0xFFFF)
     for seg in (0x9001, 0x9FF0, 0xA000, 0xA014, 0xA3E8, 0xAF9F):
         a0 = (seg - 0xA000) * 16
         for off in offsets:
-            for n in (1, 2):
+            for n in (0, 1, 2, 3, 16, 32, 255, 256, 319, 320, 321, 64000, 65536):
                 for start in (empty, some):
-                    want = run("rt_vram_mark", start, off, n, a0)
-                    got = run("rt_vram_mark_short", start, off | 0x5A5A0000, n, a0)
-                    if not got[0] or got != want:
-                        diff = next((y for y in range(200) if got[1][4 * y:4 * y + 4] != want[1][4 * y:4 * y + 4]),
-                                    None)
-                        problems.append(f"rt_vram_mark_short {seg:04X}:{off:04X} {n} bytes from "
-                                        f"{'no rows' if start is empty else 'marked rows'}: "
-                                        + ("no return" if not got[0] else
-                                           f"row {diff} or top/bottom differ from rt_vram_mark"))
+                    want = expected(start, off, n, a0)
+                    paths = ("rt_vram_mark", "rt_vram_mark_short") if n in (1, 2) else ("rt_vram_mark",)
+                    for fn in paths:
+                        got = run(fn, start, off | 0x5A5A0000, n, a0)
+                        if got != want:
+                            diff = next((y for y in range(200)
+                                         if got[1][4 * y:4 * y + 4] != want[1][4 * y:4 * y + 4]), None)
+                            problems.append(f"{fn} {seg:04X}:{off:04X} {n} bytes from "
+                                            f"{'no rows' if start is empty else 'marked rows'}: "
+                                            + ("no return" if not got[0] else
+                                               f"row {diff} or top/bottom differ from the geometry"))
     irq, fallback = h.syms["rt_irq0_running"], h.syms["rt_vram_ds_on"]
     falls = h.syms["rt_vram_ds_falls"]
     h.e.write(h.syms["rt_guest"], TOP.to_bytes(4, "big"))

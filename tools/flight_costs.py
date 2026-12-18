@@ -33,10 +33,10 @@ def category(name, flight):
     if flight:
         if re.match(r"render(?:_|\.|$)|drum_render(?:\.|$)|drum_mix(?:\.|$)", name):
             return "FM render"
-        if name.startswith(("rt_video_", "plat_present", "plat_palette", "palette_copper",
+        if name == "present" or name.startswith(("rt_video_", "plat_present", "plat_palette", "palette_copper",
                             "amiga_display_", "_ZN12DisplayQueue", "_ZN10CopperList10showBitmap",
                             "_ZN13AmigaHardware13setCopperList", "_ZN5XWing7present",
-                            "_ZN5XWing11convertRows", "_ZN5XWing12buildPalette",
+                            "_ZN5XWing10setPalette", "_ZN5XWing11convertRows", "_ZN5XWing12buildPalette",
                             "_ZN5XWing13verticalBlank", "_ZN5XWing14setPaletteNext",
                             "_ZN5XWing18beginDisplayUpdate", "_ZN5XWing19finishDisplayUpdate")):
             return "display"

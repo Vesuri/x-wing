@@ -829,6 +829,12 @@ rt_run_guest:
 ; 320x200 frame. Per row (rt_vram_rows) the changed columns [lo, hi), hi = 0
 ; for none; a store spanning rows marks them whole. d6/d7/a0 clobbered.
 rt_vram_mark:
+	cmp.l	#320,d6
+	bhi.s	vram_mark_range
+	tst.l	d6
+	bne.w	vram_mark_one_row
+	rts
+vram_mark_range:
 	movem.l	d0-d2,-(a7)
 	move.l	a0,d2			; segment distance
 	and.l	#$ffff,d7
@@ -838,8 +844,10 @@ rt_vram_mark:
 	bls.s	.last
 	sub.l	#$10000,d0		; wrapped: [d7, 64 KiB), then [0, d0)
 	move.l	d0,-(a7)
+	move.l	d2,-(a7)
 	move.l	#$10000,d0
 	bsr.s	vram_seg
+	move.l	(a7)+,d2
 	moveq	#0,d7
 	move.l	(a7)+,d0
 .last:	bsr.s	vram_seg
@@ -847,20 +855,18 @@ rt_vram_mark:
 	rts
 
 ; Segment bytes [d7, d0), d2 the segment's distance: frame bytes [d7 + d2,
-; d0 + d2), the part from 0 on (vram_span clips the end); d2 kept.
+; d0 + d2), the part from 0 on (vram_span clips the end). Only the caller
+; splitting a wrapped range needs the original d2 after this call.
 vram_seg:
-	move.l	d2,-(a7)
 	add.l	d2,d7
 	add.l	d2,d0
-	ble.s	.none			; wholly below the frame
-	tst.l	d7
-	bpl.s	.from
-	moveq	#0,d7
-.from:	bsr.s	vram_span
-.none:	move.l	(a7)+,d2
+	bgt.s	.clip			; anything at or above the frame's first byte
 	rts
+.clip:	tst.l	d7
+	bpl.s	vram_span
+	moveq	#0,d7
 
-; [d7, d0) with d0 <= 64 KiB
+; The frame-relative range [d7, d0), clipped at the frame's end.
 vram_span:
 	cmp.l	#64000,d0
 	bls.s	.clip
@@ -918,17 +924,18 @@ vram_span:
 	dbf	d6,.row
 	rts
 
-; A store of d6 = 1 or 2 bytes (lower.py vram_mark), the inputs as above: the
-; common case without saving a register or calling, a store within one row of
-; the frame whose offset does not wrap; anything else goes on to rt_vram_mark
-; with the same result (host_run.py vram_mark_problems). d6/d7/a0 clobbered.
+; Stores of one or two bytes and runs up to 320 bytes take the same path.
+; A run within one row needs one table lookup and no register saves. Runs
+; across rows, off the screen or at the segment wrap use vram_mark_range.
+; Inputs as above, d6 positive. d6/d7/a0 clobbered.
 rt_vram_mark_short:
+vram_mark_one_row:
 	and.l	#$ffff,d7
-	cmp.w	#$ffff,d7
-	beq	rt_vram_mark		; a word at FFFFh wraps
+	cmp.w	#$10000-320,d7
+	bhi.w	vram_mark_range
 	add.l	a0,d7			; the first byte, frame-relative
-	cmp.l	#64000-2,d7
-	bhi	.seg			; below the frame, or at its last bytes
+	cmp.l	#63999,d7
+	bhi	.seg			; outside the frame
 	movea.l	d7,a0
 	lsr.w	#6,d7
 	move.b	(vram_row,pc,d7.w),d7
@@ -939,7 +946,7 @@ rt_vram_mark_short:
 	suba.l	d7,a0			; the first column; d7 = row * 256
 	add.w	a0,d6			; the column end (host_run.py sabotage vram-short)
 	cmp.w	#320,d6
-	bhi	.rows			; a word across two rows
+	bhi	.rows
 	lsr.w	#8,d7
 	cmp.w	rt_vram_top,d7
 	bhs.s	.top
@@ -964,14 +971,14 @@ rt_vram_mark_short:
 	move.w	d6,(rt_vram_rows+2,d7.w)
 	rts
 .seg:	sub.l	a0,d7			; the offset again
-	bra	rt_vram_mark
+	bra	vram_mark_range
 .rows:	lsr.w	#8,d7			; frame byte = row * 320 + column
 	mulu.w	#320,d7
 	add.l	a0,d7
 	sub.w	a0,d6			; the bytes
 	and.l	#$ffff,d6
 	suba.l	a0,a0			; frame-relative: distance 0
-	bra	rt_vram_mark
+	bra	vram_mark_range
 
 
 vram_row:	; row of each 64-byte block of the frame: k / 5

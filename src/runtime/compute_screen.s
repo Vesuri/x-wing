@@ -9,8 +9,8 @@
 ; word to the copy and to the screen. Here: the same stack words, CS:[2] and
 ; CS:[6]; the copy's range through the EMS guard once (rt_ems_es); longs
 ; compared in guest address order and each differing word written to the copy
-; and the screen; the changed span marked once for a full-width copy, once per
-; changed row for a strided copy (rt_vram_mark, D9). Both returns keep the
+; and the screen; each changed row marks the span between its first and
+; last store (rt_vram_mark, D9). Both returns keep the
 ; original registers and flags: +16685 (d7 = 1) or +166B2 (d7 = 2).
 ; Other entries decline (d7 = 0) before any mutation: zero, odd or oversized
 ; widths, height 0 or past 204 (320 x height past
@@ -262,12 +262,15 @@ rt_hle_screen_compare:
 	cmp.w	#320,L_WIDTH(sp)
 	bne	.strided
 	move.l	L_N(sp),d0		; AX: the MUL's low word while no word differs
-	move.l	d0,d1
-	lsr.l	#2,d1
-	subq.l	#1,d1			; longs - 1
-	suba.l	a4,a4			; the first word written: none
+.full_row:
+	moveq	#79,d1			; 320 bytes at this stride
+	suba.l	a4,a4
 	bsr	.longs
-	bsr	.mark
+	move.l	a0,-(sp)
+	bsr	.mark_row
+	movea.l	(sp)+,a0
+	subq.w	#1,L_ROWS(sp)
+	bne.s	.full_row
 	move.l	L_CPY(sp),d2		; DX = CS:[2]
 	move.l	L_SCR(sp),d3		; BX = CS:[6]
 	; REPE CMPSW's equal compare or OR CX,CX: ZF, CF clear.
@@ -351,14 +354,10 @@ rt_hle_screen_compare:
 	movea.l	a5,a4
 	bra.s	.next
 
-; Both paths mark the span between their first and last stored words.
-; The row path preserves a0, the source pointer, above its BSR.
+; Mark the span between the row's first and last stored words. The caller
+; preserves a0, the source pointer, above this call's return address.
 .mark_row:
 	lea	8(sp),a0
-	bra.s	.mark_span
-.mark:
-	lea	4(sp),a0
-.mark_span:
 	cmpa.w	#0,a4
 	beq.s	.marked
 	move.l	a4,d6

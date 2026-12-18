@@ -43,7 +43,10 @@ POINTER = (LOADSEG + 0x3A07) * 16 + 0x5DAA     # the source's far pointer
 
 # plants: (name, the source line, its replacement); each must be caught
 PLANTS = (
-    ('last word skipped', '\tsubq.l\t#1,d1\t\t\t; longs - 1', '\tsubq.l\t#2,d1'),
+    ('full-width row ends one long early', '\tmoveq\t#79,d1', '\tmoveq\t#78,d1'),
+    ('full-width row reuses the last row\'s first mark',
+     '\tmoveq\t#79,d1\t\t\t; 320 bytes at this stride\n\tsuba.l\ta4,a4',
+     '\tmoveq\t#79,d1\t\t\t; 320 bytes at this stride'),
     ('wrong AX', '\tmove.w\td6,d0\n\tmovea.l\ta1,a5\n\tcmpa.w\t#0,a4\n\tbne.s\t.next',
      '\tmovea.l\ta1,a5\n\tcmpa.w\t#0,a4\n\tbne.s\t.next'),
     ('no mark', '\tjsr\trt_vram_mark\n', '\n'),
@@ -116,6 +119,8 @@ def case(binary: bytes, ram, regs: dict, selector: int, expected, label: str) ->
                       marks=O.marked(info['ems'], at_frame))
         errors = O.compare(expected, actual, STATUS, CODE)
         assert not errors, (label, mode, errors)
+        if label == 'distant writes on full-width rows':
+            assert actual['marks'] == set(expected['writes']).intersection(O.VGA), (label, mode, 'row mark too wide')
         assert info['segbase'] == {a: D.TOP - got[s] * 16 - 0x7fff
                                    for s, a in (('es', 'a1'), ('ss', 'a2'), ('ds', 'a3'))}, \
             (label, mode, 'segment bases')
@@ -162,7 +167,8 @@ class Synthetic:
             ram[c:c + n] = ram[s:s + n]
             words = (w // 2) * h
             pick = {'none': (), 'all': range(words), 'first': (0,), 'last': (words - 1,),
-                    'low half': (4,), 'high half': (5,), 'some': range(3, words, 37)}[diff]
+                    'low half': (4,), 'high half': (5,), 'some': range(3, words, 37),
+                    'distant': (1, words - 2)}[diff]
             for k in pick:
                 row, col = divmod(k, w // 2)
                 ram[c + 320 * row + 2 * col] ^= 0x5a
@@ -179,6 +185,7 @@ def synthetic_cases(base: Synthetic):
         ('every word differs', dict(diff='all')),
         ('only the first word', dict(diff='first')),
         ('only the last word', dict(diff='last')),
+        ('distant writes on full-width rows', dict(h=3, diff='distant')),
         ('a word in a long\'s low half', dict(diff='low half')),
         ('a word in a long\'s high half', dict(diff='high half')),
         ('the copy across an EMS page boundary', dict(copy=(0xE3F0, 0), diff='some', h=40)),

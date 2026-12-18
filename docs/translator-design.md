@@ -567,10 +567,13 @@ handler reads: sync for the declared span).
   m01, m02, m12, m13 and m17 no store reaches the frame through DS (MEASURED), so the
   list holds only routines that load DS at the frame or at a buffer whose window meets
   it, listed to keep them off the fallback; m13's front-end loaders at 1918:007C and
-  3273:36D5 take it. Control: `make t-vram-ds-plant` (`tests/host_run.py
-  --vram-ds-plant`): an image that leaves ES stores unmarked as well
-  (`XWING_VRAM_PLANT=es`) passes m01 on 124,833 fallbacks, and is caught by the
-  shown-frame check with `rt_vram_ds` returning at once. The game's mouse poll (INT 33h AX=3, after all of a
+  3273:36D5 take it. In an isolated checkout, generate the fallback control
+  with `XWING_VRAM_PLANT=es nice -n 10 make gen`, then run
+  `XWING_VRAM_PLANT=es nice -n 10 make t-vram-ds-plant` (`tests/host_run.py
+  --vram-ds-plant`). This image leaves ES stores unmarked as well. The
+  current m01 run passes with four fallbacks. Returning at once from
+  `rt_vram_ds` leaves 2,560 stored pixels outside the second present's
+  rectangles. The game's mouse poll (INT 33h AX=3, after all of a
   frame's drawing) ends a frame (`rt_video_frame`): its changed rows go to
   `plat_present` as 32-pixel-aligned rectangles, with the guest's window itself
   (pixel o at the host address `window - o`; read before it returns), there if a vertical blank is
@@ -706,7 +709,7 @@ handler reads: sync for the declared span).
   `jsr rt_hle_<service>`; NE skips to the instruction after `last`, EQ runs
   the guest code. X-Wing's entries are `copy_protection` ([port plan](port-plan.md),
   P6) and the effects' `sfx_startup` and `sfx_start` (Sound), and the compute row
-  `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's full-width compare-and-copy,
+  `screen_compare` (P8 step 13: FRONTEND 1A5E:0119's compare-and-copy for even widths, with dirty spans per row,
   `src/runtime/compute_screen.s`, `make t-screen-compare`) and `sprite_decode` (P8 step 13:
   FRONTEND 1B58:007A, the intro's sprite decoder, `src/runtime/compute_sprite.s`,
   `make t-sprite-decode`) and `sprite_draw` (P8 step 13: FRONTEND 1B58:000D, the intro's

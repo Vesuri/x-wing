@@ -1414,6 +1414,85 @@ nice -n 10 python3 tools/intro_c2p_groups.py "$out" --dos "$timing"
 nice -n 10 python3 tools/intro_c2p_groups.py "$out"
 ```
 
+#### PAL 040 C2P trials
+
+The one-pass trial adapted Kalms' public-domain
+`normal/c2p1x1_8_c5_040.s` from the commit in
+`manifest/references.tsv`. The source SHA-256 is
+`9fb2c00184c0a69edb41b9d234648ea8f0f1d478b02c745e6f377d36984df716`.
+It loaded eight longs in descending order, exchanged the complemented
+byte positions in the transpose, used an 8,000-byte plane stride, and
+kept the existing full-width and strided wrapper paths. It matched the
+195-rectangle planar oracle. In the PAL 040 intro it converted the same
+pixels as the current kernel. Late Turkana's conversion took 37.09 ms
+per frame versus 36.67 ms, and late TIE attack 40.99 ms versus 40.51 ms.
+Their ready-to-ready times rose from 122.60 to 122.99 ms and from 126.51
+to 127.23 ms. Ackbar's narrow window converted about 1 ms faster, while
+the launch burst took 22.78 ms per conversion versus 21.29 ms. Keep the
+existing kernel.
+
+The row-bound trial gives each full-width compare-and-copy row its own
+mark from the first differing word through the last. The selected
+windows include its marking cost in the copy bracket. The conversion
+bracket includes row grouping and C2P. The ready interval includes both.
+MEASURED, one full run per arm on the stock PAL 040 preset.
+
+| DOS frames | Shot | Copy ms, baseline → row marks | Conversion ms, baseline → row marks | Ready-to-ready ms, baseline → row marks |
+|---|---|---:|---:|---:|
+| 881–1027 | Late Turkana | 17.74 → 19.29 | 36.67 → 35.50 | 122.60 → 122.91 |
+| 1316–1445 | Late TIE attack | 13.27 → 13.48 | 40.51 → 36.96 | 126.51 → 125.87 |
+| 1576–1584 | Ackbar | 12.15 → 13.52 | 33.10 → 27.59 | 128.26 → 124.42 |
+| 1641–1740 | Hangar prep | 7.31 → 7.60 | 19.74 → 7.27 | 102.44 → 102.16 |
+| 1802–1811 | Launch burst | 3.80 → 4.43 | 21.29 → 7.01 | 74.68 → 59.22 |
+
+The added compare-and-copy work accounts for the saved conversion time
+in late Turkana. Hangar prep still runs at the original's cadence.
+The launch burst converted 359,680 → 110,080 pixels. Over all 140 launch
+intervals, PAL 040 took 9.16 → 7.98 s, against DOS at 7.175 s. The ten
+burst intervals took 740 → 580 ms, against DOS at 515 ms. The other 130
+intervals took 8.42 → 7.40 s, against DOS at 6.66 s. The baseline and row
+trial matched all 7,608 DOS copy sites and had the same six screen and DAC
+checkpoints. Both submitted the 43 DOS PCM blocks in order. The baseline
+also submitted one extra dogfight effect.
+
+The row-bound image matched all 64,000 VGA pixels at each of 46
+publications across both physical bitmaps. The eight launch-burst
+publications with a known prior conversion on the same bitmap converted
+2,731 groups instead of 9,000, for the same 1,873 changed groups. The
+stock C2P oracle passed 195 rectangles and caught all six plants. The
+screen compare oracle passed 110 runs and caught all 12 plants, including
+one that reuses the previous row's first marked word.
+
+With the row marks and the shared VRAM range change together, the stock
+PAL 040 intro took 386.74 s (baseline 387.30 s). All 7,608 copy sites
+matched DOS, all six screen and DAC checkpoints matched the baseline,
+and all 43 DOS PCM blocks arrived in order. Launch took 7.94 s, including
+580 ms in the ten burst intervals. Ackbar took 8.98 s and hangar prep
+10.20 s. Late Turkana and late TIE attack ready intervals averaged
+122.47 ms and 127.63 ms, against 122.60 ms and 126.51 ms on the baseline.
+The integrated build converted the same pixel counts as the row-bound
+image throughout the five measured windows, and all 46 captured
+publications matched guest VGA (24 in bitmap 0, 22 in bitmap 1).
+For the 19 speech blocks, the largest absolute DOS-relative offset from
+the matched picture fell from 293 to 133 ms.
+
+The separate four- to eight-byte packet trial inlined one long and the
+remaining bytes in the clipped decoder. A literal first reserved the
+entire packet in the current EMS chunk and used the existing page-split
+path if it did not fit. The x86 oracle passed 176 cases, including the
+scratch buffer, segment wraps and both sides of an EMS boundary. All 23
+plants were caught. The trial kept the original wide copy marks. It
+took 9.08 s over launch and 760 ms in the burst, against 9.16 s and
+740 ms in that baseline. Ready-to-ready time in the burst was 75.10 ms
+against 74.26 ms. The packet path was dropped.
+
+```sh
+nice -n 10 python3 tools/intro_display_phases.py "$timing" tmp/intro-040-base tmp/intro-040-rows \
+    --window 881:1027 --window 1316:1445 --window 1576:1584 \
+    --window 1641:1740 --window 1802:1811
+nice -n 10 python3 tools/intro_launch.py cadence "$timing" tmp/intro-040-base tmp/intro-040-rows
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three
@@ -1608,10 +1687,10 @@ different amounts of flight and their objects can move between frames.
 | Amiga routines, self time | Mean ms per complete frame |
 |---|---:|
 | C2P kernel and wrapper | 1.22 |
-| Display preparation and publication | 1.83 |
+| Display preparation and publication | 1.94 |
 | Paula FM sample rendering | 3.92 |
 | VRAM write tracking | 0.26 |
-| Other work | 87.39 |
+| Other work | 87.28 |
 
 Publication includes dirty-row management, palette preparation and the
 display part of the VBI handler. The address-based measurement includes
@@ -1720,6 +1799,24 @@ nice -n 10 python3 tools/profile_tree.py amiga/out/XWing.elf tmp/p8-streak/profi
     --fields 48:93 --fields 206:231
 ```
 
+Reusing the selected edge's register index saved work in the merge.
+It removed one index rebuild while preserving the existing list
+cursors and the resolver checkpoint. Across frames with at least 2,000
+spans in captures 1 and 3, the walk took 1,123 cycle units per span
+in the baseline and 1,131 in the trial (11 and 12 frames, one run per
+arm). In capture 1, the two-list comparison at `+227F1` fell from 56.3
+to 54.0 units per visit and the selected-edge block at `+2280D` from
+64.0 to 56.9. The following dispatch at `+228CE` rose from 63.3 to
+68.0. The branch mix also changed with the frames, so these costs
+measure the blocks with each run's inputs. The trial was dropped.
+Reproduce the block totals and counts on each arm's first capture with:
+
+```sh
+nice -n 10 python3 tools/profile_report.py "$capture" "$elf" \
+    --range w227F1 w227FF --range w2280D w22836 --range w228CE w228F2 \
+    --count w227F1 --count w2280D --count w228CE
+```
+
 On returning from the outside view, the cockpit stalls for 23 fields
 (0.46 s). The RLE blit `+1ABFE` spends 10.3% in the `rep stosb` at `+1AC64`
 and 6.3% in its decode. VRAM write tracking takes 19.5% and the scanline walk
@@ -1728,21 +1825,59 @@ a file load and seven frames. The host filesystem and AmigaOS account for
 12.8% of that stretch, `rt_int21` 5.9%, `beginIO` 4.4% and `getc_loop` 2.7%.
 The timing of that load depends on the drive.
 
-At `97fae46`, `tools/flight_costs.py` measured 443.58 ms between the polls
-around the first cockpit redraw, with 15,716 decoder iterations and 14,650
-repeat packets. The generated decoder took 125.66 ms of self time and
-VRAM tracking 83.67 ms. A trial routed marks up to 320 bytes through the
-single-row helper, leaving wrapped, clipped and multi-row writes on the
-general path. It passed the host mark geometry oracle and the
-`vram-short` and `vram-ds` plants. The same decoder and packet counts
-took 125.64 ms in the decoder and 65.38 ms in tracking. The redraw
-interval was 451.77 ms and crossed 23 fields in both arms. The shots before the
-redraw ran at different times, so the whole-interval difference includes
-other flight work. The single-row trial was dropped. Both arms used the same
-PAL 68030 route and completed all six capture windows.
+The production VRAM change routes marks up to 320 bytes through the
+single-row helper. Wrapped, clipped and multi-row writes use the general
+path, which tails into the frame clipper and saves the segment distance
+only when splitting a wrapped range.
+
+MEASURED on the PAL 68030 with the same route and production DAC batching
+in both images. Only `rt_entry.o` changed. The first cockpit redraw had
+15,716 decoder iterations, 14,650 repeat packets and 16,331 VRAM-mark
+calls in both runs. The inclusive redraw routine `FLIGHT.OVL+13262`
+took 11,486,467 → 10,409,258 cycle units, about 21 ms less. VRAM marks
+averaged 256 → 194 cycle units per call.
+
+The host geometry oracle covered row and segment crossings, frame
+clipping and wrap, together with the IRQ fallback. It caught the
+short-mark sabotage. The regenerated DS fallback plant passed m01
+with four fallback calls, and the shown-frame check caught the
+fallback-disabled control.
+
+The surrounding poll-to-poll interval was 443.58 → 452.65 ms. It included
+one scanline walk in the baseline and two in the candidate. Walk cost
+rose by 1,045,753 cycle units, about 21 ms, in the candidate's interval.
+Live flight timing affects the work around the redraw. A diagnostic
+trial that omitted production DAC batching was excluded from this
+comparison.
 
 ```sh
 nice -n 10 python3 tools/flight_costs.py tmp/p8-streak --elf amiga/out/XWing.elf
+# Capture 2's selected fields in the baseline. Adjust for each run's recorded start field.
+nice -n 10 python3 tools/profile_tree.py amiga/out/XWing.elf tmp/p8-streak/profile-2.bin --fields 48:70
+```
+
+## Gate 7 combat-film regression
+
+MEASURED over 59 complete m17 frame intervals, one normal-speed PAL run
+per arm. The baseline is `97fae46`. The candidate has the per-row screen
+marks and the VRAM range change. The fixture disables the MMU on both
+presets. The prescribed cut and camera are indexed by presents.
+
+| CPU | Baseline median / mean / range (ms) | Final median / mean / range (ms) |
+|---|---:|---:|
+| 68030 | 180 / 176.3 / 140–220 | 180 / 176.6 / 160–220 |
+| 68040 | 140 / 141.0 / 120–180 | 140 / 139.7 / 100–180 |
+
+The normal `make amiga` image has the same loadable hunks and relocations
+as the measured candidate. In both arms, the fixture reached
+`XWING_PERF_OK` with 60 frame observations on each CPU.
+
+```sh
+. amiga/env.sh
+for cpu in 68030 68040; do
+    WARP=0 nice -n 10 python3 tools/perf_film.py "tmp/gate7-m17-$cpu" \
+        --scene film --cpu "$cpu" --no-profile
+done
 ```
 
 ## Cost model
