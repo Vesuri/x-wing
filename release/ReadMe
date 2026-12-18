@@ -66,8 +66,9 @@
  The X-Wing drawer has two icons. Both run the same program.
 
  X-Wing starts the game directly, from Workbench. It needs less memory:
- 8 MB Fast RAM is enough, and no WHDLoad or Kickstart image. The game takes
- over the machine while it runs; quit from the game's menus.
+ 8 MB Fast RAM is recommended. The installed icon reached the logo with 7 MiB
+ Fast RAM in a stock A1200 emulator with 4 + 2 + 1 MiB Zorro II memory.
+ The game takes over the machine while it runs; quit from the game's menus.
 
  X-Wing (WHDLoad) starts it with WHDLoad, which reserves 2 MB ChipMem and
  8.5 MB OtherMem, including its Kickstart image, so it needs more than 8 MB

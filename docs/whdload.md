@@ -52,8 +52,12 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
 - **Without WHDLoad:** the installed `X-Wing.info` reaches m01 from Workbench with
   8 MiB Fast on the emulated 68020, 68030 and 68060 (MEASURED on 0.7's sources,
   `make test-release-workbench`). The 68040 preset used its 32 MiB of Zorro III
-  Fast. The 1.0 ReadMe specifies 8 MiB for a direct start. The lower limit is
-  unmeasured. [Workbench test](release.md#pipeline)
+  Fast. On the stock 68EC020, the 1.0 release image reaches the logo with 7 MiB
+  split across 4, 2 and 1 MiB Zorro II boards. It returns code 20 before the
+  logo with 4 + 2 MiB and with an additional 256, 512 or 768 KiB split across
+  smaller boards (MEASURED, 2026-12-18). This is a startup measurement on
+  Kickstart 40.68 with 2 MiB Chip and the installed Workbench icon. The
+  recommendation for direct play is 8 MiB. [Workbench test](release.md#pipeline)
 
 ## Tests
 

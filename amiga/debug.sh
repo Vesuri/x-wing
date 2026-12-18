@@ -2,9 +2,10 @@
 # Source-level debug the Amiga build via FS-UAE's GDB stub.
 #   ./debug.sh [path-to-kickstart] [fixture.gdb] [executable]
 # The machine is AmigaXDev's shared preset, as in run.sh: a1200-030 (the minimum target
-# model) for AMIGA_CPU unset or 68030, a1200-040 / a1200-060 for 68040 / 68060; AMIGA_SETUP
-# names another, and another AMIGA_CPU or AMIGA_SETUP=none boots the bare A1200 with that
-# CPU. EXTRA_ARGS (a replay's Zorro III board) beat the preset. XWING_ARGS: the Shell
+# model) for AMIGA_CPU unset or 68030, a1200-040 / a1200-060 for 68040 / 68060,
+# and a1200-fast for 68020 (stock 68EC020, with FAST_KB if supplied).
+# AMIGA_SETUP names another preset, or none to use raw FS-UAE defaults.
+# EXTRA_ARGS (a replay's Zorro III board) beat the preset. XWING_ARGS: the Shell
 # arguments. Without a fixture: interactive gdb; `continue` runs the program.
 # XWING_WORKBENCH=DRAWER: an installed X-Wing drawer (tools/test_release_installer.py
 # --keep) started by Workbench from its X-Wing.info (SYS:WBStartup), instead of the Shell;
@@ -74,6 +75,10 @@ rm -f "$RUN"/state/*.uss
 case "${AMIGA_SETUP:-}" in
   none) unset AMIGA_SETUP ;;
   "") case "${AMIGA_CPU:-68030}" in
+        68020) AMIGA_SETUP=a1200-fast
+               if [ -n "${FAST_KB:-${FAST_MEMORY:-}}" ]; then
+                 EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }--fast_memory=${FAST_KB:-$FAST_MEMORY}"
+               fi ;;
         68040) AMIGA_SETUP=a1200-040 ;;
         68060) AMIGA_SETUP=a1200-060 ;;
         68030) AMIGA_SETUP=a1200-030 ;;
@@ -102,12 +107,11 @@ printf 'set pagination off\nset confirm off\nset remotetimeout 90\ntarget remote
   "$DEBUG_PORT" > "$PREAMBLE"
 
 if [ -n "${2:-}" ]; then
-  [ -f "$2" ] || { echo "fixture not found: $2"; fsuae_stop; exit 1; }
+  trap fsuae_stop EXIT
+  [ -f "$2" ] || { echo "fixture not found: $2"; exit 1; }
   env HOME="$GDBHOME" XDG_CACHE_HOME="$GDBHOME" \
-    "$GDB" -q -l 10 -x "$PREAMBLE" -x "$2" "$ELF"
-  STATUS=$?
-  fsuae_stop
-  exit $STATUS
+    "$GDB" -q -batch -l 10 -x "$PREAMBLE" -x "$2" "$ELF"
+  exit $?
 fi
 exec env HOME="$GDBHOME" XDG_CACHE_HOME="$GDBHOME" \
   "$GDB" -q -l 10 -x "$PREAMBLE" "$ELF"

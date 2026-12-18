@@ -83,11 +83,16 @@ is described in [whdload.md](whdload.md).
   - `make test-release-workbench` installs the package (`fresh --keep`) and Workbench
     starts the installed `X-Wing.info` from `SYS:WBStartup` (`amiga/debug.sh`
     `XWING_WORKBENCH`) on the 68030 preset with its 8 MiB Fast (`WORKBENCH_CPU`: 68020, the
-    bare A1200 with `WORKBENCH_FAST_KB`, default 8192; 68040, its preset's 32 MiB of Zorro
-    III; or 68060, 8 MiB; a preset's memory wins over `WORKBENCH_FAST_KB`, so other sizes
-    need `AMIGA_SETUP=none`). `WORKBENCH_MILESTONE` (default m01-logo) names the label.
+    stock 68EC020 A1200 with `WORKBENCH_FAST_KB`, default 8192; 68040, its preset's
+    32 MiB of Zorro III; or 68060, 8 MiB). `WORKBENCH_MILESTONE` (default m01-logo)
+    names the label.
     The release image must reach it with the Workbench message held
     (`amiga/workbench.gdb.in`). MEASURED 2026-12-09 on 0.7's sources: it passes on all four.
+    For the 7 MiB startup check use `WORKBENCH_CPU=68020 WORKBENCH_FAST_KB=4096`
+    with `EXTRA_ARGS='--uae_fastmem2_size=2 --uae_fastmem3_size=1'`. Use separate
+    boards because FS-UAE rejects a single 6 or 7 MiB Zorro II board. With the
+    second board only, the release image still loads and GDB catches return code
+    20 before the logo. [Memory results](whdload.md#memory)
   - `make test-save-exit` (`tools/test_save_exit.py`, `amiga/save_exit.gdb`): a save
     and an exit on the 68030. The release image has no `KEYS`, so the non-release image
     runs from a Shell on the configured DOS install. Its `KEYS` script registers the
