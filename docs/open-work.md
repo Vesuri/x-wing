@@ -1,259 +1,68 @@
 # Open work
 
-Steps of the [port plan](port-plan.md), in order. P0 to P7 and P10 are done: the
-reference loop (`make dos-reference`, 21 pinned milestones, the combat film m17 among
-them), the static and live map, x86 semantics (`make test-x86`), the 68020 backend
-(`make test-m68k`), the first vertical slice (`make test-amiga`), the whole game (host
-lockstep and the Amiga replay over every pinned milestone, gate 6; flight milestones
-resume from a save at the flight's start, `make t-resume-<milestone>`), the music and
-prerendered effects on Paula (`make gates-audio`, `make test-amiga-audio`,
-`make t-amiga-sfx`) and the Sound Blaster build, the default, with the intro's speech on
-Paula (`make test-amiga-speech`; [translator design](translator-design.md), Speech).
-Releases are packaged on reduced gates (`make release`, [release](release.md)).
-The latest is 1.0, the first release out of beta (`docs/design.md`, "Release 1.0").
+## Performance (P8)
 
-1. P8, speed ([port plan](port-plan.md#p8-speed-gate-7)). The instruments, the steps
-   taken and their figures are in [perf-method](perf-method.md). The combat film, m17,
-   is the combat window (owner decision 2026-11-19); its frames fixture is at a median of
-   about 180 ms per frame on the 68030 model (MEASURED, [perf-method](perf-method.md#steps)).
-   P8 ends with step 15 done and the film measured as it then stands (owner decision
-   2026-12-01, `docs/design.md`). The intro work in item 1.5 uses DOS timing as its reference.
-   Smaller translator items, priced under 4% of m17, are dropped (owner decision
-   2026-12-04); further gains need natives with other algorithms, as a native that
-   transcribes the original saves at most about a fifth of its routine.
-   1. Step 3, instruments: re-profile the film for the costs only the Amiga has, the C2P,
-      the present and the FM render, against the reference's own frame interval, the
-      ceiling (the intro 103 ms, the film's window 23.1 ms;
-      [perf-method](perf-method.md#instruments)). Also open: whether the film's playback
-      costs what the same flight would live (m13's window shows another scene).
-   2. Step 15, the 68040 check and gate 7: the release works on the owner's real A1200
-      with a 68040 at 40 MHz and 32 MB of Zorro III Fast RAM, flight included (0.4 and
-      the 0.7 test archive, owner 2026-12-01 and 2026-12-09). On FS-UAE's 68040 (not
-      cycle exact, the image of `0bbb84e`): the combat film median 160 ms, the Enter Sim
-      window 60 ms (MEASURED, one run each). Left: gate 7's checklist.
-   3. Step 18, the flight's top costs in the owner's play (PC samples of three 15 s
-      windows: a nebula, a large vector ship, a hyperspace jump; FS-UAE's 68030 at full
-      speed, so below about 2% is noise; the image `7a2f625`). By pooled share:
-      1. FLIGHT's scanline walk, 21.5% (`span_walk`); not iterated further (owner
-         decision 2026-12-09).
-      2. The scaled sprite draw, 12.9% (up to 26% in the nebula): the cell walk's fills
-         +24A4F, +235FE and the `sprite_row` native.
-      3. The C2P, 7.9%.
-      4. The music driver, 7.2%, spread over its routines.
-      5. Loading in hyperspace, 6.1% (16.6% of its window); the byte loop is native
-         since (`getc_loop`), its gain unmeasured, as the meter's windows hold no load.
-      6. Generated polygon and object routines, about 6%, none above 1.2%: +1C288,
-         +26A20, +1D846, +1A1FE, +03710, +1F751.
-      7. Natives already: the starfield 3.6%, the coverage scan 3.1%, the edge
-         projection 2.8%, the proximity test 2.3%, the object scan 1.2%.
-      Entering the flight holds 92 fields in FRONTEND's hangar exit and 94 in FLIGHT's
-      resource reader +18856 before the first flight frame (MEASURED, the 68030 model);
-      P8's end does not wait for it (owner decision 2026-12-09).
-   4. The owner's nebula film (`ref/films/NEBULAE.CLP`). The targets, in order (owner
-      decision 2026-12-12, `docs/design.md`, "P8 hand natives"): the music driver's track
-      find (3.1 below, parked), the edge emitter (2.3, blocked like it), the clipped loop's decode and
-      layout (1.4, perf-method step 34); then (owner decision 2026-12-14) the hyperspace
-      streaks (4.1 below, the scanline walk reopened) and the cockpit redraw's hitch (4.2),
-      before the edge emitter. The costs of its two windows,
-      `tools/perf_film.py --scene nebulae` (three nebulae in view, 182 ms per frame)
-      and `--scene explosion` (zoomed in on an explosion, the film playing after P, about
-      200 ms per frame), 100 fields each on the 68030 model, the image of `bbe1945`
-      (MEASURED, one run each; inclusive shares from `tools/profile_tree.py`). The
-      scanline walk, 17.9% and 19.6%, was left as it is (owner decision 2026-12-09) until
-      the streaks reopened it (2026-12-14).
-      1. The scaled sprite draw in the nebulae window: the `sprite_row` native 15.1%
-         after perf-method steps 31 to 33 (the clipped loop native, the decode by tables,
-         the window checked once per row segment; 16.45% before 32 and 33), the generated
-         fill +235FE 2.0% beside it (MEASURED, the image of `795278e`, one run; per label
-         of `compute_sprite_row.s` from its PC samples). Its pieces:
-         1. The walk loop's cell stores, 3.3%: `sr_cells` 1.5%, `sr_cell` 0.9% and
-            `sr_cell0` 0.9%.
-         2. The packet decode `sr_packet`, 2.9%: 12 instructions a packet since step 32.
-         3. The span head and its window check, 2.9%: `sr_head` 2.0%, `sr_whole` 0.6%,
-            `sr_restored` 0.2%, `sr_segment` 0.1%.
-         4. The clipped loop, 4.3% after step 34 (191 cycle units a span test; the
-            bound in a register, the span path in one place): `cl_draw` 1.3%, `cl_loop`
-            0.9%, `cl_cells` and its cells 1.3%, the rest 0.8% (MEASURED, one run). Its
-            span path, `cl_reload` through `cl_drawn`, is 362 bytes, more than the
-            68030's 256-byte instruction cache: a drawn span's lines evict the loop's
-            (step 34). Fitting it means about 110 bytes less code on that path.
-         5. The entry, its checks and the exits, 0.9%.
-         None is a cheap win now: the stores are one per cell, and the decode and the head
-         run once per packet and per span.
-      2. The polygon objects in the explosion window: FLIGHT.OVL+1C288 is 21.5% inclusive
-         (405 calls, about 40 a frame), under the object draw +15D80 (17.6%; MEASURED, the
-         image of `7ebfbb9`, `tools/profile_tree.py`). Not one hot routine but a
-         dispatcher on the primitive's type byte (FF, 40/41, 80/81, 82/83, 1-7) into about
-         5 KB of handlers (+1C3DD to +1D6AC), so no single native takes much of it. Its
-         pieces:
-         1. Its own code, 3.3%, spread thin: the hottest instruction 0.1% (MEASURED, at
-            `c4ef877`). No target by itself.
-         2. The edges +21DF8, 4.6%: 3.6% already in the `edge_project` native.
-         3. The edge emitter, 3.8%: +20873 (2.6% inclusive, 1,618 calls) with its steppers
-            +1F751 1.1%, +1F7EF 0.5% and +1FC72 0.4%, and +20768 (1.2% inclusive). It
-            appends each edge's per-line records to the span lists (`[2DBA]`, the line
-            heads at `D016h`) that the scanline walk reads. Called from the two handlers
-            below. Blocked like the track find (3.1 below): its row (+20873..+20ADA and
-            the steppers, which only it calls) takes in the record append +1EE40, whose
-            loop head +1EE6D 13 call sites outside the row also reach (+1EB4A, +1ED1B,
-            +2022B and others; DERIVED from `build/gen/FLIGHT.OVL.ir` and
-            `poll-points.csv`). Needs the same fix as the track find.
-         4. The handlers that call the emitter, their own code: +202C0 1.8% (439 calls)
-            and +1E900 1.1% (718 calls, with +1EE40 0.4% under it).
-         5. +21CDA, 1.6% (0.7% its own), and the `vertex_transform` native under +20D5F,
-            1.6%.
-         6. Smaller handlers, 4.4% together, none above 1.2%: +1DBE3 1.2%, +1D846 0.8%,
-            +1D6AF 0.8%, +212F5 0.6%, +2100F 0.6%, +1D7A5 0.4%.
-         In the nebulae window +1C288's own code is 2.4%.
-      3. The music driver, ADLIB_W.IMS: 10.4% of the explosion window, where the film
-         plays with its music after P, against 0.42% of the nebulae window, where no P is
-         pressed (7.2% pooled in the owner's play, step 18). Its timer interrupt runs at
-         the DOS rate: 589 IRQ0 deliveries in the 100 fields, 294 Hz (PIT divisor 1000h),
-         every one running the sequencer +017E0 (582 calls). With the music playing a tick
-         averages 1,282 guest instructions (755,080 in all, 13.9 cycle units each), so the
-         cost is the original driver's own work, not a higher rate or the port's I/O: the
-         OPL writes +04BCB (1,693 calls, a shadow of each register skips repeats) are 0.5%
-         and `rt_out8` 0.2% (MEASURED, the image of `7ebfbb9`, `tools/perf_film.py --scene
-         explosion`, IRQ0 counts in its gdb log). By self cost:
-         1. Finding a track again, 4.0%: each time a player reaches its next event the
-            sequencer re-finds its track chunk from the sound's start (+007D8, 406 calls):
-            a walk over the chunks, comparing each 4-byte tag byte by byte with a huge
-            pointer normalised per byte, reading each chunk's big-endian length a byte at a
-            time (+00AA2, 1,038 calls) and shifting it with the C runtime's 32-bit shift,
-            one bit per LOOP pass (+04E9A and +04EEA, 3,136 calls each). The most
-            self-contained piece: a pure function of the sound table (`[70Ah]`), the header
-            size (`[70Eh]`), the sound, the tag and the index, returning a far pointer.
-            Parked (owner decision 2026-12-14): a native of +007DE..+00904 passed its x86
-            oracle tests and plants and cut the driver to 7.2% of the window (MEASURED, one
-            run), but host lockstep cannot replay it. Its row's body takes in the shift
-            helper, which +0310F, +0313E and +0A56 also reach. With the translator at
-            d4f037b, that helper's loop head +04EEE leaves the sync set for every caller,
-            and the reference's interrupts there are deferred to the row's end, which those
-            callers never reach: lockstep from boot stalled at interrupt 1,788 of 32,215
-            (MEASURED). AmigaXDev's c974729 keeps such shared heads, but then the reference
-            counts the visits the native skips: stalled at interrupt 93 (MEASURED). Needed:
-            a row calling private copies of shared callees, and the reference tracer neither
-            counting nor delivering at those heads while a row runs, with the references
-            re-recorded.
-         2. The per-tick player loop +017E0, 0.9%: eight players of 34h bytes, 32-bit
-            position arithmetic in register pairs and a DIV per tick.
-         3. Reading events, 1.8%: the variable-length delta +01DBE (1,207 calls), the MIDI
-            event decode +025DC (572) and the dispatch +02D74 (492).
-         4. The rest, about 3.7%, spread over the note, instrument and OPL routines.
-      4. The arrival from hyperspace at the start of X-Wing mission 4 of 6,
-         `tools/perf_film.py --scene hyperspace`: 600 fields from the cockpit's first frame
-         (field 9,785) in 6 captures, each field's view from `tools/route_shots.py --from
-         9700 --every 4` shots (MEASURED, the 68030 model, the image of `d78b2c2`, one run).
-         1. The cockpit with the hyperspace streaks, the jump (106 fields) and the
-            slow-down (119): 100 ms a frame, against 28 to 44 ms in the outside views and
-            48 ms in the cockpit after the jump. The scanline walk (`compute_walk.s`) 29%
-            (12% after the jump), the generated FLIGHT code 27% (+1C288 3.5%, +1E900
-            2.3%), the C2P 12% (4.5% after the jump), the audio 9%. A target (owner
-            decision 2026-12-14), the frames with the longest streaks first: 10 fields
-            (200 ms) at about 3,150 spans a frame against 790 at the jump's start
-            (`tools/perf_frames.py`). Their costs at `b9d27c6` (MEASURED, 7 frames): the
-            walk 36% (edges about 19%, the span emitter about 18%), the edge emitter's
-            routines (+1F7EF, +1F751, +1F88F, +1F934, +20873, +1FC72, +1EE40) 9%, none in
-            normal flight (blocked, 2.3 above), the C2P 10%, the span sorts 6.8%. Taken: the
-            VRAM marks once a line (perf-method step 35), the span sort's insertion by
-            record size (step 36, 1.6% of a worst frame), the short fills (step 37, 1.1%),
-            the resolver checkpoint (step 38, 1.1%), the edge merge and span emitter (step
-            39, the walk 1.8% a span). Steps 35 to 39 took about 4% off a worst frame;
-            saving one field of a 9-field frame needs about 11% (DERIVED). The plan, in
-            order:
-            1. Profile the generated FLIGHT code in the worst streak frames (about 25%
-               of them, not yet broken down; one `perf_film --scene hyperspace` run,
-               captures 1 and 3, by routine and caller): a single hot routine is a
-               candidate for a native (its oracle and lockstep as usual; not one of the
-               edge emitter's routines, blocked in 2.3 above).
-            2. Then choose between that native and the walk's data-form rewrite: the
-               walk's lists and span list held as host pointers in registers, the
-               guest's variables ([2F1E], [2F20], [2F28], [2F44], [2F46]) written back
-               once a line or at an exit instead of once an edge, through the resolver
-               checkpoint's contract (`CKPT`, `sw_back`). Estimated 20 to 30% of the
-               walk, 7 to 10% of a worst frame (INFERRED); a large change, with new
-               plants and the full lockstep set.
-            Not planned: the walk's code layout for the 68030's 256-byte instruction
-            cache. Its hot path is several times the cache, so a layout moves the misses
-            around (step 39's blocks moved -36% to +26% with no layout aimed): a few
-            percent of the walk at most, undone by its next change (INFERRED).
-         2. A 23-field hitch (0.46 s, no frame) where the outside view returns to the
-            cockpit: the cockpit redrawn by the RLE blit +1ABFE (its `rep stosb` +1AC64
-            10.3%, the decode 6.3%) and the VRAM write tracking that its stores pay
-            (`vram_span`, `rt_vram_mark`, `vram_seg` 19.5%), the scanline walk 15.7%. A
-            target (owner decision 2026-12-14).
-         3. A 77-field stretch (1.5 s, 7 frames, black from about 10,287 to 10,312) at the
-            jump's end: a file load (code outside the image, the OS and FS-UAE's host
-            directory filesystem, 12.8%; `rt_int21` 5.9%, `beginIO` 4.4%, `getc_loop` 2.7%),
-            whose time on a real drive differs.
-   5. Bring the intro on `a1200-040` closer to DOS timing. MEASURED after the
-      [DAC batch and loader changes](perf-method.md#wide-hangar-dac-and-loader-follow-up),
-      from the first LucasArts frame to `m02i-intro-played`, DOSBox-X took 361.45 s,
-      the 040 preset 401.74 s, and the 030 control 370.88 s.
-      Shot durations run from the first to the last matched frame. Use the
-      [full intro timing fixtures](perf-method.md#full-intro-timing) and the
-      [scene cut phase report](perf-method.md#intro-scene-cuts) for new comparisons.
+[Gate 7](port-plan.md#p8-speed-gate-7) and the
+[performance methods](perf-method.md#instruments) define the checks and fixtures.
 
-      | Shot | DOS frame numbers | DOS (s) | `a1200-040` (s) | `a1200-030` (s) |
-      |---|---:|---:|---:|---:|
-      | Star Destroyer patrol near Turkana | 734–1027 | 30.0 | 35.9 | 30.1 |
-      | TIE attack on the Rebel fleet | 1185–1445 | 26.6 | 34.7 | 26.5 |
-      | Admiral Ackbar on the bridge | 1563–1639 | 7.8 | 11.9 | 7.7 |
-      | X-Wing preparations in the hangar | 1640–1740 | 10.2 | 10.3 | 10.2 |
-      | X-Wings launch from the Independence | 1741–1881 | 7.2 | 10.6 | 7.1 |
-      | Rolling credits | 2332–3518 | 121.4 | 120.7 | 120.8 |
+### Flight performance
 
-      7. Close the four large in-shot gaps using the
-         [shot profiles](perf-method.md#four-slow-intro-shots). The 040 uses the
-         frame budget drawing and converting pixels. Preserve the guest pacing
-         thresholds and work in this order. The
-         [short sprite packets](perf-method.md#short-sprite-packets) saved 3.84 s
-         over the full 040 intro in one matched pair of runs.
-         The [Ackbar bridge native](perf-method.md#ackbar-bridge-background)
-         shortened that shot from 11.56 to 10.24 s against 7.75 s on DOS.
-         The [palette span natives](perf-method.md#palette-copy-and-comparison-in-the-slow-shots)
-         saved 4.06 s over the full 040 intro in one matched pair.
-         The [launch profile](perf-method.md#launch-burst-and-hangar-prep-control)
-         measures the remaining sprite decode and conversion costs against
-         the hangar-prep control.
-         - **7.1** Price a shared C2P change on the exact 040 preset. Record the 32-pixel
-            groups changed by screen compare and the groups each back bitmap converts
-            across both bitmap ages. For TIE attack and late Turkana, pin and price
-            Kalms' `c2p1x1_8_c5_040` with reversed input against the current kernel.
-            Where the full-row marks cover unchanged groups, price tighter
-            marks with their tracking overhead included. Also price the narrow
-            rectangles from launch and Ackbar. Keep the conversion that reduces
-            ready-to-ready time and yields byte-identical planar output in `t-c2p-vga`,
-            its plants and matched captures of both bitmaps. Rerun the launch
-            burst, the rest of launch and hangar prep after the C2P change.
-            If launch still exceeds the DOS budget, price inline handling of
-            four- to eight-byte packets in the existing clipped decoder. Keep
-            the scratch bytes and EMS-boundary behavior covered by
-            `t-sprite-decode` and `t-sab-sprite-decode`.
-2. P9's gate 8 ([port plan](port-plan.md#p9-release-gate-8)), after P8. In place: the
-   archive allowlist and original-bytes scan, the version strings, the reproducible
-   image, the installer's seven modes, the Workbench start, the WHDLoad CPU matrix
-   ([WHDLoad](whdload.md)) and save and exit (`make test-save-exit`;
-   [release](release.md)). Still open:
-   1. Fast RAM in flight: the low-water marks (789,912 bytes Fast and 134,160 Chip free
-      at the lowest, [WHDLoad](whdload.md#memory)) cover the effect prerender, the logo,
-      the intro and the attract sequence, not a flight or a start from `sfx.cache`.
-   2. The minimum Fast RAM without WHDLoad, for the ReadMe: 8 MiB passes on the 68020,
-      68030 and 68060; runs below it need the harness to attach gdb to FS-UAE without a
-      preset, which fails today.
-   3. Speech in flight on the Amiga: blocks in the EMS page frame play with the frame's
-      pages copied in first (`src/audio/sb_play.c`). The diagnostic Sound Blaster replay
-      matches the DSP status and DMA history through m01. A live Amiga test that plays
-      a block from the EMS page frame is still open.
-   4. Saving under WHDLoad: `make test-save-exit` runs without WHDLoad, and the README
-      says saving is untested there.
-   5. The real-hardware pass: the game and the mouse work on the owner's A1200 with a
-      68040; the digital and proportional joystick checks are left.
-   Acceptance: the P9 gate in the port plan.
-3. Optional, low priority: key-on times from the IRQ0 deliveries owed (AmigaXDev 24e7d5e,
-   its `PORT.md`, "Audio"). `po_tick` takes `rt_irq0_owed()` (the deliveries run plus the
-   ticks posted, not yet taken) instead of `rt_irq0_runs`, so a note behind a held IRQ0 tick
-   starts on the tick it was owed to. X-Wing's runtime is Secret Weapons of the Luftwaffe's
-   and lacks the function (AmigaXDev's `machine.c`); copy it, then compare `po_stats` late,
-   timed and `lines_max` over a music scene with both counts, and switch only if late does
-   not rise.
+1. Profile the longest hyperspace streak frames by generated FLIGHT routine and
+   caller. Use captures 1 and 3 from `tools/perf_film.py --scene hyperspace`.
+   If one routine dominates, price a native. Also consider holding the
+   scanline walk's list pointers in registers and writing guest state back once
+   per line or exit through the resolver checkpoint. Use the profile to choose
+   between them. Keep the original-game oracle and sabotage checks and run the
+   relevant lockstep fixtures, including the full set for a walk state rewrite.
+   [Hyperspace profile](perf-method.md#hyperspace-arrival)
+2. Shorten the cockpit redraw hitch when returning from the outside view.
+   Price the RLE blit at `FLIGHT.OVL+1ABFE` and its VRAM write tracking over
+   the same transition. [Hyperspace profile](perf-method.md#hyperspace-arrival)
+3. Break down C2P, display publication and FM rendering in a live flight
+   window and compare their costs with the DOS frame intervals for that
+   workload. [Flight profiles](perf-method.md#flight-profiles)
+4. Finish the Gate 7 fidelity and performance checklist and record the
+   final m17 frame timing as a regression benchmark.
+   [Gate 7](port-plan.md#p8-speed-gate-7)
+
+The edge emitter depends on isolating shared callees so a native can skip
+their poll points without affecting other callers. The music driver's track
+lookup is parked and has the same dependency. Both need fresh DOS poll
+references after a fix. [Shared poll points](perf-method.md#shared-poll-points)
+
+### Intro performance (1.5)
+
+- **7.1. Price a shared C2P change on the PAL `a1200-040` preset.** Count the
+  32-pixel groups changed by screen compare and converted at each back bitmap
+  age. Pin and compare Kalms' `c2p1x1_8_c5_040` with reversed input against
+  the current kernel on TIE attack and late Turkana. Include tracking overhead
+  when pricing tighter dirty bounds and include the narrow launch and Ackbar
+  rectangles. Keep an improvement only if ready-to-ready time falls and the
+  output matches in `t-c2p-vga`, its plants and matched captures of both
+  bitmaps. Recheck the launch burst, the rest of launch and the hangar-prep
+  control. If launch still trails DOS, price inlining four- to eight-byte
+  packets in the clipped decoder and verify scratch writes and EMS boundaries
+  with `t-sprite-decode` and `t-sab-sprite-decode`.
+  [PAL comparison](perf-method.md#full-intro-comparison-on-both-pal-presets) ·
+  [Launch profile](perf-method.md#launch-burst-and-hangar-prep-control)
+
+## Compatibility checks (P9)
+
+1. Measure Fast and Chip RAM low-water marks in flight and on a start with
+   an existing `sfx.cache`. [WHDLoad memory](whdload.md#memory)
+2. Fix the debugger attachment on the bare A1200 setup and measure the
+   minimum Fast RAM for a direct start, testing below the documented 8 MiB.
+   [Workbench test](release.md#pipeline)
+3. Verify live playback on an Amiga of a flight speech block from the EMS
+   page frame. [Speech playback](translator-design.md#sound-d10)
+4. Verify that a pilot saved under WHDLoad persists after quitting to
+   Workbench. [WHDLoad tests](whdload.md#tests)
+5. Verify both digital and proportional joystick input on a real A1200.
+   [Gate 8](port-plan.md#p9-release-gate-8)
+
+## Optional audio
+
+- Use `rt_irq0_owed()` for Paula key-on timestamps so a held IRQ0 tick keeps
+  its owed time. Port the helper from AmigaXDev `24e7d5e` and compare the
+  `po_stats` late, timed and `lines_max` counters over a matched music scene.
+  Keep the change if late key-ons do not increase.

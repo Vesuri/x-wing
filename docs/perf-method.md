@@ -1425,8 +1425,9 @@ Enter route reaches the same call. Sound Blaster host lockstep passed at `m01`.
 The focused checks caught both IRQ0 regressions on the old host image and caught
 a disabled ordinary fallback. The production fade check passed six fades and
 caught three failures on the plant. The live 040 speech smoke counted 45 blocks
-started by `m02i` and 32 completions by its final probe. The full `m02i` diagnostic
-replay is part of item 1.5 step 6. Its fresh DOS poll reference reached the endpoint.
+started by `m02i` and 32 completions by its final probe. See the
+[full-intro replay and lockstep results](#full-intro-comparison-on-both-pal-presets)
+for the final endpoint comparison.
 
 The span trial uses three captured entries at `FRONTEND.OVL+17C5C`, each an
 unshadowed 5×8 glyph. It expands mask runs into byte, word and long stores.
@@ -1526,6 +1527,117 @@ Both scenes held a 100 ms median in the 29-interval fixture. The 68030 means
 were 101.4 to 102.1 ms for the zoom and 100.0 to 100.7 ms for the crawl. The
 68040 means were 104.1 to 102.8 ms and 99.3 to 100.0 ms respectively. The guest's
 timer wait controls the pace once the draws fit its interval.
+
+## Flight profiles
+
+Use in-game flight windows to rank work. Keep m17 as the combat-film fidelity
+and regression fixture. The flight advances with the frame interval, so frame
+speed and loading can change what a live window shows. Match the workload before
+comparing costs. The route into the first historical mission's flight reaches
+it without calling the C library's `srand` or `rand` or FLIGHT's seed routine
+`+28567` (MEASURED). [Owner decisions](design.md#owner-decisions)
+
+In the owner's play, three 15 s PC-sample windows cover a nebula, a large vector
+ship and a hyperspace jump (MEASURED, FS-UAE 68030 at full speed, image `7a2f625`
+with the object-scan trial). Shares below about 2% are within sampling noise.
+
+| Cost | Pooled share | Notes |
+|---|---:|---|
+| Scanline walk (`span_walk`) | 21.5% | |
+| Scaled sprite draw | 12.9% | Up to 26% in the nebula, including the cell fills `+24A4F`, `+235FE` and `sprite_row` |
+| C2P | 7.9% | |
+| Music driver | 7.2% | Spread across the driver |
+| Hyperspace loading | 6.1% | 16.6% of the jump window. The `getc_loop` native's gain falls outside the meter's load-free windows |
+| Generated polygon and object routines | About 6% | `+1C288`, `+26A20`, `+1D846`, `+1A1FE`, `+03710`, `+1F751`, each at most 1.2% |
+| Other natives | | Starfield 3.6%, coverage scan 3.1%, edge projection 2.8%, proximity test 2.3%, object scan 1.2% |
+
+On the 68030 model, entry into flight spends 92 fields in FRONTEND's hangar exit
+and 94 in the FLIGHT resource reader at `+18856` before the first flight frame
+(MEASURED). `tools/perf_film.py --cpu 68040 --no-profile` on FS-UAE, image
+`0bbb84e`, measured a 160 ms median frame in m17 and 60 ms in Enter Sim, one
+run per window. The 68030 medians in that comparison were 180 ms and 80 ms.
+
+### Nebula film
+
+`tools/perf_film.py --scene nebulae` covers three nebulae in view at 182 ms per
+frame. `--scene explosion` covers an explosion with the film playing after P at
+about 200 ms per frame (MEASURED, `NEBULAE.CLP`, 100 fields per window on the
+68030 model, image `bbe1945`). Take routine shares from `tools/profile_tree.py`.
+
+In the nebulae window at `795278e`, `sprite_row` accounted for 15.1% and the
+generated fill `+235FE` for 2.0% (MEASURED). The cell stores took 3.3%, packet
+decode 2.9%, span head and window check 2.9%, and clipped loop 4.3%. The clipped
+loop measured 191 cycle units per span test. The 362-byte path from `cl_reload`
+through `cl_drawn` exceeds the 68030's 256-byte instruction cache, so its draws
+evict the loop. The decode and layout results are in [steps 31–34](#steps).
+
+In the explosion window at `7ebfbb9`, the polygon dispatcher
+`FLIGHT.OVL+1C288` accounted for 21.5% inclusive over 405 calls (MEASURED).
+Its own code took 3.3%, with the hottest instruction at 0.1% in the profile at
+`c4ef877`. Edges at `+21DF8` took 4.6%, including 3.6% in `edge_project`. The
+edge emitter took 3.8% across `+20873`, its steppers and `+20768`. Its two
+polygon handlers, `+202C0` and `+1E900`, took 1.8% and 1.1% in their own code.
+
+The music driver took 10.4% in the explosion window and 0.42% in the nebulae
+window before play (MEASURED, `7ebfbb9`). The explosion's 100 fields took 589
+IRQ0 deliveries, or 294 Hz with PIT divisor 1000h. The sequencer `+017E0` ran
+582 times and averaged 1,282 guest instructions per tick while music played.
+Track lookup `+007D8` took 4.0%, the player loop 0.9% and event reading and
+dispatch 1.8%. The OPL writes at `+04BCB` took 0.5% and `rt_out8` 0.2%.
+
+### Shared poll points
+
+The track lookup walks the sound's chunks from the start on each event. It
+compares four-byte tags and reads each big-endian length through `+00AA2`
+using the C runtime shifts `+04E9A` and `+04EEA`. The lookup uses the sound
+table `[70Ah]`, header size `[70Eh]`, sound, tag and index and returns a far
+pointer. The native trial for `+007DE..+00904` passed its x86 oracle and
+plants and brought the music driver to 7.2% of the explosion window (MEASURED,
+one run). Its shift helper is also reachable through `+0310F`, `+0313E` and
+`+0A56`. With translator `d4f037b`, removing `+04EEE` from the poll set for
+all callers stalled lockstep at interrupt 1,788 of 32,215. With AmigaXDev
+`c974729` preserving shared heads, visits skipped by the native stalled lockstep
+at interrupt 93 (MEASURED).
+
+The edge emitter has the same constraint. The row `+20873..+20ADA` and its
+steppers reach the append at `+1EE40`, which writes records to the span lists
+at `[2DBA]` with line heads at `D016h`. Thirteen outside call sites also reach
+loop head `+1EE6D`, including `+1EB4A`, `+1ED1B` and `+2022B` (DERIVED from the
+generated IR and poll points). Both cases need private copies of shared
+callees and a tracer that skips their poll visits and deliveries while the
+row runs, followed by fresh DOS references.
+
+### Hyperspace arrival
+
+Profile the arrival at the start of X-Wing mission 4 of 6 with
+`tools/perf_film.py --scene hyperspace`. The capture covers 600 fields from
+the first cockpit frame at field 9,785, split into six captures. Use
+`tools/route_shots.py --from 9700 --every 4` to identify the views (MEASURED,
+68030 model, image `d78b2c2`, one run).
+
+The jump and slowdown streaks averaged 100 ms per frame, with 28–44 ms in
+outside views and 48 ms back in the cockpit afterward. During the streaks the
+scanline walk took 29%, generated FLIGHT code 27% (`+1C288` 3.5%, `+1E900`
+2.3%), C2P 12% and audio 9%. The longest streaks took up to 10 fields with
+about 3,150 spans per frame, against 790 spans at the start of the jump.
+At `b9d27c6`, seven of the worst frames spent 36% in the walk, 9% in edge
+emitter routines, 10% in C2P and 6.8% in span sorts (MEASURED,
+`tools/perf_frames.py`). [Steps 35–39](#steps) saved about 4% of a worst frame.
+Saving one field from a nine-field frame needs about 11% (DERIVED).
+
+For a walk state rewrite, hold the lists and span list as host pointers and
+write back `[2F1E]`, `[2F20]`, `[2F28]`, `[2F44]` and `[2F46]` once per line or
+exit through `CKPT` and `sw_back`. An estimated 20–30% saving in the walk
+would take 7–10% off a worst frame (INFERRED). The hot path spans several
+instruction cache capacities, so a layout change moves misses between blocks.
+
+On returning from the outside view, the cockpit stalls for 23 fields
+(0.46 s). The RLE blit `+1ABFE` spends 10.3% in the `rep stosb` at `+1AC64`
+and 6.3% in its decode. VRAM write tracking takes 19.5% and the scanline walk
+15.7% (MEASURED). A separate 77-field stretch at the end of the jump includes
+a file load and seven frames. The host filesystem and AmigaOS account for
+12.8% of that stretch, `rt_int21` 5.9%, `beginIO` 4.4% and `getc_loop` 2.7%.
+The timing of that load depends on the drive.
 
 ## Cost model
 

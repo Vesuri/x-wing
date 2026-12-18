@@ -49,10 +49,11 @@ the Luftwaffe's `whdload/SwotlSlave.s` (`manifest/references.tsv`) and adapted. 
   than 8 MB Fast RAM; at the game's 7.4 MB peak plus the Kickstart image, 8 MiB less the
   system's own use cannot hold it either. On 8 MiB Zorro II it fails with DOS error 103 at the slave's load
   (MEASURED). The 8 MB target is the start without WHDLoad's (`docs/design.md`, Memory).
-- **Without WHDLoad:** the same image runs to the m01 label from a Shell on the 68030 model
-  with 8 MiB Fast (MEASURED, 0.1), and from the installed `X-Wing.info` by Workbench
-  (`make test-release-workbench`, [release](release.md)). Its minimum Fast RAM is not
-  measured yet (gate 8).
+- **Without WHDLoad:** the installed `X-Wing.info` reaches m01 from Workbench with
+  8 MiB Fast on the emulated 68020, 68030 and 68060 (MEASURED on 0.7's sources,
+  `make test-release-workbench`). The 68040 preset used its 32 MiB of Zorro III
+  Fast. The 1.0 ReadMe specifies 8 MiB for a direct start. The lower limit is
+  unmeasured. [Workbench test](release.md#pipeline)
 
 ## Tests
 
@@ -97,4 +98,3 @@ release image of 0.7's sources (`b0d371a`):
 Each passes: the run ends by the timeout, the CACR matches the slave's cache policy and the
 game found no stick. `--setup a1200`, the 68020 with 8 MiB of Fast, cannot run it: WHDLoad
 cannot allocate the 8.5 MiB of ExpMem and does not return ([Memory](#memory)).
-The start without WHDLoad has run on the 68030 only.
