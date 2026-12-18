@@ -1856,7 +1856,37 @@ nice -n 10 python3 tools/flight_costs.py tmp/p8-streak --elf amiga/out/XWing.elf
 nice -n 10 python3 tools/profile_tree.py amiga/out/XWing.elf tmp/p8-streak/profile-2.bin --fields 48:70
 ```
 
-## Gate 7 combat-film regression
+## Gate 7 validation
+
+### Flight lockstep
+
+On the final row-marking and VRAM range build (`0aa5187`), the Sound Blaster
+host harness passed DOSBox-X lockstep from boot at both flight milestones
+(MEASURED).
+
+| Milestone | Service events | Hardware interrupts |
+|---|---:|---:|
+| `m12-training-flight` | 40,106,116 | 32,215 |
+| `m17-combat-film` | 17,509,412 | 14,765 |
+
+```sh
+nice -n 10 make -j2 t-resume-m12-training-flight t-resume-m17-combat-film
+```
+
+### Full-intro replay
+
+The final PAL 68040 diagnostic image reached `m02i-intro-played` with the
+same DOSBox-X tape as the [earlier full-intro check](#full-intro-comparison-on-both-pal-presets).
+The replay's generated hooks, equates and poll points matched byte for byte.
+The endpoint verified all 144,164,720 service events, 105,498 interrupts,
+4,200,514 VGA status reads, 1,008 DSP status reads and 44 Sound Blaster blocks.
+
+All 17 captured files matched the DOS-verified replay byte for byte,
+including the registers, guest state, RAM, EMS pages, eight bitplanes and
+palette. At the final Copper handoff, all 64,000 shown pixel indices and
+256 DAC entries also matched the DOS snapshot directly (MEASURED).
+
+### Combat-film regression
 
 MEASURED over 59 complete m17 frame intervals, one normal-speed PAL run
 per arm. The baseline is `97fae46`. The candidate has the per-row screen

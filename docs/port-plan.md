@@ -349,6 +349,7 @@ Gate: rules and copied docs committed; AmigaXDev's docs carry the lessons.
 - Mac 68k donors: surveyed (`tools/mac_code_survey.py`), none for the film's hot code; the
   route is closed (owner decision 2026-12-01, [Macintosh donors](mac-donors.md)).
 - Gate: each step keeps fidelity gates green and moves the meter by a measured amount.
+  [Gate 7 results](perf-method.md#gate-7-validation)
 
 ### P9. Release (gate 8)
 

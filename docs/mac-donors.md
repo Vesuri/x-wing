@@ -7,11 +7,10 @@ IR. It uses AmigaXDev's `amigaxdev.mac` resource reader and recursive-descent wa
 
 ## The answer
 
-The hot code of the film has no donor. Two medium routines have counterparts, but they cost
-1.9% of the film between them. A transplant is a hand rewrite against the DOS oracle, not a
-copy. P8's speed comes from the translator and hand natives
-([open work](open-work.md), P8), not the Macintosh code, and the donor route is closed
-(owner decision 2026-12-01, `docs/design.md`).
+The hot code of the film has no donor. The two medium routines with counterparts account
+for 1.9% of the film. A transplant would require a hand rewrite against the DOS oracle.
+The donor route is closed (owner decision 2026-12-01, `docs/design.md`). P8 uses the
+translator and hand natives. [P8 in the port plan](port-plan.md#p8-speed-gate-7)
 
 ## The Macintosh engine is a later one
 

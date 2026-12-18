@@ -1,20 +1,5 @@
 # Open work
 
-## Performance (P8)
-
-[Gate 7](port-plan.md#p8-speed-gate-7) and the
-[performance methods](perf-method.md#instruments) define the checks and fixtures.
-
-### Flight performance
-
-- Finish the Gate 7 fidelity checks for row marking and VRAM tracking.
-  [Gate 7](port-plan.md#p8-speed-gate-7)
-
-The edge emitter depends on isolating shared callees so a native can skip
-their poll points without affecting other callers. The music driver's track
-lookup is parked and has the same dependency. Both need fresh DOS poll
-references after a fix. [Shared poll points](perf-method.md#shared-poll-points)
-
 ## Compatibility checks (P9)
 
 1. Measure Fast and Chip RAM low-water marks in flight and on a start with
@@ -28,6 +13,12 @@ references after a fix. [Shared poll points](perf-method.md#shared-poll-points)
    Workbench. [WHDLoad tests](whdload.md#tests)
 5. Verify both digital and proportional joystick input on a real A1200.
    [Gate 8](port-plan.md#p9-release-gate-8)
+
+## Shared translator and replay
+
+- Isolate poll visits and interrupt deliveries by caller for shared callees.
+  The FLIGHT edge emitter and the parked music track lookup need this support
+  and fresh DOS poll references. [Shared poll points](perf-method.md#shared-poll-points)
 
 ## Optional audio
 
