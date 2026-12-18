@@ -2,7 +2,7 @@
 """P8 frames fixture: the combat film (m17) or the intro's Star Destroyer scene on an
 Amiga image (docs/perf-method.md).
 
-  perf_film.py OUT [--scene film|sim|fire|nebula|nebulae|explosion|intro|speech|zoom|crawl|at|laser] [--exe amiga/out/XWing.exe]
+  perf_film.py OUT [--scene film|sim|flight|fire|hyperspace|nebula|nebulae|explosion|intro|speech|zoom|crawl|at|laser] [--exe amiga/out/XWing.exe]
                [--elf amiga/out/XWing.elf] [--frames N] [--no-profile] [--cpu 68030]
 
 The non-release image runs from a Shell under amiga/debug.sh with a KEYS script
@@ -34,6 +34,10 @@ every 3 presents. --mark FIELD moves the mark; with --frames 0 the profile start
 it (the flight's load: from the hangar at about field 8,251). Digital
 sound effects need a game tree whose OPTIONS.CFG is FASTYES.CFG (XWING_GAME_DIR;
 debug.sh's default has them off).
+
+--scene flight: the first historical mission from cockpit entry, with no input
+in flight. After the 300th flight poll, take a 100-field instruction profile.
+Compare the DOS m13-mission-flight window, which also begins at poll 300.
 
 --scene hyperspace: X-Wing mission 4 of 6 (HYPER_KEYS): the mark at field 9,600 in the
 flight's load, the profile from the first frame after it (the cockpit up, the hyperspace
@@ -132,9 +136,10 @@ KEYS = COMMON + (",2050:down,2070:right,2090:enter,2480:up,2500:enter,2650:p,"
 # load to 10,413).
 # The mark at 10,700, then a laser shot (the left mouse button; space does not fire)
 # every 3 presents.
-FIRE_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
-             "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
-             "7900:left,8000:right,8100:enter,10700:shot" + ",f3:lmb" * 40)
+FLIGHT_KEYS = (COMMON + ",3600:right,3700:right,3800:right,3900:right,4000:enter,"
+               "6100:left,6200:right,6300:enter,7000:left,7100:right,7200:enter,"
+               "7900:left,8000:right,8100:enter")
+FIRE_KEYS = FLIGHT_KEYS + ",10700:shot" + ",f3:lmb" * 40
 
 # The arrival from hyperspace at the start of X-Wing mission 4 of 6, "Beat The Odds"
 # (owner, 2026-12-14): FIRE_KEYS' route with the historical room's mission row stepped to
@@ -193,6 +198,8 @@ EXPLOSION_KEYS = (COMMON + ",2050:down,2070:right,2090:enter,2480:down,2500:ente
 # window gdb finds itself, the commands that replace the wait for the KEYS mark.
 SCENES = {
     "film": dict(keys=KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60, name="combat film"),
+    "flight": dict(keys=FLIGHT_KEYS + ",8200:shot", seeds="m17-combat-film", label="FLT_1B7D2",
+                   frames=300, name="historical mission, hands off"),
     "fire": dict(keys=FIRE_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=60,
                  name="historical mission, lasers firing"),
     "hyperspace": dict(keys=HYPER_KEYS, seeds="m17-combat-film", label="FLT_1B7D2", frames=1,

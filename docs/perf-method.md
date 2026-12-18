@@ -1377,6 +1377,43 @@ nice -n 10 python3 tools/intro_compare.py ref/dosbox/runs/INTRO_RUN/trace \
     --baseline "$base"/tmp/intro-68???-[12] --candidate tmp/intro-68???-[12] > tmp/intro-ab.json
 ```
 
+#### PAL 040 conversion groups
+
+`tools/intro_c2p_groups.py` counts 32-pixel VGA groups changed by each
+compare-and-copy, conversion rectangles by physical bitmap, and the
+groups whose pixels differ from the previous conversion on that bitmap.
+The last count excludes each bitmap's first conversion in a window, whose
+prior pixels are outside the capture. Age is the number of completed
+copy calls between conversions on the same bitmap. Debugger stops make
+this a count and pixel comparison.
+
+MEASURED on the `97fae46` PAL 040 image. Every plane byte matched guest
+VGA at each of 46 publications, 23 per bitmap.
+
+| Window | Copies | Groups changed in those copies | Converted bitmap 0 / 1 | Bitmap age (copies) | Different / converted groups at that age |
+|---|---:|---:|---:|---:|---:|
+| Late Turkana | 18 | 14,426 | 7,880 / 9,850 | 4 | 11,292 / 13,790 |
+| TIE attack | 18 | 12,253 | 10,000 / 8,000 | 4 | 9,689 / 14,000 |
+| Ackbar | 27 | 10,348 | 8,550 / 6,850 | 6 | 8,176 / 11,960 |
+| Hangar prep | 18 | 2,115 | 3,162 / 3,574 | 4 | 1,841 / 2,756 |
+| Launch burst | 20 | 2,215 | 5,620 / 5,620 | 4 | 1,873 / 9,000 |
+
+Use the image and FASTYES game tree from `--intro-phases`. The census
+ends after the launch window.
+
+```sh
+. amiga/env.sh
+out="$PWD/tmp/intro-c2p-groups"
+image="$PWD/tmp/intro-image/out"
+game="$PWD/tmp/intro-040/game"
+timing="$PWD/ref/dosbox/runs/INTRO_RUN/trace"
+nice -n 10 python3 tools/intro_c2p_groups.py "$out" --dos "$timing"
+(cd amiga && AMIGA_CPU=68040 WARP=1 XWING_ELF="$image/XWing.elf" \
+    XWING_GAME_DIR="$game" FSUAE_RUN=../tmp/intro-c2p-groups/run \
+    nice -n 10 ./debug.sh '' "$out/fixture.gdb" "$image/XWing.exe") > "$out/gdb.log" 2>&1
+nice -n 10 python3 tools/intro_c2p_groups.py "$out"
+```
+
 ### Rolling credits
 
 The rolling credits span DOS frames 2332–3518, after the last speech cue. Three
@@ -1557,6 +1594,39 @@ and 94 in the FLIGHT resource reader at `+18856` before the first flight frame
 `0bbb84e`, measured a 160 ms median frame in m17 and 60 ms in Enter Sim, one
 run per window. The 68030 medians in that comparison were 180 ms and 80 ms.
 
+#### First historical mission
+
+MEASURED at `97fae46`, with hands off the controls after cockpit entry.
+On the PAL 68030 model (MMU off), the 100-field profile after flight poll
+300 contains 20 complete poll-to-poll intervals. They averaged 94.62 ms
+(median 90.34 ms, range 83.07–152.78 ms), with time calibrated against the
+profile's field lengths. DOS m13 polls 300–400 averaged 17.0 ms (median
+17.2 ms, range 13.6–17.8 ms). The mission and in-flight input match.
+Flight integrates over the time each frame took, so the two windows cover
+different amounts of flight and their objects can move between frames.
+
+| Amiga routines, self time | Mean ms per complete frame |
+|---|---:|
+| C2P kernel and wrapper | 1.22 |
+| Display preparation and publication | 1.83 |
+| Paula FM sample rendering | 3.92 |
+| VRAM write tracking | 0.26 |
+| Other work | 87.39 |
+
+Publication includes dirty-row management, palette preparation and the
+display part of the VBI handler. The address-based measurement includes
+the handler's own field counters and interrupt bookkeeping. Input and FM
+calls in the handler have their own addresses. FM sample rendering covers
+the render bodies, including inlined mixing. FM voice management and the
+translated music sequencer fall under other work.
+
+```sh
+. amiga/env.sh
+nice -n 10 python3 tools/frame_interval.py m13-mission-flight --from 0
+nice -n 10 python3 tools/perf_film.py tmp/m13-live --scene flight --keep-capture
+nice -n 10 python3 tools/flight_costs.py tmp/m13-live
+```
+
 ### Nebula film
 
 `tools/perf_film.py --scene nebulae` covers three nebulae in view at 182 ms per
@@ -1631,6 +1701,25 @@ exit through `CKPT` and `sw_back`. An estimated 20–30% saving in the walk
 would take 7–10% off a worst frame (INFERRED). The hot path spans several
 instruction cache capacities, so a layout change moves misses between blocks.
 
+In the `97fae46` baseline, nine complete frames in captures 1 and 3 had
+2,326–2,622 emitted spans and took 7–9 fields (MEASURED, one run). The
+line loop and scanline walk together took 41.2% inclusive, of which the
+span emitter accounted for 11.7% and span sorting 5.2% of frame time.
+The polygon dispatcher `+1C288` took 24.0% inclusive and 3.7% in its own
+code. Of its descendants, the edge emitter `+20873` took 9.9% inclusive.
+Steppers `+1F7EF` and `+1F751` took 3.4% and 2.7% in their own code.
+Price a local walk change before replacing one dispatcher or changing
+the poll set.
+
+```sh
+. amiga/env.sh
+nice -n 10 python3 tools/perf_film.py tmp/p8-streak --scene hyperspace --keep-capture
+nice -n 10 python3 tools/perf_frames.py tmp/p8-streak --min-spans 2300
+# Ranges are zero-based, half-open field offsets for this run.
+nice -n 10 python3 tools/profile_tree.py amiga/out/XWing.elf tmp/p8-streak/profile-{1,2,3}.bin \
+    --fields 48:93 --fields 206:231
+```
+
 On returning from the outside view, the cockpit stalls for 23 fields
 (0.46 s). The RLE blit `+1ABFE` spends 10.3% in the `rep stosb` at `+1AC64`
 and 6.3% in its decode. VRAM write tracking takes 19.5% and the scanline walk
@@ -1638,6 +1727,23 @@ and 6.3% in its decode. VRAM write tracking takes 19.5% and the scanline walk
 a file load and seven frames. The host filesystem and AmigaOS account for
 12.8% of that stretch, `rt_int21` 5.9%, `beginIO` 4.4% and `getc_loop` 2.7%.
 The timing of that load depends on the drive.
+
+At `97fae46`, `tools/flight_costs.py` measured 443.58 ms between the polls
+around the first cockpit redraw, with 15,716 decoder iterations and 14,650
+repeat packets. The generated decoder took 125.66 ms of self time and
+VRAM tracking 83.67 ms. A trial routed marks up to 320 bytes through the
+single-row helper, leaving wrapped, clipped and multi-row writes on the
+general path. It passed the host mark geometry oracle and the
+`vram-short` and `vram-ds` plants. The same decoder and packet counts
+took 125.64 ms in the decoder and 65.38 ms in tracking. The redraw
+interval was 451.77 ms and crossed 23 fields in both arms. The shots before the
+redraw ran at different times, so the whole-interval difference includes
+other flight work. The single-row trial was dropped. Both arms used the same
+PAL 68030 route and completed all six capture windows.
+
+```sh
+nice -n 10 python3 tools/flight_costs.py tmp/p8-streak --elf amiga/out/XWing.elf
+```
 
 ## Cost model
 

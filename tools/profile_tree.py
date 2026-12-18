@@ -3,7 +3,7 @@
 (docs/perf-method.md), over one capture or several consecutive ones.
 
   profile_tree.py ELF CAPTURE... [--gen build/gen] [--json OUT] [--top N]
-                  [--tree-min PERCENT] [--frame LABEL]
+                  [--tree-min PERCENT] [--frame LABEL] [--fields START:STOP ...]
 
 Inputs: captures of `monitor profile N "" FILE` (tools/profile_report.py) and
 the exact ELF and generated `.s` that ran. A scope opens at a guest routine
@@ -15,6 +15,10 @@ scope) is not charged to the routine it interrupted. Scope state carries
 across the captures given (the emulator stops between `monitor profile`
 commands), so pass consecutive captures in order. Scopes still open at the
 end are listed, not counted. Inclusive rows overlap; do not add them.
+
+--fields selects zero-based, half-open ranges in the concatenated captures.
+Calls that cross a range boundary retain their caller and count the cost of
+the selected instructions only. Pass every capture between selected ranges.
 """
 import argparse
 import bisect
@@ -84,7 +88,7 @@ def records(path):
         raise ValueError(f"{path}: trailing data")
 
 
-def analyse(elf, captures, gen, objdump, frame):
+def analyse(elf, captures, gen, objdump, frame, field_ranges=()):
     syms = P.symbols(objdump, elf)
     addrs = np.array([a for a, _ in syms], dtype=np.int64)
     by_name = {n: a for a, n in syms}
@@ -116,36 +120,42 @@ def analyse(elf, captures, gen, objdump, frame):
         return None
 
     own, incl, calls, edges = Counter(), Counter(), Counter(), Counter()
-    total = fields = frames = 0
+    total = fields = frames = field_index = 0
     stack, prev = [], None              # [name or None (guest irq), a7, accumulated]
     for cap in captures:
         for pcs, costs, a7s in records(cap):
-            fields += 1
+            selected = not field_ranges or any(field_index in span for span in field_ranges)
+            field_index += 1
+            fields += selected
             idx = np.searchsorted(addrs, np.array(pcs, dtype=np.int64), side="right") - 1
             for pc, cost, a7, i in zip(pcs, costs, a7s, idx.tolist()):
-                total += cost
-                frames += pc == frame_pc
-                own[cls(pc) or owner[i]] += cost
+                if selected:
+                    total += cost
+                    frames += pc == frame_pc
+                    own[cls(pc) or owner[i]] += cost
                 if SUPERVISOR[0] <= a7 < SUPERVISOR[1] or pc == P.IRQ_MARKER:
                     continue
                 while stack and a7 > stack[-1][1]:
                     name, _, acc = stack.pop()
                     if name is None:
                         continue
-                    incl[name] += acc
-                    calls[name] += 1
-                    if stack:
-                        stack[-1][2] += acc
-                        if stack[-1][0] is not None:
-                            edges[(stack[-1][0], name)] += acc
+                    if acc or not field_ranges:
+                        incl[name] += acc
+                        calls[name] += 1
+                        if stack:
+                            stack[-1][2] += acc
+                            if stack[-1][0] is not None:
+                                edges[(stack[-1][0], name)] += acc
                 if prev is not None and a7 == prev - 4:
                     if pc == irq:
                         stack.append([None, a7, 0])
                     elif pc in entry:
                         stack.append([entry[pc], a7, 0])
-                if stack:
+                if selected and stack:
                     stack[-1][2] += cost
                 prev = a7
+    if field_ranges and (not total or any(span.stop > field_index for span in field_ranges)):
+        raise ValueError(f"selected fields must contain instructions within the {field_index}-field capture")
     return dict(total=total, fields=fields, frames=frames, frame=frame,
                 own=own.most_common(), incl=incl.most_common(), calls=dict(calls),
                 edges=[[a, b, c] for (a, b), c in edges.most_common()],
@@ -184,6 +194,16 @@ def report(d, top, tree_min):
             show(root, 0, {root})
 
 
+def field_range(text):
+    try:
+        start, stop = map(int, text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected START:STOP") from None
+    if not 0 <= start < stop:
+        raise argparse.ArgumentTypeError("expected 0 <= START < STOP")
+    return range(start, stop)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
@@ -191,11 +211,12 @@ def main():
     ap.add_argument("--gen", type=Path, default=P.DEFAULT_GEN, help="generated .s directory (call targets)")
     ap.add_argument("--objdump", default="m68k-amiga-elf-objdump")
     ap.add_argument("--frame", default="FLT_1B7D2", help="label counted as drawn frames (milestones.csv frame)")
+    ap.add_argument("--fields", action="append", type=field_range, default=[], metavar="START:STOP")
     ap.add_argument("--json", type=Path, help="write self/inclusive/calls/edges")
     ap.add_argument("--top", type=int, default=60)
     ap.add_argument("--tree-min", type=float, default=0.4)
     args = ap.parse_args()
-    d = analyse(args.elf, args.captures, args.gen, args.objdump, args.frame)
+    d = analyse(args.elf, args.captures, args.gen, args.objdump, args.frame, args.fields)
     if args.json:
         args.json.write_text(json.dumps(d) + "\n")
     report(d, args.top, args.tree_min)

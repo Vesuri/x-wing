@@ -7,21 +7,15 @@
 
 ### Flight performance
 
-1. Profile the longest hyperspace streak frames by generated FLIGHT routine and
-   caller. Use captures 1 and 3 from `tools/perf_film.py --scene hyperspace`.
-   If one routine dominates, price a native. Also consider holding the
-   scanline walk's list pointers in registers and writing guest state back once
-   per line or exit through the resolver checkpoint. Use the profile to choose
-   between them. Keep the original-game oracle and sabotage checks and run the
-   relevant lockstep fixtures, including the full set for a walk state rewrite.
+1. Price retaining the selected scanline edge index in a register over the
+   merge using the profiled hyperspace scenario. Keep the original-game
+   oracle and sabotage checks and run the relevant lockstep fixtures,
+   including the full set if guest walk state moves across a line or exit.
    [Hyperspace profile](perf-method.md#hyperspace-arrival)
 2. Shorten the cockpit redraw hitch when returning from the outside view.
-   Price the RLE blit at `FLIGHT.OVL+1ABFE` and its VRAM write tracking over
-   the same transition. [Hyperspace profile](perf-method.md#hyperspace-arrival)
-3. Break down C2P, display publication and FM rendering in a live flight
-   window and compare their costs with the DOS frame intervals for that
-   workload. [Flight profiles](perf-method.md#flight-profiles)
-4. Finish the Gate 7 fidelity and performance checklist and record the
+   The VRAM marking trial saved work inside the blit but the redraw still
+   crossed 23 fields. [Hyperspace profile](perf-method.md#hyperspace-arrival)
+3. Finish the Gate 7 fidelity and performance checklist and record the
    final m17 frame timing as a regression benchmark.
    [Gate 7](port-plan.md#p8-speed-gate-7)
 
